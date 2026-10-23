@@ -14,26 +14,14 @@
  *
  *   2. portAudioPump(): the frame driver replacing the N64 audio thread
  *      (amMain is never scheduled by pcsched). Called once per video
- *      frame from the main loop, it renders samples on a WALL-CLOCK
- *      schedule at PORT_AUDIO_RATE - alAudioFrame() -> portAcmdRun() ->
- *      SDL_QueueAudio() - and lets the device decide only how much of
- *      that is buffered, never whether the renderer runs at all.
+ *      frame from the main loop, it renders one frame per game field and
+ *      keeps the SDL queue just above a small target:
+ *      alAudioFrame() -> portAcmdRun() -> SDL_QueueAudio().
  *
  *   3. portAudioInit(): SDL audio device setup, invoked lazily by the
  *      first pump after amCreateAudioManager has run alInit/alSynNew.
- *      A failure is logged and retried, never fatal: the game's audio
- *      clock (item 2) has to keep running with no device attached.
- *
- * Why the render pace is wall time and not the playback queue: the
- * synthesizer's clock IS the game's audio clock. alAudioFrame is the only
- * thing that ever calls the AL client handlers, so the SFX player's event
- * queue, the sound-state list and all three music sequencers are advanced
- * exactly when it runs (synthesizer.c:189). Gating the pump on the audio
- * device - "no device, don't run" or "queue full, don't run" - therefore
- * freezes game audio state and the SFX event queue fills until it drops
- * thousands of events. The silent-system reports look exactly like that:
- * a queue pinned at capacity, nothing voiced, and a heartbeat still alive.
- * Rendering keeps the game's audio clock correct; the device is only a sink.
+ *      A failed open, or a device closed after it stalled, is retried
+ *      every 2 s or more while the mixer runs on the wall clock.
  *
  * Honest limits (bring-up quality, refine later):
  *   - A_RESAMPLE is linear interpolation (RSP uses a windowed table);
@@ -52,52 +40,53 @@
  */
 
 #include <SDL.h>
-#include "port_console.h"
 
 #include <ultra64.h>
 #include <PR/libaudio.h>
 #include <PR/abi.h>
 
-/* printf is declared by hand rather than pulling <stdio.h>: PR/os.h declares
- * sprintf itself, which collides with the hosted header's fortified macros on
- * macOS, and this TU includes ultra64.h before any libc header. Same reason
- * src/snd.c and port/src/printf_port.c declare it locally. */
-extern int printf(const char *, ...);
-
 /* ---- config ------------------------------------------------------------ */
 
 #define PORT_AUDIO_RATE      22050  /* both GE banks; alSynConfig outputRate */
-#define PORT_AUDIO_QUEUE_LOW (4 * 1024)  /* bytes queued before we top up   */
+#define PORT_AUDIO_DEV_SAMPLES 256       /* device period, 11.6 ms */
 #define PORT_AUDIO_QUEUE_MAX (16 * 1024)
-/* A sink that opened but stopped consuming pins the queue at the cap. An
- * unmoving full backlog for this many pumps (~1 s) means the device is gone. */
-#define PORT_AUDIO_STALL_PUMPS 120
-#define PORT_AUDIO_RETRY_MS  2000   /* open-failure retry cadence (ms)       */
-/* A process that stalled (debugger, long load) must not replay minutes of
- * audio back-to-back when it resumes; catch-up is bounded per pump. */
-#define PORT_AUDIO_MAX_CATCHUP_MS 100
+#define PORT_AUDIO_TARGET    3584        /* lowest queue level the drift trim aims for (41 ms) */
+#define PORT_AUDIO_TARGET_MAX (6 * 1024) /* raised this far by queues that ran dry */
+#define PORT_AUDIO_TRIM_MS   500
+#define PORT_AUDIO_FIELD_BYTES (PORT_AUDIO_RATE / PORT_AUDIO_FIELD_HZ * 4)
 #define PORT_MAX_FRAME_SAMPLES 1024
+#define PORT_AUDIO_RETRY_MS  2000   /* open again this long after a failure */
+#define PORT_AUDIO_RETRY_MAX_MS 30000
+#ifdef REFRESH_PAL
+#define PORT_AUDIO_FIELD_HZ 50
+#else
+#define PORT_AUDIO_FIELD_HZ 60
+#endif
 
 extern void ge_dbg_vec(const char *tag, const f32 *v, s32 n);
+extern void portConLogf(const char *fmt, ...); /* port_console.c */
 
 /* audi.c globals we drive directly (the amMain thread never runs) */
 extern u32 g_FrameSize;
 
 static SDL_AudioDeviceID s_AudioDev;
-/* v12: the synth still renders at the banks' 22050 Hz; the device runs at
+/* v12 (fork): the synth still renders at the banks' 22050 Hz; the device runs at
  * [display] audio_rate (default 48000, the rate Windows mixes at, so the OS
  * no longer resamples with its cheap linear filter) and SDL's band-limited
- * resampler (SDL_AudioStream) converts in between. audio_rate=22050 = the old
- * direct path. audio_buffer = device buffer in samples (0 = auto, ~21 ms). */
+ * resampler (SDL_AudioStream) converts in between. audio_rate=22050 = the
+ * upstream direct path. audio_buffer = device buffer in samples (0 = auto:
+ * upstream's 11.6 ms period, scaled to the device rate). */
 s32 g_PortAudioRate = 48000;
 s32 g_PortAudioBuffer = 0;
 static SDL_AudioStream *s_AudioStream;
 static s32 s_AudioDevRate = PORT_AUDIO_RATE;
 
-/** Device queue in SOURCE-rate bytes, so the 22050-Hz thresholds keep their meaning. */
+/** Device queue in SOURCE-rate (22050 Hz) bytes, so every upstream threshold
+ *  (top-up floor, drift-trim target, cap, stall/dry checks) keeps its meaning. */
 static u32 portAudioQueued(void)
 {
     u32 q;
+
     if (s_AudioDev == 0) {
         return 0;
     }
@@ -110,11 +99,11 @@ static u32 portAudioQueued(void)
 
 static void portAudioQueue(const s16 *buf, u32 bytes)
 {
-    static s16 out[PORT_MAX_FRAME_SAMPLES * 2 * 4 + 64];
+    static s16 out[PORT_MAX_FRAME_SAMPLES * 2 * 5 + 64];
     s32 got;
     {   /* Bunker 3 self-check runs muted: the same amount of audio, all silence (pacing unchanged) */
         extern s32 portB3CheckMuted(void);
-        static s16 silence[PORT_MAX_FRAME_SAMPLES * 2 * 4 + 64];
+        static s16 silence[PORT_MAX_FRAME_SAMPLES * 2 + 64];
         if (portB3CheckMuted() && bytes <= sizeof(silence)) buf = silence;
     }
 
@@ -129,24 +118,18 @@ static void portAudioQueue(const s16 *buf, u32 bytes)
         SDL_QueueAudio(s_AudioDev, out, (Uint32)got);
     }
 }
+static u32 s_AudioRetryTick; /* SDL_GetTicks() of the next open attempt */
+static u32 s_AudioFails;     /* failed opens in a row */
+static u32 s_AudioReopens;   /* stalled devices closed for a reopen */
+static s32 s_AudioSubsys;    /* SDL_InitSubSystem(SDL_INIT_AUDIO) holds a reference */
+static s32 s_AudioLogOpen;   /* this open attempt logs its details */
+static s32 s_ForceOneFrame; /* portAudioPumpForce: one frame, whatever the queue */
 
-/** Close the device and its resampler (stall reopen path). */
-static void portAudioCloseDev(void)
-{
-    if (s_AudioDev != 0) {
-        SDL_CloseAudioDevice(s_AudioDev);
-    }
-    s_AudioDev = 0;
-    if (s_AudioStream != NULL) {
-        SDL_FreeAudioStream(s_AudioStream);
-        s_AudioStream = NULL;
-    }
-    s_AudioDevRate = PORT_AUDIO_RATE;
-}
-static u32 s_AudioFailCount; /* consecutive failed opens, for the log rate limit */
-static u32 s_AudioStallReopens; /* stall-triggered reopens, for the log rate limit */
-static u32 s_DevRetryAtMs;   /* SDL_GetTicks() of the next open attempt        */
-static s32 s_ForceOneFrame;  /* portAudioPumpForce: render exactly one frame   */
+/* Output health, summarised in the log every ~10 s when any is nonzero. */
+static u32 s_StatSkipped;  /* frames portAcmdValidate refused (played as silence) */
+static u32 s_StatDry;      /* pumps that found the SDL queue already empty */
+static u32 s_StatOverCap;  /* rendered frames dropped at PORT_AUDIO_QUEUE_MAX */
+static u32 s_StatMaxGapMs; /* longest wait between two pumps */
 
 /* ---- aspMain interpreter ------------------------------------------------ */
 
@@ -482,7 +465,10 @@ static s32 portAcmdValidate(Acmd *list, s32 count)
                     v[3 + k * 2] = (f32)list[lo + k].words.w1;
                 }
                 ge_dbg_vec("acmd INSANE op/idx/window7", v, 16);
+                portConLogf("ge: audio: WARNING - audio frame skipped (silent): command %d op 0x%02X has address 0x%08X\n",
+                            c, op, w1);
             }
+            s_StatSkipped++;
             return 0;
         }
     }
@@ -722,44 +708,148 @@ void portAcmdRun(Acmd *list, s32 count)
 
 /* ---- SDL device + frame pump ------------------------------------------- */
 
-/**
- * Report a failed open. Rate-limited so a machine that will never have audio
- * cannot bury the rest of the log, but the first failure has to say WHY: the
- * previous version returned in total silence, and on Windows the game opens
- * no console, so a mute system produced a log that looked completely healthy.
- */
-static void portAudioReportFail(const char *what)
+#if defined(__linux__) && defined(__i386__)
+static s32 portAudioFileExists(const char *path)
 {
-    const char *drv = SDL_GetCurrentAudioDriver();
+    SDL_RWops *rw = SDL_RWFromFile(path, "rb");
 
-    s_AudioFailCount++;
-    if (s_AudioFailCount == 1 || (s_AudioFailCount % 30) == 0) {
-        printf("ge: audio: %s failed (SDL: %s; driver %s) - no output, attempt %u, "
-               "retrying every %d ms\n",
-               what, SDL_GetError(), drv != NULL ? drv : "none",
-               (unsigned) s_AudioFailCount, PORT_AUDIO_RETRY_MS);
+    if (rw == NULL) {
+        return 0;
     }
+    SDL_RWclose(rw);
+    return 1;
 }
 
 /**
- * Open the SDL audio device. Returns 1 on success, 0 on failure (the caller
- * retries). The exact 22050 Hz s16 stereo request with no allowed changes is
- * what the synthesizer's fixed frame size requires (audi.c derives
- * g_FrameSize from outputRate), so a refusal is reported rather than
- * silently accepted at a rate the mixer was never sized for.
+ * A 32-bit libpipewire on a 64-bit distro can look for its plugins in the 64-bit
+ * directory and fail to start (murkantor/Project-Midas#19). When the variables are
+ * unset and a 32-bit plugin directory exists, point PipeWire at it.
  */
+static void portAudioPipeWire32Dirs(void)
+{
+    static const char *const prefixes[] = { "/usr/lib32", "/lib32", "/usr/lib/i386-linux-gnu" };
+    char path[256];
+    u32 i;
+
+    if (SDL_getenv("SPA_PLUGIN_DIR") != NULL) {
+        return;
+    }
+    for (i = 0; i < sizeof(prefixes) / sizeof(prefixes[0]); i++) {
+        SDL_snprintf(path, sizeof(path), "%s/spa-0.2/support/libspa-support.so", prefixes[i]);
+        if (!portAudioFileExists(path)) {
+            continue;
+        }
+        SDL_snprintf(path, sizeof(path), "%s/spa-0.2", prefixes[i]);
+        SDL_setenv("SPA_PLUGIN_DIR", path, 0);
+        portConLogf("ge: audio: SPA_PLUGIN_DIR unset - using the 32-bit PipeWire plugins in %s\n", path);
+
+        SDL_snprintf(path, sizeof(path), "%s/pipewire-0.3/libpipewire-module-protocol-native.so", prefixes[i]);
+        if (SDL_getenv("PIPEWIRE_MODULE_DIR") == NULL && portAudioFileExists(path)) {
+            SDL_snprintf(path, sizeof(path), "%s/pipewire-0.3", prefixes[i]);
+            SDL_setenv("PIPEWIRE_MODULE_DIR", path, 0);
+            portConLogf("ge: audio: PIPEWIRE_MODULE_DIR unset - using %s\n", path);
+        }
+        return;
+    }
+}
+#endif
+
+/**
+ * Open the default output device. SDL only tries one driver per init, and a
+ * driver that initialises can still fail to open (a 32-bit PipeWire without its
+ * plugins), so every other real driver is tried before giving up.
+ */
+static SDL_AudioDeviceID portAudioOpenAnyDriver(SDL_AudioSpec *want, SDL_AudioSpec *have)
+{
+    SDL_AudioDeviceID dev = 0;
+    const char *first = NULL;
+    s32 i;
+
+#if defined(__linux__) && defined(__i386__)
+    static s32 s_PipeWireChecked;
+
+    if (!s_PipeWireChecked) {
+        s_PipeWireChecked = 1; /* before the first open only: retries reuse it */
+        portAudioPipeWire32Dirs();
+    }
+#endif
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+        s_AudioSubsys = 1;
+        first = SDL_GetCurrentAudioDriver();
+        dev = SDL_OpenAudioDevice(NULL, 0, want, have, 0);
+        if (dev != 0) {
+            return dev;
+        }
+        if (s_AudioLogOpen) {
+            portConLogf("ge: audio: driver '%s' could not open a device: %s\n", first ? first : "?", SDL_GetError());
+        }
+    } else if (s_AudioLogOpen) {
+        portConLogf("ge: audio: SDL audio init failed: %s\n", SDL_GetError());
+    }
+
+    for (i = 0; i < SDL_GetNumAudioDrivers() && dev == 0; i++) {
+        const char *name = SDL_GetAudioDriver(i);
+
+        /* disk writes a file and dummy plays nothing: neither is a fallback */
+        if (name == NULL || (first != NULL && SDL_strcmp(name, first) == 0) ||
+            SDL_strcmp(name, "disk") == 0 || SDL_strcmp(name, "dummy") == 0) {
+            continue;
+        }
+        if (SDL_AudioInit(name) != 0) {
+            if (s_AudioLogOpen) {
+                portConLogf("ge: audio: driver '%s' unavailable: %s\n", name, SDL_GetError());
+            }
+            continue;
+        }
+        dev = SDL_OpenAudioDevice(NULL, 0, want, have, 0);
+        if (dev == 0 && s_AudioLogOpen) {
+            portConLogf("ge: audio: driver '%s' could not open a device: %s\n", name, SDL_GetError());
+        }
+    }
+    return dev;
+}
+
+/* Log the first of a run of failures, then every 30th. */
+static s32 portAudioLogDue(u32 n)
+{
+    return n <= 1 || n % 30 == 0;
+}
+
+/**
+ * Close the device and shut the audio driver down, so the next open starts from
+ * a clean driver (a restarted sound server needs a new connection).
+ */
+static void portAudioClose(void)
+{
+    if (s_AudioDev != 0) {
+        SDL_CloseAudioDevice(s_AudioDev);
+        s_AudioDev = 0;
+    }
+    if (s_AudioStream != NULL) {
+        SDL_FreeAudioStream(s_AudioStream);
+        s_AudioStream = NULL;
+    }
+    s_AudioDevRate = PORT_AUDIO_RATE;
+    if (s_AudioSubsys) {
+        s_AudioSubsys = 0;
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    }
+    SDL_AudioQuit(); /* a fallback driver is not reference counted */
+}
+
+/* Returns 1 when a device is open; on failure the pump retries later. */
 static s32 portAudioInit(void)
 {
     SDL_AudioSpec want;
     SDL_AudioSpec have;
-
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
-        portAudioReportFail("SDL_InitSubSystem(SDL_INIT_AUDIO)");
-        return 0;
-    }
+    const char *drv;
+    u32 start = SDL_GetTicks();
+    u32 wait;
+    s32 n, i;
 
     memset(&want, 0, sizeof(want));
-    {
+    memset(&have, 0, sizeof(have));
+    {   /* fork v12: [display] audio_rate, resampled from the synth's 22050 Hz */
         s32 rate = g_PortAudioRate;
         if (rate != 22050 && rate != 32000 && rate != 44100 && rate != 48000 && rate != 96000) {
             rate = 48000;
@@ -771,65 +861,269 @@ static s32 portAudioInit(void)
     if (g_PortAudioBuffer >= 128 && g_PortAudioBuffer <= 8192) {
         want.samples = (Uint16)g_PortAudioBuffer;
     } else {
-        want.samples = want.freq >= 44100 ? 1024 : 512; /* ~21-23 ms, as before */
+        /* upstream 1.0.2b's short device period (11.6 ms at 22050), the same
+         * time at the device rate, rounded down to a power of two */
+        u32 p = 128;
+        while (p * 2 <= (u32)((PORT_AUDIO_DEV_SAMPLES * (u32)want.freq) / PORT_AUDIO_RATE)) {
+            p *= 2;
+        }
+        want.samples = (Uint16)p;
     }
     /* best quality the build offers (SDL >= 2.0.10 ignores unknown values) */
     SDL_SetHintWithPriority("SDL_AUDIO_RESAMPLING_MODE", "best", SDL_HINT_DEFAULT);
 
-    portAudioCloseDev(); /* drop a resampler left over from a stalled device */
-    s_AudioDev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    s_AudioLogOpen = s_AudioFails != 0 ? portAudioLogDue(s_AudioFails + 1) : portAudioLogDue(s_AudioReopens);
+    s_AudioDev = portAudioOpenAnyDriver(&want, &have);
     if (s_AudioDev == 0 && want.freq != PORT_AUDIO_RATE) {
-        want.freq = PORT_AUDIO_RATE; /* the old path */
-        want.samples = 512;
-        s_AudioDev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+        want.freq = PORT_AUDIO_RATE; /* the upstream direct path */
+        want.samples = PORT_AUDIO_DEV_SAMPLES;
+        s_AudioDev = portAudioOpenAnyDriver(&want, &have);
     }
-    if (s_AudioDev == 0) {
-        portAudioReportFail("SDL_OpenAudioDevice(s16, stereo)");
-        return 0;
-    }
-    s_AudioDevRate = have.freq;
-    if (have.freq != PORT_AUDIO_RATE) {
-        s_AudioStream = SDL_NewAudioStream(AUDIO_S16SYS, 2, PORT_AUDIO_RATE, have.format, have.channels, have.freq);
-        if (s_AudioStream == NULL) {
-            /* no converter: reopen at the synth rate rather than play at the wrong pitch */
-            SDL_CloseAudioDevice(s_AudioDev);
-            want.freq = PORT_AUDIO_RATE;
-            want.samples = 512;
-            s_AudioDev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-            s_AudioDevRate = PORT_AUDIO_RATE;
-            if (s_AudioDev == 0) {
-                portAudioReportFail("SDL_OpenAudioDevice(22050 Hz, s16, stereo)");
-                return 0;
+    if (s_AudioDev != 0) {
+        s_AudioDevRate = have.freq;
+        if (have.freq != PORT_AUDIO_RATE) {
+            s_AudioStream = SDL_NewAudioStream(AUDIO_S16SYS, 2, PORT_AUDIO_RATE, have.format, have.channels, have.freq);
+            if (s_AudioStream == NULL) {
+                /* no converter: reopen at the synth rate rather than play at the wrong pitch */
+                SDL_CloseAudioDevice(s_AudioDev);
+                want.freq = PORT_AUDIO_RATE;
+                want.samples = PORT_AUDIO_DEV_SAMPLES;
+                s_AudioDevRate = PORT_AUDIO_RATE;
+                s_AudioDev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
             }
         }
     }
-    portConLogf("ge: audio: device %d Hz, %d samples buffer, synth %d Hz%s\n", have.freq, have.samples,
-                PORT_AUDIO_RATE, s_AudioStream != NULL ? " (SDL_AudioStream resampler)" : "");
+    if (s_AudioDev == 0) {
+        portAudioClose();
+        /* A driver teardown can stall the frame (ALSA's takes ~100 ms), so a
+         * slow attempt is spaced out to cost at most 1% of the time. */
+        wait = (SDL_GetTicks() - start) * 100;
+        if (wait < PORT_AUDIO_RETRY_MS) {
+            wait = PORT_AUDIO_RETRY_MS;
+        }
+        if (wait > PORT_AUDIO_RETRY_MAX_MS) {
+            wait = PORT_AUDIO_RETRY_MAX_MS;
+        }
+        s_AudioRetryTick = SDL_GetTicks() + wait;
+        s_AudioFails++;
+        if (s_AudioLogOpen) {
+            portConLogf("ge: audio: WARNING - no audio device could be opened (attempt %u, %u ms), the game is silent;"
+                        " retrying every %u ms\n", s_AudioFails, SDL_GetTicks() - start, wait);
+        }
+        return 0;
+    }
     SDL_PauseAudioDevice(s_AudioDev, 0);
-    s_AudioFailCount = 0;
+    if (s_AudioFails != 0) {
+        portConLogf("ge: audio: a device opened after %u failed attempts\n", s_AudioFails);
+        s_AudioFails = 0;
+        s_AudioLogOpen = 1; /* name the driver that recovered */
+    }
+    if (!s_AudioLogOpen) {
+        return 1;
+    }
 
-    {
-        const char *drv = SDL_GetCurrentAudioDriver();
+    /* always-on: a silent-game report needs the backend that was chosen */
+    drv = SDL_GetCurrentAudioDriver();
+    portConLogf("ge: audio: opened the default device on driver '%s': %d Hz, %d ch, format 0x%04X, %d-sample buffer"
+                " (asked %d Hz, 2 ch, 0x%04X, %d)\n",
+                drv ? drv : "?", have.freq, (s32)have.channels, (u32)have.format, (s32)have.samples,
+                want.freq, (u32)AUDIO_S16SYS, (s32)want.samples);
+    portConLogf("ge: audio: synth %d Hz%s\n", PORT_AUDIO_RATE,
+                s_AudioStream != NULL ? " -> SDL_AudioStream resampler" : " (direct)");
+    n = SDL_GetNumAudioDevices(0);
+    for (i = 0; i < n && i < 8; i++) {
+        const char *dname = SDL_GetAudioDeviceName(i, 0);
 
-        printf("ge: audio: device open - driver %s, %d Hz, %d ch, %d samples, "
-               "%d byte buffer\n",
-               drv != NULL ? drv : "none", (s32) have.freq, (s32) have.channels,
-               (s32) have.samples, (s32) have.size);
+        portConLogf("ge: audio: output device %d of %d: '%s'\n", i + 1, n, dname ? dname : "?");
     }
     return 1;
 }
 
+/* Wall-clock pacing, in samples x 1000, for frames no device is draining. */
+static u32 s_ClockTick;
+static s32 s_ClockPrimed;
+static s32 s_ClockCredit;
+
+/* Queue level the last pump left, and when the device last consumed any. */
+static u32 s_QueuedAfterPump;
+static u32 s_DrainTick;
+static s32 s_DrainPrimed;
+static s32 s_Stalled;
+
+/* Drift trim: the lowest queue level the pumps saw in this PORT_AUDIO_TRIM_MS
+ * window, and the field frames still to skip for the last one. */
+static u32 s_Target = PORT_AUDIO_TARGET;
+static u32 s_Trough;
+static u32 s_TroughTick;
+static s32 s_TroughPrimed;
+static s32 s_TrimFrames;
+
+#define PORT_AUDIO_CLOCK_CAP   (250 * PORT_AUDIO_RATE) /* 250 ms of catch-up */
+#define PORT_AUDIO_STALL_MS    2000
+#define PORT_AUDIO_REOPEN_MS   2000 /* stalled this much longer: close and reopen */
+
+static s32 portAudioClockDue(u32 samples)
+{
+    u32 now = SDL_GetTicks();
+    u32 dt;
+
+    if (!s_ClockPrimed) {
+        s_ClockPrimed = 1;
+        s_ClockTick = now;
+        s_ClockCredit = 0;
+    }
+    dt = now - s_ClockTick;
+    s_ClockTick = now;
+    if (dt > 250) {
+        dt = 250; /* a load stall must not turn into a burst of frames */
+    }
+    s_ClockCredit += (s32)dt * PORT_AUDIO_RATE;
+    if (s_ClockCredit > PORT_AUDIO_CLOCK_CAP) {
+        s_ClockCredit = PORT_AUDIO_CLOCK_CAP;
+    }
+    return s_ClockCredit >= (s32)samples * 1000;
+}
+
+static void portAudioClockSpend(u32 samples)
+{
+    s_ClockCredit -= (s32)samples * 1000;
+    if (s_ClockCredit < -PORT_AUDIO_CLOCK_CAP) {
+        s_ClockCredit = -PORT_AUDIO_CLOCK_CAP; /* forced frames ran ahead */
+    }
+}
+
 /**
- * Called once per video frame from the main loop (pcsched). Replaces the N64
- * audio thread.
- *
- * The render pace is WALL TIME with the playback queue as a catch-up trigger,
- * never as a gate. alAudioFrame is the only thing that advances the SFX
- * player, the sound-state list and the three music sequencers, so skipping it
- * because the device is missing or behind freezes game audio state - which is
- * the reported symptom (SFX event queue saturated at 256 events, thousands
- * dropped, nothing voiced). Rendering keeps the game's audio clock correct;
- * SDL_QueueAudio only decides whether the result reaches a speaker.
+ * True while the open device has consumed nothing for PORT_AUDIO_STALL_MS. Its
+ * queue then never drops below the top-up mark, so without this the synthesizer
+ * would stop and the sound player's event queue would fill. A device stalled for
+ * PORT_AUDIO_REOPEN_MS more is closed, and the pump's retry opens a new one.
+ */
+static s32 portAudioStalled(void)
+{
+    u32 q = portAudioQueued();
+    u32 now = SDL_GetTicks();
+
+    if (!s_DrainPrimed || q < s_QueuedAfterPump || q == 0) {
+        s_DrainPrimed = 1;
+        s_DrainTick = now;
+        if (s_Stalled) {
+            s_Stalled = 0;
+            portConLogf("ge: audio: the device is consuming audio again\n");
+        }
+    } else if (!s_Stalled && now - s_DrainTick > PORT_AUDIO_STALL_MS) {
+        s_Stalled = 1;
+        s_ClockPrimed = 0;
+        if (portAudioLogDue(s_AudioReopens + 1)) {
+            portConLogf("ge: audio: WARNING - the device has played nothing for %d ms (%u bytes queued);"
+                        " running the mixer without it\n", PORT_AUDIO_STALL_MS, q);
+        }
+    } else if (s_Stalled && now - s_DrainTick > PORT_AUDIO_STALL_MS + PORT_AUDIO_REOPEN_MS) {
+        s_AudioReopens++;
+        if (portAudioLogDue(s_AudioReopens)) {
+            portConLogf("ge: audio: closing the stalled device to reopen it (reopen %u)\n", s_AudioReopens);
+        }
+        portAudioClose();
+        s_AudioRetryTick = now; /* the next pump opens a new one */
+        s_DrainPrimed = 0;
+        s_QueuedAfterPump = 0;
+        s_Stalled = 0; /* the clock keeps running: there is no device now */
+        return 1;
+    }
+    return s_Stalled;
+}
+
+/**
+ * Count pumps that arrive to an empty queue (the device ran out and played
+ * silence) and log the counters every ~10 s, so a crackle report says whether
+ * the output starved.
+ */
+static void portAudioHealth(s32 byClock)
+{
+    static u32 lastPump;
+    static u32 lastLog;
+    static s32 primed;
+    u32 now = SDL_GetTicks();
+
+    if (!primed) {
+        primed = 1;
+        lastPump = now;
+        lastLog = now;
+        return;
+    }
+    if (now - lastPump > s_StatMaxGapMs) {
+        s_StatMaxGapMs = now - lastPump;
+    }
+    /* a device that was just opened starts empty, which is not a dry queue */
+    if (!byClock && s_QueuedAfterPump != 0 && portAudioQueued() == 0) {
+        s_StatDry++;
+        /* ran dry with the pumps on time: keep more queued on this machine */
+        if (now - lastPump < 100 && s_Target < PORT_AUDIO_TARGET_MAX) {
+            s_Target += 1024;
+        }
+    }
+    lastPump = now;
+    if (now - lastLog >= 10000) {
+        if (s_StatDry != 0 || s_StatOverCap != 0 || s_StatSkipped != 0) {
+            portConLogf("ge: audio: last %u s: queue ran dry %u times, %u frames over the cap dropped,"
+                        " %u frames skipped as invalid | longest gap between pumps %u ms | queue target %u ms\n",
+                        (now - lastLog) / 1000, s_StatDry, s_StatOverCap, s_StatSkipped, s_StatMaxGapMs,
+                        s_Target * 1000 / (PORT_AUDIO_RATE * 4));
+        } else if (s_Target > PORT_AUDIO_TARGET) {
+            s_Target -= 256; /* a quiet window: ease back toward the base target */
+        }
+        lastLog = now;
+        s_StatDry = 0;
+        s_StatOverCap = 0;
+        s_StatSkipped = 0;
+        s_StatMaxGapMs = 0;
+    }
+}
+
+/**
+ * Size of the next audio frame: multiples of 16 samples averaging exactly one
+ * field of output (367.5 at 60 Hz), so the paced frames keep step with the game.
+ */
+static u32 portAudioFrameSamples(void)
+{
+    static s32 s_Debt; /* samples owed, in 1/PORT_AUDIO_FIELD_HZ units */
+    s32 size;
+
+    s_Debt += PORT_AUDIO_RATE;
+    size = ((s_Debt / PORT_AUDIO_FIELD_HZ) + 8) & ~15;
+    s_Debt -= size * PORT_AUDIO_FIELD_HZ;
+
+    return (u32) size;
+}
+
+/**
+ * Track the lowest queue level the pumps see and, once per window, skip as many
+ * field frames as it stayed above the target. Whatever the drift between the
+ * device and game clocks, the queue then settles just above the target.
+ */
+static void portAudioTrim(u32 q)
+{
+    u32 now = SDL_GetTicks();
+
+    if (!s_TroughPrimed) {
+        s_TroughPrimed = 1;
+        s_TroughTick = now;
+        s_Trough = q;
+    }
+    if (q < s_Trough) {
+        s_Trough = q;
+    }
+    if (now - s_TroughTick >= PORT_AUDIO_TRIM_MS) {
+        if (s_Trough >= s_Target + PORT_AUDIO_FIELD_BYTES) {
+            s_TrimFrames = (s32)((s_Trough - s_Target) / PORT_AUDIO_FIELD_BYTES);
+        }
+        s_TroughPrimed = 0;
+    }
+}
+
+/**
+ * Called once per video frame from the main loop (pcsched). Replaces the
+ * N64 audio thread: builds and executes as many audio frames as needed to
+ * keep the SDL queue ahead of the DAC.
  */
 void portAudioPump(void)
 {
@@ -841,14 +1135,9 @@ void portAudioPump(void)
     static Acmd cmdList[3072 * 4];
     static s16 frameBuf[PORT_MAX_FRAME_SAMPLES * 2];
     static s32 s_InPump;
-    /* Audio owed to the clock, in samples x1000, so a 147 Hz pump's fractional
-     * share of a 736-sample frame cannot round to zero and stall the render. */
-    static u64 s_ClockOwed;
-    static u32 s_ClockLastMs;
-    static s32 s_ClockPrimed;
-    static u32 s_StalledPumps;
-    static u32 s_LastQueued;
     s32 guard;
+    s32 byClock;
+    s32 due = 0;
 
     /* REENTRANCY GUARD: portPumpEvents fires from inside blocking
      * osRecvMesg, and the AL client handlers (sndp, the CSP sequencers)
@@ -864,125 +1153,143 @@ void portAudioPump(void)
         s_InPump = 0;
         return; /* synthesizer not up yet (or no clients registered) */
     }
+    /* A failed or closed device is retried every PORT_AUDIO_RETRY_MS or more,
+     * so a sink that appears later (a headset, a restarted sound server) is used. */
+    if (s_AudioDev == 0 && (s32)(SDL_GetTicks() - s_AudioRetryTick) >= 0) {
+        portAudioInit();
+    }
 
-    /* Device setup is a side quest: try, record the failure, try again later.
-     * The sink can appear or move under us at any point - a headset plugged
-     * in, PipeWire restarted, a 32-bit client stack that was not up at boot. */
-    if (s_AudioDev == 0 && (s32) (SDL_GetTicks() - s_DevRetryAtMs) >= 0) {
-        if (!portAudioInit()) {
-            s_DevRetryAtMs = SDL_GetTicks() + PORT_AUDIO_RETRY_MS;
+    /* No device, or one that stopped draining: the sound player and the
+     * sequencers only advance inside alAudioFrame, so keep it running anyway. */
+    byClock = s_AudioDev == 0 || portAudioStalled();
+    if (!s_ForceOneFrame) {
+        portAudioHealth(byClock);
+    }
+
+    if (!s_ForceOneFrame) {
+        /* One audio frame per game field, keeping the N64 audio thread's lock
+         * to the retrace at half its frame length. Topping up by queue level
+         * alone made each sound's start follow the device's pull bursts
+         * (murkantor/Project-Midas#51). */
+        extern s32 currentFrameCounter;
+        static s32 s_LastField;
+        static s32 s_FieldPrimed;
+        s32 fields;
+
+        if (!s_FieldPrimed) {
+            s_FieldPrimed = 1;
+            s_LastField = currentFrameCounter;
+        }
+        fields = currentFrameCounter - s_LastField;
+        s_LastField = currentFrameCounter;
+        if (fields < 0 || fields > 16) {
+            fields = 0; /* long stall: the queue floor below refills */
+        }
+        due = fields;
+        if (byClock) {
+            s_TroughPrimed = 0;
+            s_TrimFrames = 0;
+        } else {
+            portAudioTrim(portAudioQueued());
         }
     }
 
-    /* The other silent failure: a device that opened and then stopped
-     * consuming. Its queue never drains, so the top-up below stops feeding it
-     * and nothing plays again. An unmoving full backlog is a dead sink, so
-     * close it and let the retry path above reopen whatever is there now. */
-    if (s_AudioDev != 0) {
-        u32 queued = portAudioQueued();
+    for (guard = 0; guard < 20; guard++) {
+        s32 cmdLen = 0;
+        u32 samples;
 
-        if (queued >= PORT_AUDIO_QUEUE_MAX && queued == s_LastQueued) {
-            if (++s_StalledPumps >= PORT_AUDIO_STALL_PUMPS) {
-                /* Same rate limit as a failed open: a sink that opens and
-                 * never consumes would otherwise log once a second. */
-                s_AudioStallReopens++;
-                if (s_AudioStallReopens == 1 || (s_AudioStallReopens % 30) == 0) {
-                    printf("ge: audio: device stalled (%u bytes queued, unchanged) - "
-                           "reopening (stall #%u)\n",
-                           (unsigned) queued, (unsigned) s_AudioStallReopens);
-                }
-                portAudioCloseDev();
-                s_AudioFailCount = 0;
-                s_DevRetryAtMs = 0;
-                s_StalledPumps = 0;
-                s_LastQueued = 0;
+        if (byClock) {
+            samples = g_FrameSize != 0 ? g_FrameSize : 368;
+            if (samples > PORT_MAX_FRAME_SAMPLES) {
+                samples = PORT_MAX_FRAME_SAMPLES;
+            }
+            if (!s_ForceOneFrame && !portAudioClockDue(samples)) {
+                break;
             }
         } else {
-            s_StalledPumps = 0;
-            s_LastQueued = queued;
-        }
-    }
-
-    /* Advance the audio clock by however much wall time has passed. */
-    {
-        u32 now = SDL_GetTicks();
-        u32 elapsed;
-
-        if (!s_ClockPrimed) {
-            s_ClockPrimed = 1;
-            s_ClockLastMs = now;
-            elapsed = 0;
-        } else {
-            elapsed = now - s_ClockLastMs; /* u32 delta: exact across the wrap */
-            s_ClockLastMs = now;
-        }
-        if (elapsed > PORT_AUDIO_MAX_CATCHUP_MS) {
-            elapsed = PORT_AUDIO_MAX_CATCHUP_MS;
-        }
-        s_ClockOwed += (u64) elapsed * PORT_AUDIO_RATE;
-    }
-
-    for (guard = 0; guard < 8; guard++) {
-        s32 cmdLen = 0;
-        u32 samples = g_FrameSize != 0 ? g_FrameSize : 368;
-        u64 frame;
-        u32 queued;
-
-        if (samples > PORT_MAX_FRAME_SAMPLES) {
-            samples = PORT_MAX_FRAME_SAMPLES;
-        }
-        frame = (u64) samples * 1000;
-
-        /* Render when the clock owes a whole frame (keeps game audio time
-         * honest with no device at all), or when the queue is running low (the
-         * old catch-up behaviour, which lets a live DAC set the fine pace).
-         * Neither branch can be *blocked* by the device, which is the point. */
-        queued = portAudioQueued();
-        if (!s_ForceOneFrame && s_ClockOwed < frame &&
-            !(s_AudioDev != 0 && queued < PORT_AUDIO_QUEUE_LOW)) {
-            break;
+            if (s_ForceOneFrame) {
+                /* render regardless of the queue */
+            } else if (portAudioQueued() < s_Target / 2) {
+                /* below the floor: an extra frame ahead of the field frames */
+            } else if (due > 0) {
+                due--;
+                if (s_TrimFrames > 0) {
+                    s_TrimFrames--;
+                    continue; /* the queue sat above the target: drop this one */
+                }
+            } else {
+                break;
+            }
+            samples = g_FrameSize != 0 ? portAudioFrameSamples() : 368;
+            if (samples > PORT_MAX_FRAME_SAMPLES) {
+                samples = PORT_MAX_FRAME_SAMPLES;
+            }
         }
 
         alAudioFrame(cmdList, &cmdLen, frameBuf, (s32)samples);
         if (cmdLen <= 0) {
             break; /* no clients / nothing to render */
         }
-        portAcmdRun(cmdList, cmdLen);
+        {
+            u32 skipped = s_StatSkipped;
+
+            portAcmdRun(cmdList, cmdLen);
+            if (s_StatSkipped != skipped) {
+                /* nothing was written: play silence, not the previous frame again */
+                memset(frameBuf, 0, samples * 4);
+            }
+        }
         { extern void portTrainPaMix(s16 *buf, u32 samples); portTrainPaMix(frameBuf, samples); }   /* v4k train PA */
-        s_ClockOwed = (s_ClockOwed > frame) ? (s_ClockOwed - frame) : 0;
 
-        { /* bring-up (GE_DUMP_BOND): digital proof of synthesis - report
-           * the first frame that contains a nonzero sample */
+        { /* always-on: digital proof of synthesis - report the first frame
+           * that contains a nonzero sample */
             static s32 heard;
+            static u32 frames;
 
+            frames++;
             if (!heard) {
                 u32 i;
 
                 for (i = 0; i < samples * 2; i++) {
                     if (frameBuf[i] != 0) {
-                        f32 v[2];
-
                         heard = 1;
-                        v[0] = (f32)frameBuf[i];
-                        v[1] = (f32)cmdLen;
-                        ge_dbg_vec("audio: FIRST NONZERO sample/cmds", v, 2);
+                        portConLogf("ge: audio: first nonzero sample %d after %u mixer frames (%d cmds)\n",
+                                    (s32)frameBuf[i], frames, cmdLen);
                         break;
                     }
                 }
             }
         }
 
-        /* The frame is rendered either way - the clock already advanced - so
-         * an over-cap queue means "discard this one", not "stop rendering". */
-        if (s_AudioDev != 0 && queued < PORT_AUDIO_QUEUE_MAX) {
-            portAudioQueue(frameBuf, samples * 4);
+        { /* [display] mute_unfocused: silence at the output, so the game's
+           * own volumes and the saved ones are never touched */
+            extern s32 portVideoMuteUnfocused(void);
+            extern s32 portInputWindowFocused(void);
+            static s32 s_WasMuted;
+            const s32 mute = portVideoMuteUnfocused() && !portInputWindowFocused();
+
+            if (mute) {
+                memset(frameBuf, 0, samples * 4);
+            }
+            if (mute != s_WasMuted) {
+                s_WasMuted = mute;
+                portConLogf("ge: audio: %s\n", mute ? "muted (window lost focus)" : "unmuted");
+            }
         }
 
+        if (byClock) {
+            portAudioClockSpend(samples);
+        } else if (portAudioQueued() < PORT_AUDIO_QUEUE_MAX) {
+            portAudioQueue(frameBuf, samples * 4);
+        } else {
+            s_StatOverCap++;
+        }
         if (s_ForceOneFrame) {
-            break; /* portAudioPumpForce renders exactly one frame */
+            break;
         }
     }
 
+    s_QueuedAfterPump = s_AudioDev != 0 ? portAudioQueued() : 0;
     s_InPump = 0;
 }
 
