@@ -68,7 +68,7 @@ def padT(lv, p):
     x, y, z = p
     if lv == 'F': return A.TF((x, y, z))
     if lv == 'R': return A.TR((x, y, z))
-    if lv == 'T': return (CXo + A.TRA_S * (x - A.TRA_C[0]), A.PT + A.TRA_S * (y - A.TRA_C[1]), CZo + A.TRA_S * (z - A.TRA_C[2]))
+    if lv == 'T': return (CXo + A.TRA_S * (x - A.TRA_C[0]), A.PT + A.HATCH_LIFT + A.TRA_S * (y - A.TRA_C[1]), CZo + A.TRA_S * (z - A.TRA_C[2]))
     return (x, y, z)
 CXo, CZo = (A.S1X0 + A.S1X1) / 2, (A.S1Z0 + A.S1Z1) / 2
 SCALE = {'F': A.fa, 'R': A.fr, 'T': A.TRA_S}

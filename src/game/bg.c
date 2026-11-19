@@ -6185,6 +6185,23 @@ void bgDetermineVisibleRooms(void)
             }
         }
     }
+    {   /* Arkhangelsk v0.2.1: layer isolation - the port decides per drawn room whether it may be drawn from the
+         * camera's room (Dam side never draws Facility / Runway rooms and vice versa, except through the open
+         * laser-plate shaft); dropped rooms are taken out of the list and lose their rendered flag */
+        extern s32 portArkVisFilter(s32 camroom, const s32 *rooms, s32 n, u8 *keep);
+        s32 rl[300]; u8 keep[300]; s32 n = g_BgNumberOfRoomsDrawn < 300 ? g_BgNumberOfRoomsDrawn : 300, k;
+        for (k = 0; k < n; k++) rl[k] = dword_CODE_bss_8007FFA0[k].roomid;
+        if (n > 0 && portArkVisFilter(g_BgCurrentRoom, rl, n, keep))
+        {
+            s32 o = 0;
+            for (k = 0; k < n; k++)
+            {
+                if (keep[k]) { if (o != k) dword_CODE_bss_8007FFA0[o] = dword_CODE_bss_8007FFA0[k]; o++; }
+                else g_BgRoomInfo[rl[k]].room_rendered = 0;
+            }
+            g_BgNumberOfRoomsDrawn = o;
+        }
+    }
 #endif
 
     for (var_s0 = 0; g_BgPortals[var_s0].offset_portal != NULL; var_s0++)

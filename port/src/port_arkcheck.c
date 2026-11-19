@@ -143,6 +143,7 @@ void portArkCheckShotDone(s32 seq, s32 ok, s32 blank, s32 w, s32 h)
     K.shotOk = ok; K.shotBlank = blank; __sync_synchronize(); K.shotDone = seq;
 }
 static s32 shotBusy(void) { return K.shotReq != K.shotDone; }
+static void logDrawn(const char *what);
 static void shot(const char *name)
 {
     if (shotBusy()) { issue("screenshot %s dropped (previous one pending)", name); return; }
@@ -153,18 +154,48 @@ static void shot(const char *name)
 static void shotPoll(void)
 {
     if (shotBusy()) { if (++K.shotWait > 3 * TPS) { K.shotDone = K.shotReq; issue("screenshot not captured (%s)", K.shotPath); } return; }
-    if (K.shotOk) { K.shotsOk++; if (K.shotBlank) { K.shotsBlank++; issue("blank screenshot (%s)", K.shotPath); } K.shotOk = 0; }
+    if (K.shotOk) { { const char *b = K.shotPath; for (const char *c = K.shotPath; *c; c++) if (*c == '/') b = c + 1; logDrawn(b); }   /* v0.2.1: the drawn rooms of every captured frame (+ layer isolation) */
+                    K.shotsOk++; if (K.shotBlank) { K.shotsBlank++; issue("blank screenshot (%s)", K.shotPath); } K.shotOk = 0; }
 }
 
 /* ------------------------------------------------------------------ helpers */
+static s32 isoCheck(const char *what, s32 verbose);
 static void logDrawn(const char *what)
 {
     s32 r[300], n = bgCopyDrawnRoomsToList(r, 300); char b[1400]; s32 o = 0;
     for (s32 i = 0; i < n && o < 1300; i++) o += snprintf(b + o, sizeof b - o, "%d ", r[i]);
     b[o] = 0; lg("%s: %d rooms drawn: %s", what, n, b);
+    if (portArkLive() && !getenv("GE_ARK_STOCKVIEW")) isoCheck(what, 1);
 }
 
 static f32 SC(void) { return get_room_data_float2(); }
+/* v0.2.1 layer isolation monitor: the drawn list of every 6th tick, against the camera room's side */
+extern s32 g_BgCurrentRoom; extern s32 portArkPart(s32 room); extern s32 portArkHatchOpen(void);
+extern void portArkVisStats(s32 last[3], s32 total[3], s32 *frames, s32 *dropped, s32 *ndropped);
+static struct { s32 samples[3], leaks, maxOther[3], phaseSeen; } ISO;
+static s32 isoSide(s32 r) { s32 p = portArkPart(r); return p == 1 ? 0 : r == ARK_R_SHAFT1 || r == ARK_F_BASE + 13 ? 2 : 1; }
+static s32 isoCheck(const char *what, s32 verbose)
+{
+    s32 r[300], n = bgCopyDrawnRoomsToList(r, 300), cam = g_BgCurrentRoom, cs = isoSide(cam), open = portArkHatchOpen(), bad = 0, other = 0;
+    char b[600]; s32 o = 0;
+    for (s32 i = 0; i < n; i++) {
+        s32 rs = isoSide(r[i]), leak;
+        if (cs == 0) leak = rs == 1 || (rs == 2 && !open);
+        else if (cs == 1) leak = rs != 1;
+        else leak = rs == 0 && !open;
+        if (rs != cs) other++;
+        if (leak) { bad++; if (o < 560) o += snprintf(b + o, sizeof b - o, "%d ", r[i]); }
+    }
+    ISO.samples[cs]++; if (other > ISO.maxOther[cs]) ISO.maxOther[cs] = other;
+    if (bad) { ISO.leaks++; if (ISO.leaks <= 5) issue("visibility leak (%s): camera room %d (side %d, hatch %s) draws %d room(s) of the other side: %s", what, cam, cs, open ? "open" : "shut", bad, b); }
+    if (verbose) {
+        s32 last[3], tot[3], fr, dr[8], nd; char d[100]; s32 q = 0; portArkVisStats(last, tot, &fr, dr, &nd);
+        for (s32 i = 0; i < nd; i++) q += snprintf(d + q, sizeof d - q, "%d ", dr[i]); d[q] = 0;
+        lg("%s: iso camera room %d side %d hatch %s: %d drawn, %d of another side, %d leak(s); vis filter dropped this frame Dam %d / F+R %d / shaft %d [%s]",
+           what, cam, cs, open ? "open" : "shut", n, other, bad, last[0], last[1], last[2], d);
+    }
+    return bad;
+}
 static s32 bondRoom(void) { PropRecord *p = g_CurrentPlayer->prop; return p && p->stan ? (s32)p->stan->room : -1; }
 static void bondAuth(f32 o[3]) { PropRecord *p = g_CurrentPlayer->prop; f32 s = SC(); o[0] = p->pos.x / s; o[1] = g_CurrentPlayer->field_70 / s; o[2] = p->pos.z / s; }
 static void place(f32 x, f32 feet, f32 z, StandTile *t)
@@ -243,8 +274,8 @@ static s32 walkPath(const f32 (*wp)[2], s32 n, s32 maxT)
     }
     return 1;
 }
-static const f32 kHutOut[][2] = { { 1836, -762 }, { 1938, -788 }, { 1943, -850 }, { 1979, -905 }, { 1979, -1010 } };   /* shared door -> R4 -> R1 -> hut door 2 -> runway */
-static const f32 kHutIn[][2] = { { 1979, -1010 }, { 1979, -905 }, { 1943, -850 }, { 1938, -788 }, { 1836, -762 }, { 1836, -654 } };
+static const f32 kHutOut[][2] = { { 1836, -762 + ARK_V02_DZ }, { 1938, -788 + ARK_V02_DZ }, { 1943, -850 + ARK_V02_DZ }, { 1979, -905 + ARK_V02_DZ }, { 1979, -1010 + ARK_V02_DZ } };   /* shared door -> R4 -> R1 -> hut door 2 -> runway */
+static const f32 kHutIn[][2] = { { 1979, -1010 + ARK_V02_DZ }, { 1979, -905 + ARK_V02_DZ }, { 1943, -850 + ARK_V02_DZ }, { 1938, -788 + ARK_V02_DZ }, { 1836, -762 + ARK_V02_DZ }, { 1836, -654 + ARK_V02_DZ } };
 static s32 s_hitHatch, s_hitBolt, s_hitOther, s_hitBoltPen;
 /* the drawn spot of objects offered to Bond's shots, taken in the shot itself (render matrix and camera of the
  * same frame; outside it the matrix buffer is stale) */
@@ -283,8 +314,11 @@ static void writeSummary(const char *why)
     portArkRtState(NULL, done);
     snprintf(p, sizeof p, "%ssummary.json", K.dir);
     if (!(f = fopen(p, "w"))) return;
-    fprintf(f, "{\n  \"result\": \"%s\",\n  \"why\": \"%s\",\n  \"issues\": %d,\n  \"jump\": %d, \"shaft_drop\": %d, \"runway_reached\": %d, \"gas_checks\": %d, \"gas_bad\": %d, \"door_both_sides\": %d, \"back_in\": %d, \"notrim\": %d,\n  \"probes\": %d, \"probes_bad\": %d,\n  \"bolts\": %d, \"shots\": %d, \"shots_blank\": %d,\n  \"doors_removed\": [%d, %d, %d, %d], \"door_spots\": %d, \"door_passes\": %d,\n  \"issue_list\": [",
+    fprintf(f, "{\n  \"result\": \"%s\",\n  \"why\": \"%s\",\n  \"issues\": %d,\n  \"jump\": %d, \"shaft_drop\": %d, \"runway_reached\": %d, \"gas_checks\": %d, \"gas_bad\": %d, \"door_both_sides\": %d, \"back_in\": %d, \"notrim\": %d,\n  \"probes\": %d, \"probes_bad\": %d,\n  \"bolts\": %d, \"shots\": %d, \"shots_blank\": %d,\n  \"doors_removed\": [%d, %d, %d, %d], \"door_spots\": %d, \"door_passes\": %d,\n",
             K.issues ? "FAIL" : "PASS", why, K.issues, done[1], done[2], done[3], K.gasChecks, K.gasBad, K.doorBothSides, K.backIn, portArkNoTrim(), K.nProbe, K.nProbeBad, K.nBolts, K.shotsOk, K.shotsBlank, portArkDoorsSkipped(0), portArkDoorsSkipped(1), portArkDoorsSkipped(2), portArkDoorsSkipped(3), K.dsShots, K.dsPass);
+    { s32 tot[3], fr; portArkVisStats(NULL, tot, &fr, NULL, NULL);
+      fprintf(f, "  \"iso_samples\": [%d, %d, %d], \"iso_leaks\": %d, \"iso_max_other\": [%d, %d, %d], \"vis_filter_frames\": %d, \"vis_dropped_total\": [%d, %d, %d],\n  \"issue_list\": [",
+              ISO.samples[0], ISO.samples[1], ISO.samples[2], ISO.leaks, ISO.maxOther[0], ISO.maxOther[1], ISO.maxOther[2], fr, tot[0], tot[1], tot[2]); }
     for (s32 i = 0; i < K.issues && i < 40; i++) fprintf(f, "%s\n    \"%s\"", i ? "," : "", K.issueText[i]);
     fprintf(f, "]\n}\n"); fclose(f);
 }
@@ -377,6 +411,7 @@ void portArkCheckTick(void)
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     st = portArkRtState(&L, done);
+    if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW")) isoCheck("route", 0);
     switch (K.phase) {
     case P_WAIT:
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
@@ -416,9 +451,12 @@ void portArkCheckTick(void)
         if (!done[1]) { issue("jump: fall ended without landing"); finish("jump"); return; }
         if (K.sub == 0) {
             f32 hp = g_CurrentPlayer->bondhealth;
-            stopCheck("jump landing (platform)", 1);
-            if (bondRoom() != ARK_R_PLAT) issue("jump: landed in room %d, expected the platform %d", bondRoom(), ARK_R_PLAT);
-            if (fabsf(g_CurrentPlayer->field_70 / SC() - ARK_PT) > 3.0f) issue("jump: feet %.1f, platform top %.1f", g_CurrentPlayer->field_70 / SC(), ARK_PT);
+            stopCheck("jump landing (stock ledge)", 1);
+            if (bondRoom() != ARK_LEDGE_ROOM) issue("jump: landed in room %d, expected the stock ledge (Dam room %d)", bondRoom(), ARK_LEDGE_ROOM);
+            { f32 s = SC(), lx = g_CurrentPlayer->prop->pos.x / s, lz = g_CurrentPlayer->prop->pos.z / s;
+              if (fabsf(lx - ARK_LAND_X) > 2.0f || fabsf(lz - ARK_LAND_Z) > 2.0f) issue("jump: landed at %.1f %.1f, expected pad 366 (%.1f %.1f)", lx, lz, ARK_LAND_X, ARK_LAND_Z);
+            }
+            if (fabsf(g_CurrentPlayer->field_70 / SC() - ARK_PT) > 3.0f) issue("jump: feet %.1f, ledge top %.1f", g_CurrentPlayer->field_70 / SC(), ARK_PT);
             if (hp < 0.999f) issue("jump: Bond took damage on landing (health %.3f)", hp);
             lg("jump: landed, health %.3f", hp);
             g_CurrentPlayer->vv_verta = -10; K.sub = 1; K.t = 0; return;
@@ -484,7 +522,11 @@ void portArkCheckTick(void)
         return; }
     case P_HOLE:
         if (shotBusy()) return;
-        if (st == 2) { next(P_DROP); return; }
+        if (st == 2) {
+            extern s32 portArkHatchFallState(f32 *y); f32 hy; s32 hs = portArkHatchFallState(&hy);
+            if (hs != 2 || fabsf(hy - ARK_VENT_FLOOR) > 6.0f) issue("hatch: not lying on the vent floor when the drop starts (state %d, y %.1f, vent floor %.1f)", hs, hy, ARK_VENT_FLOOR);
+            else lg("hatch: lies on the vent floor (y %.1f) - the hole is open", hy);
+            next(P_DROP); return; }
         if (walk(ARK_PLAT_X, ARK_PLAT_Z, 2.0f, 8 * TPS) < 0 && K.sub == 0) { issue("hole: Bond did not walk onto the hole within 8 s"); placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z, NULL); K.sub = 1; }
         if (K.t > 14 * TPS) { issue("shaft drop did not start"); finish("drop"); }
         return;
@@ -550,7 +592,7 @@ void portArkCheckTick(void)
             if (w) { lg("door: out of the hut (room %d, %d ticks)", bondRoom(), K.walkT); K.sub = 5; K.t = 0; K.wp = 0; }
             return; }
         case 5:
-            face(1950, fl + 30, -850);
+            face(1950, fl + 30, -850 + ARK_V02_DZ);
             if (K.t < 40) return;
             stopCheck("runway, looking back at the hut door", 3);
             K.gasChecks++; if (gas) { K.gasBad++; issue("gas: on on the runway"); }
@@ -692,18 +734,18 @@ void portArkCheckTick(void)
         return; }
     case P_P3: {   /* point-3 renders: Runway rock vs the Facility hall, from the same spots with / without the trim */
         static const struct { f32 at[3], look[3]; const char *name; s32 want; } S[] = {   /* Facility first: the real route enters the Runway from the hall */
-            { { 1650, 0, -600 }, { 1789, 268, -560 }, "-warmup_hall", 2 },      /* '-': no shot (the first layer switch after a teleport from the Dam start renders late) */
-            { { 1836, 0, -1180 }, { 1836, 30, -734 }, "-warmup_runway", 3 },
-            { { 1650, 0, -600 }, { 1789, 268, -560 }, "p3_hall_ceiling", 2 },
-            { { 1720, 0, -660 }, { 1512, 160, -740 }, "p3_hall_west", 2 },
-            { { 1990, 0, -330 }, { 1789, 268, -250 }, "p3_hall_ceiling_n", 2 },
-            { { 1836, 0, -330 }, { 1836, 30, -734 }, "p3_hall_to_door", 2 },
-            { { 1640, 0, -560 }, { 1836, 30, -734 }, "p3_hall_to_door_diag", 2 },
-            { { 1740, 0, -1150 }, { 1836, 40, -734 }, "p3_runway_door", 3 },
-            { { 1795, 0, -915 }, { 1836, 50, -734 }, "p3_runway_door_near", 3 },
-            { { 1836, 0, -800 }, { 1836, 120, -600 }, "p3_hut_door_up", 3 },
-            { { 1836, 0, -1500 }, { 1836, 250, -760 }, "p3_runway_rock", 3 },
-            { { 1836, 0, -1180 }, { 2400, 30, -4400 }, "p3_runway_away", 3 },
+            { { 1650, 0, -600 + ARK_V02_DZ }, { 1789, 268, -560 + ARK_V02_DZ }, "-warmup_hall", 2 },      /* '-': no shot (the first layer switch after a teleport from the Dam start renders late) */
+            { { 1836, 0, -1180 + ARK_V02_DZ }, { 1836, 30, -734 + ARK_V02_DZ }, "-warmup_runway", 3 },
+            { { 1650, 0, -600 + ARK_V02_DZ }, { 1789, 268, -560 + ARK_V02_DZ }, "p3_hall_ceiling", 2 },
+            { { 1720, 0, -660 + ARK_V02_DZ }, { 1512, 160, -740 + ARK_V02_DZ }, "p3_hall_west", 2 },
+            { { 1990, 0, -330 + ARK_V02_DZ }, { 1789, 268, -250 + ARK_V02_DZ }, "p3_hall_ceiling_n", 2 },
+            { { 1836, 0, -330 + ARK_V02_DZ }, { 1836, 30, -734 + ARK_V02_DZ }, "p3_hall_to_door", 2 },
+            { { 1640, 0, -560 + ARK_V02_DZ }, { 1836, 30, -734 + ARK_V02_DZ }, "p3_hall_to_door_diag", 2 },
+            { { 1740, 0, -1150 + ARK_V02_DZ }, { 1836, 40, -734 + ARK_V02_DZ }, "p3_runway_door", 3 },
+            { { 1795, 0, -915 + ARK_V02_DZ }, { 1836, 50, -734 + ARK_V02_DZ }, "p3_runway_door_near", 3 },
+            { { 1836, 0, -800 + ARK_V02_DZ }, { 1836, 120, -600 + ARK_V02_DZ }, "p3_hut_door_up", 3 },
+            { { 1836, 0, -1500 + ARK_V02_DZ }, { 1836, 250, -760 + ARK_V02_DZ }, "p3_runway_rock", 3 },
+            { { 1836, 0, -1180 + ARK_V02_DZ }, { 2400, 30, -4400 + ARK_V02_DZ }, "p3_runway_away", 3 },
         };
         s32 i = K.p3 / 3, ph = K.p3 % 3; f32 fl = ARK_DOOR_Y0;
         if (i >= (s32)(sizeof S / sizeof S[0])) { if (!shotBusy()) finish("point 3 renders done"); return; }

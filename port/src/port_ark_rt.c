@@ -1,7 +1,7 @@
 /* Arkhangelsk v0.2 (walkthrough, ground level): the runtime - layer (Dam / Facility / Runway) from the room Bond
  * stands in (fog, sky, visibility scale, music), the two scripted drops, the shared door and the Facility gas:
  *   jump     Bond enters Dam room 64 (stock bungee pad 330's room) -> a plain free fall (no rope, no cutscene, no
- *            fade, no damage) onto the platform at the dam foot, beside the laser plate (Train's floor hatch)
+ *            fade, no damage) onto the stock ledge of Dam room 59 (v0.2.1; pad 366), beside the laser plate (Train's floor hatch)
  *   drop     the hatch has fallen away and Bond stands over the hole -> ~1.2 s drop down shaft 1 (the stock vent
  *            length) into Facility's vent
  *   door     Facility exit doors 57 / 58 ARE the Runway hut door (one portal); held open for good (KEEPOPEN, a
@@ -75,7 +75,8 @@ static struct {
 
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
-void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; }
+static struct { s32 state, ticks; f32 rot[3][3], x, z, vy, restY; StandTile *floor; } HF;   /* the hatch's fall (v0.2.1) */
+void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
 s32 portArkRtState(s32 *layer, s32 *done) { if (layer) *layer = R.layer; if (done) for (s32 i = 0; i < 4; i++) done[i] = R.done[i]; return R.st; }
@@ -145,7 +146,7 @@ static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
     printf(ARK ": %s: %.0f %.0f %.0f -> %.0f %.0f %.0f\n", what, a[0], a[1], a[2], b[0], b[1], b[2]);
 }
 
-#define FALL_T 300          /* ticks @60: the free fall from the dam crown */
+#define FALL_T 275          /* ticks @60: the free fall from the dam crown onto the stock ledge (6255 auth, same g as v0.2) */
 #define DROP_T 72           /* the drop down shaft 1 */
 static s32 layerOf(s32 room)
 {
@@ -153,7 +154,6 @@ static s32 layerOf(s32 room)
     if (p == 1) return 1;
     if (p == 2) return 2;
     if (p == 3) return 3;
-    if (room == ARK_R_PLAT) return 1;
     if (room == ARK_R_ROCK) return 3;
     return 2;                                  /* shaft 1, F70 panel */
 }
@@ -214,7 +214,7 @@ void portArkRtTick(void)
     }
     /* walkthrough fallback: if the laser plate's hatch is still shut 20 s after the landing, it falls away by itself
      * so the route never dead-ends at the plate */
-    if (R.done[1] && !R.plateFallback && room == ARK_R_PLAT) {
+    if (R.done[1] && !R.plateFallback && room == ARK_LEDGE_ROOM && fabsf(fy - ARK_PT) < 30.0f) {
         DoorRecord *h = door(ARKS_HATCH_PD);
         s32 cut = 0;   /* a bolt cut restarts the clock: the fallback never cuts in on a player who is lasering */
         for (s32 b = 0; b < 20; b++) { struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b); if (o && ((PropDefHeaderRecord *)o)->type == PROPDEF_PROP && !objIsHealthy(o)) cut++; }
@@ -227,7 +227,7 @@ void portArkRtTick(void)
     switch (R.st) {
     case RT_WALK:
         if (room == 64 && !R.done[1] && g_CameraMode == CAMERAMODE_FP) {
-            f32 a[3] = { fx, fy, fz }, b[3] = { ARK_PLAT_X, ARK_PT, ARK_PLAT_Z - 40.0f };
+            f32 a[3] = { fx, fy, fz }, b[3] = { ARK_LAND_X, ARK_PT, ARK_LAND_Z };   /* stock pad 366 on the ledge */
             startRide(RT_FALL, a, b, "jump");
         } else if (hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 2.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 2.0f && fabsf(fy - ARK_PT) < 30.0f) {
             f32 a[3] = { ARK_PLAT_X, ARK_PT, ARK_PLAT_Z }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z };
@@ -235,24 +235,130 @@ void portArkRtTick(void)
         }
         break;
     case RT_FALL: {   /* free fall: y = a + (b - a) u^2 (constant acceleration), drifting out over the dam foot */
-        static const u8 kRooms[] = { 64, 59, 17, ARK_R_PLAT, 0xff };   /* stanFindTileBelowPos reads at most 4 rooms */
-        static const u8 kPlat[] = { ARK_R_PLAT, 0xff };
+        static const u8 kRooms[] = { 64, 51, ARK_LEDGE_ROOM, 0xff };   /* the stock bungee ramp (64 -> 51) and the ledge; stanFindTileBelowPos reads at most 4 rooms */
+        static const u8 kPlat[] = { ARK_LEDGE_ROOM, 0xff };
         f32 u = (R.t += dt) / (f32)FALL_T, x, y, z;
         if (u >= 1.0f) { land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; break; }
         x = R.a[0] + (R.b[0] - R.a[0]) * sm(u * 1.15f); z = R.a[2] + (R.b[2] - R.a[2]) * sm(u * 1.15f); y = R.a[1] + (R.b[1] - R.a[1]) * u * u;
         { StandTile *tt = tileBelow(x, y + 5.0f, z, kRooms); hold(x, y, z, tt); }
         break; }
     case RT_DROP: {
-        static const u8 kRooms[] = { ARK_R_PLAT, 0xff };
+        static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };
         static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
         f32 u = (R.t += dt) / (f32)DROP_T, y = R.a[1] + (R.b[1] - R.a[1]) * u * u;
-        StandTile *t = y > ARK_PT - 20.0f ? tileBelow(R.a[0], ARK_PT + 5.0f, R.a[2], kRooms) : y > ARK_CAPY ? portArkTile(4, ARK_T_S1) : tileBelow(R.a[0], ARK_CAPY - 1.0f, R.a[2], kVent);
+        StandTile *t = y > ARK_RECESS_Y ? tileBelow(R.a[0], ARK_PT + 5.0f, R.a[2], kRooms) : y > ARK_CAPY ? portArkTile(4, ARK_T_S1) : tileBelow(R.a[0], ARK_CAPY - 1.0f, R.a[2], kVent);
         if (u >= 1.0f) { land(R.b[0], R.b[1], R.b[2], kVent, "shaft drop"); R.done[2] = 1; break; }
         hold(R.a[0], y, R.a[2], t);
         break; }
     }
     gasTick(room, dt);
 }
+
+/* ------------------------------------------------------------------ the hatch's fall (v0.2.1)
+ * Stock: the cut hatch (a fallaway door) becomes a projectile that drops onto the stan tile under it - on the ledge
+ * that is the stock plate tile, so it came to rest in the stock recess and plugged the hole (v0.2: the same in the
+ * platform's hole). Now, like the SurBunk grate: it falls flat and straight down shaft 1 with the stock prop gravity,
+ * colliding with nothing, and lies on the vent floor (Facility 13) under the shaft. Driven from objTick's projectile
+ * branch (propobj.c, next to portSurbunkGrateFlight). */
+extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
+extern void projectileFree(Projectile *projectile);
+extern f32 g_GlobalTimerDelta;
+s32 portArkHatchFlight(ObjectRecord *obj)
+{
+    PropRecord *p;
+    f32 sc, dt, v1, y;
+    if (!portArkLive() || !obj || obj != setupGetPtrToCommandByIndex(ARKS_HATCH_PD) || HF.state == 2) return 0;
+    if (!(p = obj->prop) || !(obj->runtime_bitflags & RUNTIMEBITFLAG_HASPROJECTILE) || !obj->projectile) return 0;
+    sc = get_room_data_float2();
+    if (HF.state == 0) {
+        static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
+        struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord(obj);
+        coord3d q; f32 fy = 0.0f, mn = 1e30f;
+        for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = obj->mtx.m[i][j];
+        HF.x = obj->runtime_pos.x; HF.z = obj->runtime_pos.z;
+        q.x = HF.x; q.z = HF.z; q.y = (ARK_CAPY - 1.0f) * sc;
+        HF.floor = stanFindTileBelowPos(&q, (u8 *)kVent, &fy);
+        if (!HF.floor || !bb) { printf(ARK ": hatch fall: no vent floor under the shaft / no bbox - stock fall\n"); HF.state = 2; return 0; }
+        for (s32 k = 0; k < 8; k++) {   /* the model's lowest point under its (flat) matrix */
+            f32 c[3] = { (k & 1) ? bb->Bounds.xmax : bb->Bounds.xmin, (k & 2) ? bb->Bounds.ymax : bb->Bounds.ymin, (k & 4) ? bb->Bounds.zmax : bb->Bounds.zmin };
+            f32 w = c[0] * HF.rot[0][1] + c[1] * HF.rot[1][1] + c[2] * HF.rot[2][1];
+            if (w < mn) mn = w;
+        }
+        HF.restY = fy - mn + 0.3f * sc; HF.vy = 0.0f; HF.ticks = 0; HF.state = 1;
+        printf(ARK ": hatch fall: flat down shaft 1 from %.1f to the vent floor %.1f (room %d), at %.1f %.1f\n", obj->runtime_pos.y / sc, fy / sc, (s32)HF.floor->room, HF.x / sc, HF.z / sc);
+    }
+    obj->projectile->age = 0;
+    obj->projectile->speed.x = obj->projectile->speed.y = obj->projectile->speed.z = 0.0f;
+    dt = g_GlobalTimerDelta > 0.0f ? g_GlobalTimerDelta : 1.0f;
+    HF.ticks++;
+    v1 = HF.vy - 0.27777779f * dt;                          /* stock PROP_PROJECTILE_GRAVITY_MODIFIER */
+    y = obj->runtime_pos.y + dt * (HF.vy + v1) * 0.5f;
+    HF.vy = v1;
+    if (y <= HF.restY) y = HF.restY;
+    for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) obj->mtx.m[i][j] = HF.rot[i][j];
+    p->pos.x = obj->runtime_pos.x = HF.x; p->pos.z = obj->runtime_pos.z = HF.z; p->pos.y = obj->runtime_pos.y = y;
+    {   /* its tile: the ledge's while in the recess, the shaft's, then the vent floor */
+        f32 yy = y / sc;
+        p->stan = yy > ARK_RECESS_Y ? p->stan : yy > ARK_CAPY ? portArkTile(4, ARK_T_S1) : HF.floor;
+    }
+    if (y <= HF.restY) {
+        p->stan = HF.floor;
+        projectileFree(obj->projectile); obj->projectile = NULL;
+        obj->runtime_bitflags &= ~RUNTIMEBITFLAG_HASPROJECTILE;
+        HF.state = 2;
+        printf(ARK ": hatch fall: on the vent floor after %d ticks (%.1f)\n", HF.ticks, y / sc);
+    }
+    return 1;
+}
+s32 portArkHatchFallState(f32 *y) { if (y) { ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD); *y = o && o->prop ? o->prop->pos.y / get_room_data_float2() : 0.0f; } return HF.state; }
+
+/* ------------------------------------------------------------------ visibility (v0.2.1)
+ * Called from bgDetermineVisibleRooms after the portal walk with the drawn list. The layers overlap in host space
+ * (Facility + Runway sit inside the canyon under the ledge), so a room of the other side must never be drawn:
+ *  - camera on the Dam side: Dam rooms only; with the hatch open also shaft 1 and the vent (Facility 13), and only
+ *    when the walk really went through the recess portal (59 -> shaft 1);
+ *  - camera in shaft 1 / the vent with the hatch open: their own side plus the Dam rooms the walk reached up the shaft;
+ *  - camera anywhere else in Facility / Runway / F70 loft / rock: no Dam room, no shaft 1.
+ * Counts of dropped rooms per side are kept for the harness (portArkVisStats). */
+static s32 s_visDrop[3], s_visDropTotal[3], s_visFrames, s_visLast[8], s_visNLast;
+static s32 sideOf(s32 room)
+{
+    s32 p = portArkPart(room);
+    if (p == 1) return 0;                                       /* Dam */
+    if (room == ARK_R_SHAFT1) return 2;                         /* the shaft (between) */
+    return 1;                                                   /* Facility, Runway, loft, rock */
+}
+s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)
+{
+    s32 open, cs, k, via = 0, anyDrop = 0;
+    const s32 vent = ARK_F_BASE + 13;
+    static s32 off = -1;
+    if (off < 0) off = getenv("GE_ARK_NOVISFILTER") != NULL;
+    if (!portArkLive() || off) return 0;
+    open = hatchOpen();
+    cs = sideOf(cam);
+    for (k = 0; k < n; k++) if (rooms[k] == ARK_R_SHAFT1) via = 1;
+    s_visDrop[0] = s_visDrop[1] = s_visDrop[2] = 0; s_visNLast = 0;
+    for (k = 0; k < n; k++) {
+        s32 r = rooms[k], rs = sideOf(r), ok;
+        if (cs == 0) ok = rs == 0 || (open && via && (r == ARK_R_SHAFT1 || r == vent));
+        else if (cs == 2 || cam == vent) ok = rs != 0 || open;
+        else ok = rs == 1;
+        if (cs == 1 && cam != vent && r == ARK_R_SHAFT1) ok = 0;
+        keep[k] = (u8)ok;
+        if (!ok) { s_visDrop[rs]++; s_visDropTotal[rs]++; anyDrop = 1; if (s_visNLast < 8) s_visLast[s_visNLast++] = r; }
+    }
+    s_visFrames++;
+    return anyDrop;
+}
+void portArkVisStats(s32 last[3], s32 total[3], s32 *frames, s32 *dropped, s32 *ndropped)
+{
+    for (s32 i = 0; i < 3; i++) { if (last) last[i] = s_visDrop[i]; if (total) total[i] = s_visDropTotal[i]; }
+    if (frames) *frames = s_visFrames;
+    if (dropped) for (s32 i = 0; i < s_visNLast; i++) dropped[i] = s_visLast[i];
+    if (ndropped) *ndropped = s_visNLast;
+}
+s32 portArkHatchOpen(void) { return portArkLive() && hatchOpen(); }
 
 /* ------------------------------------------------------------------ doors
  * Every door record of the merged setup is skipped at spawn (setupDoor never runs): no prop, no collision, and the

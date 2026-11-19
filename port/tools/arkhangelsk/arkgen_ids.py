@@ -1,7 +1,6 @@
-"""stan names of generated tiles (port_ark.c: id 0x5B0000 + k): 'p23296' + letter (k >> 3) + digit (k & 7)."""
+"""stan name of the laser plate's tile (v0.2.1: a STOCK Dam tile of the ledge, room 59; arkgen.py emits ARK_PLATE_STAN)."""
 import re
 from pathlib import Path
 def plate_name():
     h = (Path(__file__).resolve().parents[2] / 'src/port_ark_geo.h').read_text()
-    k = int(re.search(r'#define ARK_T_PLATE (\d+)', h).group(1))
-    return 'p%d%s%s' % (0x5B00, chr(97 + (k >> 3)), str(k & 7) if k & 7 else '')
+    return re.search(r'#define ARK_PLATE_STAN "([^"]+)"', h).group(1)

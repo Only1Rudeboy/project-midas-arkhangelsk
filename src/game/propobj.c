@@ -4649,6 +4649,10 @@ s32 objTick(struct PropRecord *prop)
 				extern s32 portSurbunkGrateFlight(ObjectRecord *obj);
 				if (portSurbunkGrateFlight(obj)) { objMovedThisFrame = 1; goto port_grate_moved; }
 			}
+			{   /* port: Arkhangelsk v0.2.1 - the cut laser-plate hatch falls flat down shaft 1 onto the vent floor */
+				extern s32 portArkHatchFlight(ObjectRecord *obj);
+				if (portArkHatchFlight(obj)) { objMovedThisFrame = 1; goto port_grate_moved; }
+			}
 #endif
 
 			if (Rocket->refreshrate > 0)

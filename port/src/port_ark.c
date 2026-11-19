@@ -88,7 +88,7 @@ s32 portArkPart(s32 room)
     if (room >= 1 && room <= ARK_D_ROOMS) return SD_;
     if (room > ARK_F_BASE && room <= ARK_F_BASE + ARK_F_ROOMS) return SF_;
     if (room > ARK_R_BASE && room <= ARK_R_BASE + ARK_R_ROOMS) return SR_;
-    if (room >= ARK_R_PLAT && room <= ARK_MAXROOM) return SG_;
+    if (room >= ARK_R_GEN0 && room <= ARK_MAXROOM) return SG_;
     return 0;
 }
 static s32 arkSrcRoom(s32 room, s32 *lv)
@@ -327,7 +327,7 @@ static s32 arkPreflight(void)
     {   /* diag: the Facility vent floor under axis A (shaft 1 landing) */
         extern StanRoomBounds g_StanRoomBounds[]; extern s32 dword_CODE_bss_8007B9DC;
         s32 r = ARK_F_BASE + 13; f32 sc = get_room_data_float2(); StandTile *f = firststaninroom[r];
-        coord3d pos = { .x = 0.0f * sc, .y = (ARK_VENT_FLOOR + 30.0f) * sc, .z = 250.0f * sc };
+        coord3d pos = { .x = (f32)ARK_PLAT_X * sc, .y = (ARK_VENT_FLOOR + 30.0f) * sc, .z = (f32)ARK_PLAT_Z * sc };
         StandTile *t = stanFindTileBelowPos(&pos, NULL, NULL);
         printf(ARK ": vent probe: rooms %d, room %d first %p (room %d id %x) bounds x %d..%d y %d..%d z %d..%d, found %p room %d id %x, sc %.4f ls %.5f\n",
                dword_CODE_bss_8007B9DC, r, (void *)f, f ? f->room : -1, f ? f->id : 0, g_StanRoomBounds[r].minX, g_StanRoomBounds[r].maxX,
@@ -435,7 +435,7 @@ void portArkBgReady(void)
     g_MaxNumRooms = ARK_MAXROOM + 1;
     N.live = 1;
     printf(ARK ": Arkhangelsk live: %d rooms (Dam 1..%d, Facility %d..%d, Runway %d..%d, generated %d..%d), %d portals, %d stan tiles\n",
-           ARK_MAXROOM, ARK_D_ROOMS, ARK_F_BASE + 1, ARK_F_BASE + ARK_F_ROOMS, ARK_R_BASE + 1, ARK_R_BASE + ARK_R_ROOMS, ARK_R_PLAT, ARK_MAXROOM, n, A.n);
+           ARK_MAXROOM, ARK_D_ROOMS, ARK_F_BASE + 1, ARK_F_BASE + ARK_F_ROOMS, ARK_R_BASE + 1, ARK_R_BASE + ARK_R_ROOMS, ARK_R_GEN0, ARK_MAXROOM, n, A.n);
 }
 s32 portArkPortalCount(void) { return N.live ? s_nPortals : 0; }
 
