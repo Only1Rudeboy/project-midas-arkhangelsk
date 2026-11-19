@@ -10135,10 +10135,28 @@ void sub_GAME_7F04E9BC(PropRecord* prop, struct ShotData* shotdata)
     if ((prop->flags & PROPFLAG_ONSCREEN) && propobjBulletTestable(obj)) {   /* caverns_v15: shared rule */
 #endif
         tmp = -(model->render_pos->pos.m[3][2] + chrpropSumMatrixNegZ(bbox, (Mtxf*)model->render_pos));
-
+#ifndef TARGET_N64
+        { extern void portArkObjDrawn(ObjectRecord *o, Model *m); portArkObjDrawn(obj, model); }   /* arkcheck: where it is drawn */
+        { extern s32 g_ArkShotDiag;
+          if (g_ArkShotDiag && shotdata->weapon == 23) {
+            s32 before = 0, k_; for (k_ = 0; k_ < 10; k_++) before += shotdata->hits[k_].prop != NULL;
+            if (tmp <= shotdata->maxdist) sub_GAME_7F04E720(prop, (void*)shotdata);
+            { s32 after = 0; for (k_ = 0; k_ < 10; k_++) after += shotdata->hits[k_].prop != NULL;
+              coord3d cp_ = prop->pos; coord3d rw_; mtx4TransformVecInPlace(camGetWorldToScreenMtxf(), &cp_);
+              rw_.x = model->render_pos->pos.m[3][0]; rw_.y = model->render_pos->pos.m[3][1]; rw_.z = model->render_pos->pos.m[3][2];
+              mtx4TransformVecInPlace(currentPlayerGetViewToWorldMtxf(), &rw_);
+              fprintf(stderr, "arkobj: render world %.1f %.1f %.1f (scale %.4f)\n", rw_.x / get_room_data_float2(), rw_.y / get_room_data_float2(), rw_.z / get_room_data_float2(), model->scale);
+              fprintf(stderr, "arkobj: w2s z %.1f type %d pos %.1f %.1f %.1f camz %.1f nearz %.1f maxdist %.1f hits %d->%d\n", -cp_.z, obj->type,
+                prop->pos.x / get_room_data_float2(), prop->pos.y / get_room_data_float2(), prop->pos.z / get_room_data_float2(),
+                -model->render_pos->pos.m[3][2], tmp, shotdata->maxdist, before, after); fflush(stderr); }
+          } else
+#endif
         if (tmp <= shotdata->maxdist) {
             sub_GAME_7F04E720(prop, (void*)shotdata);
         }
+#ifndef TARGET_N64
+        }
+#endif
     }
 }
 
@@ -15740,7 +15758,14 @@ void handle_alarm_gas_timer_calldamage(void)
         }
     }
 
+#ifndef TARGET_N64
+    {   /* Arkhangelsk: the gas (tank trigger above stays stock) only acts in Facility rooms - port_ark_rt.c */
+        extern s32 portArkLive(void);
+        if (!portArkLive()) handle_gas_damage();
+    }
+#else
     handle_gas_damage();
+#endif
     if_enabled_reset_clock();
     check_guard_detonate_proxmine();
     g_RemoteMineOwnerTriggerFlag = 0;

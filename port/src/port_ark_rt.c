@@ -6,8 +6,11 @@
  *            length) into Facility's vent
  *   door     Facility exit doors 57 / 58 ARE the Runway hut door (one portal); held open for good (KEEPOPEN, a
  *            closing door is re-opened at once) - Bond can walk back into the Facility any time
- *   gas      while Bond is in a Facility room: stock gas haze (fogSwitchToSolosky2, Facility's alt record) + cough
- *            every 225 ticks with ARK_GAS_DMG damage; off at once on the Runway / Dam
+ *   gas      like stock Facility: nothing until a gas tank (PROPDEF_GAS_RELEASING, the bottling room tanks) is
+ *            destroyed - the stock trigger (init_trigger_toxic_gas_effect) still fires, but the stock level-wide
+ *            handle_gas_damage is skipped here (propobj.c). Once released: while Bond is in a Facility room, stock
+ *            gas haze (fogSwitchToSolosky2) + hiss at the tank + cough every 225 ticks with ARK_GAS_DMG damage;
+ *            off at once on the Runway / Dam, on again when he walks back in
  * All no-ops unless portArkLive(). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +48,11 @@ extern void fogSwitchToSolosky2(f32 arg0);
 extern void record_damage_kills(f32, f32, f32, s32, s32);
 #include "snd.h"
 extern bool g_PlayerInvincible;
+extern f32 toxic_gas_sound_timer;
+extern s32 activate_gas_sound_timer;
+extern coord3d gasLeakSource;
+extern void chrobjSndCreatePostEventDefault(ALSoundState *, coord3d *);
+#define ARK_GAS_LEAK 3600        /* stock: the tank hisses for 60 s after it is destroyed */
 #define ARK_GAS_DMG 0.018f       /* per cough (225 ticks = 3.75 s): full health 1.0 lasts 55.6 coughs = 208 s = 3:28 (handicap 1) */
 #define ARK_GAS_PERIOD 225
 #define ARK_GAS_HAZE 0.35f       /* fraction of the way to Facility's gas fog record */
@@ -56,7 +64,8 @@ static const s32 kLayerLevel[4] = { 0, LEVELID_DAM, LEVELID_FACILITY, LEVELID_RU
 static const s32 kLayerMusic[4] = { 0, M_DAM, M_FACILITY, M_RUNWAY };
 static struct {
     s32 on, st, layer, t, rides, started, plateT, plateFallback;
-    s32 gasOn, gasT, gasDmgT, gasCoughs, gasEntries; f32 gasDamage;
+    s32 gasOn, gasT, gasDmgT, gasCoughs, gasEntries, gasReleased, gasLeakT; f32 gasDamage;
+    ALSoundState *gasHiss;
     f32 a[3], b[3];            /* ride start / end (auth, feet) */
     f32 cur[3];                /* Bond's feet now (auth) */
     StandTile *last;
@@ -67,6 +76,7 @@ static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
 void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
+s32 portArkGasReleased(void) { return R.gasReleased; }
 s32 portArkRtState(s32 *layer, s32 *done) { if (layer) *layer = R.layer; if (done) for (s32 i = 0; i < 4; i++) done[i] = R.done[i]; return R.st; }
 s32 portArkEnvLevel(s32 level) { return portArkLive() && R.layer >= 1 && R.layer <= 3 ? kLayerLevel[R.layer] : level; }
 
@@ -148,7 +158,21 @@ static s32 layerOf(s32 room)
 }
 static void gasTick(s32 room, s32 dt)
 {
-    s32 in = R.st == RT_WALK && portArkPart(room) == 2 && !g_PlayerInvincible;
+    s32 in;
+    if (!R.gasReleased && (activate_gas_sound_timer || toxic_gas_sound_timer > 0.0f)) {
+        R.gasReleased = 1;
+        printf(ARK ": gas released - a gas tank was destroyed (at %.0f %.0f %.0f)\n", gasLeakSource.x / get_room_data_float2(), gasLeakSource.y / get_room_data_float2(), gasLeakSource.z / get_room_data_float2());
+    }
+    if (R.gasReleased && R.gasLeakT < ARK_GAS_LEAK) R.gasLeakT += dt;
+    in = R.gasReleased && R.st == RT_WALK && portArkPart(room) == 2 && !g_PlayerInvincible;
+    /* the hiss at the destroyed tank (stock: 60 s), only heard inside the Facility */
+    if (in && R.gasLeakT < ARK_GAS_LEAK) {
+        if (!R.gasHiss) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, GAS_HISS_SFX, &R.gasHiss);
+        if (R.gasHiss) chrobjSndCreatePostEventDefault(R.gasHiss, &gasLeakSource);
+    } else if (R.gasHiss) {
+        if (sndGetPlayingState(R.gasHiss) != AL_STOPPED) sndDeactivate(R.gasHiss);
+        R.gasHiss = NULL;
+    }
     if (in) {
         if (!R.gasOn) { R.gasOn = 1; R.gasEntries++; R.gasT = 0; R.gasDmgT = 0; printf(ARK ": gas ON (Facility room %d)\n", room - ARK_F_BASE); }
         R.gasT += dt;

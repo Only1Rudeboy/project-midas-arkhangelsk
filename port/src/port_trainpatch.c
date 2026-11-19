@@ -2662,6 +2662,7 @@ static void tpHeliSolid(struct AircraftRecord *air, f32 s, s32 parked)
 void portTrainObjHit(ObjectRecord *obj, coord3d *pos, s32 pen)
 {   /* v4l log: a shot hit the heli (objHit made its spark / impact) */
     f32 s = get_room_data_float2();
+    { extern void portArkObjHit(ObjectRecord *obj, s32 pen); portArkObjHit(obj, pen); }   /* Arkhangelsk: laser-plate diagnostics */
     if (obj != (ObjectRecord *) s_tpHeli || s_tpHeli == NULL || !tpLogOn()) return;
     printf("trainv4l: shot hit the heli at (%.0f %.0f %.0f) pen %d -> spark%s\n", pos->f[0] / s, pos->f[1] / s, pos->f[2] / s, pen, pen ? " + hit sfx/decal" : " + bullet impact");
 }
@@ -2924,6 +2925,7 @@ static void tpKeyTick(s32 logon, s32 frame)
  * wait for the hack, walk into the open door, watch the heli, look around).
  * Both are env-gated and do nothing in normal play. */
 s32 g_PortTrainFire;
+s32 g_ArkShotDiag;   /* Arkhangelsk laser diagnostics (chrprop.c / propobj.c, GE_ARK_SHOTDIAG) */
 s32 g_PortTrainUse;
 extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY;
 static s32 s_dState, s_dTick, s_dWait;

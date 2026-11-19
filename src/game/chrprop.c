@@ -1155,6 +1155,21 @@ void chraiDefaultWeaponFireHandler(s32 hand)
     }
 
     new_var = 300.0f;
+#ifndef TARGET_N64
+    {   /* Arkhangelsk laser-plate diagnostics (GE_ARK_SHOTDIAG=1) */
+        extern char *getenv(const char *);
+        extern int printf(const char *, ...);
+        extern int fflush(void *);
+        static int sd = -1;
+        if (sd < 0) sd = getenv("GE_ARK_SHOTDIAG") != NULL;
+        if (sd && shotdata.weapon == 23) {
+            static int n; f32 s_ = get_room_data_float2();
+            extern s32 g_ArkShotDiag; g_ArkShotDiag = (n % 20) == 0;
+            if ((n++ % 20) == 0) printf("arkshot: bg hit %d room %d tex %d at %.1f %.1f %.1f maxdist %.1f onscreen props %d\n", gotbghit, bestroom, besttexture,
+                visiblehitpos.f[0] / s_, visiblehitpos.f[1] / s_, visiblehitpos.f[2] / s_, shotdata.maxdist, (int)(g_LastOnScreenProp - g_OnScreenPropList)); fflush(0);
+        }
+    }
+#endif
 
     if ((shotdata.weapon == 23) && (shotdata.maxdist > new_var))
     {

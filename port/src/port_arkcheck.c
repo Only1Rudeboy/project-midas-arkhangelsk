@@ -2,9 +2,10 @@
  * OFF unless enabled. Runtime only: steers / places Bond, fires the watch laser like the player would.
  * Route: Dam start -> floor probes on Dam pads -> the crest beside the bungee pad 330, walk into room 64 -> the jump
  * (plain fall, real) -> platform: laser the bolts of the Train hatch, the hatch falls -> walk onto the hole -> shaft
- * drop (real) -> Facility vent -> floor probes on Facility pads, gas ON -> in front of the shared door (Facility 57 / 58
+ * drop (real) -> Facility vent -> floor probes on Facility pads, no gas (no tank shot) -> in front of the shared door (Facility 57 / 58
  * = Runway hut door, held open) -> walk through into the hut and out onto the Runway (gas OFF), shots from both sides
- * and from the runway back through the door -> walk back into the Facility (gas ON again) and out -> Runway floor
+ * and from the runway back through the door -> walk back in (still no gas) -> laser a gas tank (gas ON) -> out (OFF)
+ * -> back in (ON again) and out -> Runway floor
  * probes -> walk to the aircraft.
  * GE_ARK_POINT3=1: only the "point 3" renders (Runway rock vs the Facility hall), then quit; with GE_ARK_NOTRIM=1 the
  * rock is left untrimmed (no cap) for the comparison.
@@ -29,6 +30,8 @@
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
 extern char *getenv(const char *);
+extern double atof(const char *);
+extern int atoi(const char *);
 extern int strcmp(const char *, const char *); extern void *memset(void *, int, size_t);
 #include "game/bondinv.h"
 extern float atan2f(float, float); extern float sqrtf(float); extern float fabsf(float);
@@ -48,6 +51,9 @@ extern s32 portArkPart(s32 room);
 extern s32 portArkRtState(s32 *layer, s32 *done);
 extern s32 g_PortArkQuads;
 extern s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries);
+extern s32 portArkGasReleased(void);
+extern void mtx4TransformVecInPlace(Mtxf *, coord3d *);
+extern Mtxf *currentPlayerGetViewToWorldMtxf(void);
 extern s32 portArkNoTrim(void);
 extern s32 portArkVtxFixed(void);
 extern s32 bgCopyDrawnRoomsToList(s32 *rooms, s32 max);
@@ -62,7 +68,8 @@ static struct {
     volatile s32 shotReq, shotDone, shotOk, shotBlank;
     s32 shotWait, shotsOk, shotsBlank, midShot, bolt, nBolts, walkT, laserShots, laserFail;
     s32 dsPick[3], dsN, dsK, dsSub, dsT, dsShots, dsPass; f32 dsA[3], dsB[3];
-    s32 point3, p3, gasChecks, gasBad, c0, doorBothSides, backIn;
+    s32 aimLogged;
+    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry;
     char issueText[40][200];
     f32 tgt[3];
 } K;
@@ -196,6 +203,7 @@ static void probePads(const char *what, s32 lo, s32 hi, s32 step, s32 want)
         n++;
         if (!pd->stan) { lg("%s: pad %d has no stan tile (name not matched)", what, i); bad++; continue; }
         if (!placeAt(x, y + 20.0f, z, &fl)) { issue("%s: pad %d (%.0f %.0f %.0f): no floor", what, i, x, y, z); bad++; continue; }
+        if (want == 2 && portArkPart(bondRoom()) == 3 && z < ARK_DOOR_Z) { lg("%s: pad %d (%.0f %.0f %.0f) lies in the cut Facility room 69 (now the Runway hut) - skipped", what, i, x, y, z); n--; continue; }
         if (portArkPart(bondRoom()) != want) { issue("%s: pad %d floor in room %d (part %d)", what, i, bondRoom(), portArkPart(bondRoom())); bad++; }
         if (fl > y + 25.0f || fl < y - 400.0f) { issue("%s: pad %d floor %.1f vs pad y %.1f", what, i, fl, y); bad++; }
         if ((s32)pd->stan->room != bondRoom()) lg("%s: pad %d stan room %d, floor found in room %d", what, i, (s32)pd->stan->room, bondRoom());
@@ -212,6 +220,51 @@ static s32 walk(f32 x, f32 z, f32 r, s32 maxT)
     face(x, p[1] + 50.0f, z); g_CurrentPlayer->vv_verta = 0;
     g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
     return 0;
+}
+/* walk a waypoint path (x, z authored); 1 = at the last point, -1 = timed out */
+static s32 walkPath(const f32 (*wp)[2], s32 n, s32 maxT)
+{
+    while (K.wp < n) {
+        s32 w = walk(wp[K.wp][0], wp[K.wp][1], K.wp == n - 1 ? 6.0f : 10.0f, maxT);
+        if (w < 0) return -1;
+        if (w == 0) return 0;
+        K.wp++;
+    }
+    return 1;
+}
+static const f32 kHutOut[][2] = { { 1836, -762 }, { 1938, -788 }, { 1943, -850 }, { 1979, -905 }, { 1979, -1010 } };   /* shared door -> R4 -> R1 -> hut door 2 -> runway */
+static const f32 kHutIn[][2] = { { 1979, -1010 }, { 1979, -905 }, { 1943, -850 }, { 1938, -788 }, { 1836, -762 }, { 1836, -654 } };
+static s32 s_hitHatch, s_hitBolt, s_hitOther, s_hitBoltPen;
+/* the drawn spot of objects offered to Bond's shots, taken in the shot itself (render matrix and camera of the
+ * same frame; outside it the matrix buffer is stale) */
+static struct { ObjectRecord *o; f32 w[3]; } s_drawn[64]; static s32 s_nDrawn;
+void portArkObjDrawn(ObjectRecord *o, Model *m)
+{
+    s32 i; coord3d r; f32 s;
+    if (!K.enabled || !m || !m->render_pos) return;
+    for (i = 0; i < s_nDrawn && s_drawn[i].o != o; i++) ;
+    if (i == s_nDrawn) { if (s_nDrawn >= 64) return; s_nDrawn++; }
+    s = SC(); r.x = m->render_pos->pos.m[3][0]; r.y = m->render_pos->pos.m[3][1]; r.z = m->render_pos->pos.m[3][2];
+    mtx4TransformVecInPlace(currentPlayerGetViewToWorldMtxf(), &r);
+    s_drawn[i].o = o; s_drawn[i].w[0] = r.x / s; s_drawn[i].w[1] = r.y / s; s_drawn[i].w[2] = r.z / s;
+}
+static s32 drawnAt(ObjectRecord *o, f32 *w) { for (s32 i = 0; i < s_nDrawn; i++) if (s_drawn[i].o == o) { w[0] = s_drawn[i].w[0]; w[1] = s_drawn[i].w[1]; w[2] = s_drawn[i].w[2]; return 1; } return 0; }
+void portArkObjHit(ObjectRecord *obj, s32 pen)
+{
+    if (!K.enabled) return;
+    if (obj == (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD)) { s_hitHatch++; return; }
+    for (s32 k = 0; k < 20; k++) if (obj == (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * k)) { s_hitBolt++; if (pen) s_hitBoltPen++; return; }
+    s_hitOther++;
+}
+static s32 boltCount(void)
+{   /* the hatch's lock props: (PROP, LOCK_DOOR) pairs after the hatch door */
+    s32 n = 0;
+    while (n < 32) {
+        ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * n), *l = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 2 + 2 * n);
+        if (!o || !l || o->type != PROPDEF_PROP || l->type != PROPDEF_LOCK_DOOR) break;
+        n++;
+    }
+    return n;
 }
 static void writeSummary(const char *why)
 {
@@ -233,7 +286,7 @@ static void finish(const char *why)
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
 }
-static void next(s32 ph) { K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; }
+static void next(s32 ph) { K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; K.wp = 0; }
 /* v0.1.1 former door spots: the widest removed doors of a layer (gates / blast doors first); Bond is put on one side,
  * the doorway is shot, then he walks straight through to the other side (no prop, no invisible collision) */
 static s32 doorLayerPd(s32 pd) { return pd >= 0 && pd < ARKS_NPD ? (kArksPd[pd].src == 1 ? 2 : kArksPd[pd].src == 2 ? 3 : 1) : 0; }
@@ -261,10 +314,13 @@ static s32 doorSpotsTick(const char *layerName)
     switch (K.dsSub) {
     case 0: {
         s32 ok = 0;
-        for (s32 side = 1; side >= -1 && !ok; side -= 2) {
-            K.dsA[0] = x - side * lx * 70; K.dsA[2] = z - side * lz * 70; K.dsB[0] = x + side * lx * 70; K.dsB[2] = z + side * lz * 70;
-            ok = placeAt(K.dsA[0], y + 40, K.dsA[2], NULL);
-        }
+        static const f32 kOff[4] = { 70, 150, 260, 400 };   /* the Dam gates are wide and deep */
+        for (s32 o = 0; o < 4 && !ok; o++)
+            for (s32 side = 1; side >= -1 && !ok; side -= 2) {
+                f32 fa_, fb_;
+                K.dsA[0] = x - side * lx * kOff[o]; K.dsA[2] = z - side * lz * kOff[o]; K.dsB[0] = x + side * lx * kOff[o]; K.dsB[2] = z + side * lz * kOff[o];
+                ok = placeAt(K.dsB[0], y + 40 + kOff[o], K.dsB[2], &fb_) && placeAt(K.dsA[0], y + 40 + kOff[o], K.dsA[2], &fa_);
+            }
         if (!ok) { issue("%s door spot %d (propdef %d at %.0f %.0f %.0f): no floor on either side", layerName, K.dsK, K.dsPick[K.dsK], x, y, z); K.dsK++; return 0; }
         K.dsSub = 1; K.dsT = 0; K.walkT = 0; return 0; }
     case 1:
@@ -310,6 +366,7 @@ void portArkCheckTick(void)
         { s32 n = 0; for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
           lg("start: %d guard records in the setup (want 0), watch laser %d", n, bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
           if (!bondinvItemAvailable(ITEM_WATCHLASER)) issue("no watch laser at the start"); }
+        if (getenv("GE_ARK_LASERONLY")) { placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z - 40, NULL); lg("laser-only test"); next(P_LASER); return; }
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_DAM:
@@ -354,20 +411,40 @@ void portArkCheckTick(void)
             face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); shot("plate"); K.sub = 1; K.bolt = 0; return;
         }
         if (shotBusy()) return;
-        if (K.sub == 1) { currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER); K.sub = 2; K.t = 0; return; }
-        if (K.bolt >= 20) { g_PortTrainFire = 0; lg("laser: %d bolts cut", K.nBolts); next(P_HATCH); return; }
+        if (K.sub == 1) { currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER); K.sub = 2; K.t = 0; lg("laser: %d bolts on the hatch", boltCount()); return; }
+        if (K.bolt >= boltCount()) { g_PortTrainFire = 0; lg("laser: %d of %d bolts cut", K.nBolts, boltCount()); next(P_HATCH); return; }
         {
             ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * K.bolt);
+            s32 t0 = K.t - g_ClockTimer;
             if (!o || o->type != PROPDEF_PROP || !o->prop) { issue("laser: bolt %d record missing", K.bolt); K.bolt++; return; }
-            if (!objIsHealthy(o)) { lg("laser: bolt %d cut after %d ticks", K.bolt, K.t); K.nBolts++; K.bolt++; K.t = 0; g_PortTrainFire = 0; return; }
-            { f32 s = SC(); face(o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); }
-            if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WATCHLASER && K.t % 60 == 1) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER);
+            if (!objIsHealthy(o)) { lg("laser: bolt %d cut after %d ticks", K.bolt, K.t); K.aimLogged = 0; K.nBolts++; K.bolt++; K.t = 0; K.sub = 2; g_PortTrainFire = 0; return; }
+            if (K.sub == 2) {   /* stand beside the bolt, outside the plate, like a player would */
+                f32 s = SC(), bx = o->prop->pos.x / s, bz = o->prop->pos.z / s, dx = bx - ARK_PLAT_X, dz = bz - ARK_PLAT_Z, n = sqrtf(dx * dx + dz * dz);
+                if (n < 1) { dx = 0; dz = -1; n = 1; }
+                /* across the plate: the bolts sit 3 below the platform top just inside the hole's edge, so from their
+                 * own side the lip hides them - stand on the far side, just off the hole, like a player looking over it */
+                placeAt(ARK_PLAT_X - dx / n * (ARK_HOLE_X + 6.0f), ARK_PT + 20, ARK_PLAT_Z - dz / n * (ARK_HOLE_Z + 6.0f), NULL); K.sub = 3; K.t = 0; return;
+            }
+            {   /* aim at the drawn bolt once a shot has seen it (its prop pos is the bound pad; the model root
+                 * carries the offset), before that at the prop pos */
+                f32 s = SC(), w[3], up = getenv("GE_ARK_AIMUP") ? (f32)atof(getenv("GE_ARK_AIMUP")) : 0.3f;
+                if (drawnAt(o, w)) { if (!K.aimLogged) { K.aimLogged = 1; lg("laser: bolt %d drawn at %.1f %.1f %.1f (prop pos %.1f %.1f %.1f)", K.bolt, w[0], w[1], w[2], o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); } face(w[0], w[1] + up, w[2]); }
+                else face(o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); }
+            { s32 want = getenv("GE_ARK_LASERGUN") ? atoi(getenv("GE_ARK_LASERGUN")) : ITEM_WATCHLASER;
+              if (getCurrentPlayerWeaponId(GUNRIGHT) != want && K.t % 60 < g_ClockTimer) currentPlayerEquipWeaponWrapper(GUNRIGHT, want); }
             g_PortTrainFire = K.t > 20 && (K.t / 6) % 2 == 0;
-            if (K.t == 3 * TPS) { f32 s = SC(), dx = o->prop->pos.x / s - g_CurrentPlayer->prop->pos.x / s, dz = o->prop->pos.z / s - g_CurrentPlayer->prop->pos.z / s;
-                lg("laser: bolt %d diag: weapon %d (laser %d), dist %.0f, healthy %d", K.bolt, getCurrentPlayerWeaponId(GUNRIGHT), ITEM_WATCHLASER, sqrtf(dx * dx + dz * dz), objIsHealthy(o)); }
-            if (K.t > 6 * TPS) {   /* v0.1: one bolt is enough to know - the runtime fallback opens the hatch */
-                lg("KNOWN: laser plate: bolt %d not cut within 6 s - skipping the rest, waiting for the runtime hatch fallback", K.bolt);
-                K.laserFail = 1; g_PortTrainFire = 0; K.bolt = 20; K.t = 0; }
+            if (K.bolt == 0 && t0 < 2 * TPS && K.t >= 2 * TPS && !shotBusy()) shot("laser_fire");
+            if (t0 < 3 * TPS && K.t >= 3 * TPS) {
+                DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD); f32 s = SC(), p[3]; bondAuth(p);
+                f32 dx = o->prop->pos.x / s - p[0], dy = o->prop->pos.y / s - (g_CurrentPlayer->prop->pos.y / s), dz = o->prop->pos.z / s - p[2];
+                lg("laser: bolt %d diag: weapon %d (laser %d), bolt at %.1f %.1f %.1f (room %d), eye dist %.1f auth, bolt damage %.2f/%.2f flags %08x, hatch damage %.2f/%.2f, hatch y %.1f",
+                   K.bolt, getCurrentPlayerWeaponId(GUNRIGHT), ITEM_WATCHLASER, o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s, o->prop->rooms[0], sqrtf(dx * dx + dy * dy + dz * dz),
+                   o->damage, o->maxdamage, o->flags, h ? h->damage : -1.0f, h ? h->maxdamage : -1.0f, h && h->prop ? h->prop->pos.y / s : 0.0f);
+                lg("laser: object hits so far: hatch %d, bolts %d (penetrating %d), other %d; bolt state %08x flags2 %08x", s_hitHatch, s_hitBolt, s_hitBoltPen, s_hitOther, o->state, o->flags2);
+            }
+            if (K.t > 8 * TPS) {
+                lg("KNOWN: laser plate: bolt %d not cut within 8 s - skipping the rest, waiting for the runtime hatch fallback", K.bolt);
+                K.laserFail = 1; g_PortTrainFire = 0; K.bolt = boltCount(); K.t = 0; }
         }
         return; }
     case P_HATCH: {
@@ -415,8 +492,8 @@ void portArkCheckTick(void)
             face(cx, fl + 26, dz);
             if (K.t < 5 * TPS) return;   /* stand in the gas for 5 s */
             K.gasChecks++;
-            if (!gas || coughs <= K.c0) { K.gasBad++; issue("gas: not active in the Facility hall (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
-            else lg("gas: ON in the hall, %d cough(s) in 5 s, total damage %.3f, health %.3f", coughs - K.c0, dmg, g_CurrentPlayer->bondhealth);
+            if (gas || coughs != K.c0 || portArkGasReleased() || g_CurrentPlayer->bondhealth < 0.999f) { K.gasBad++; issue("gas: active in the Facility hall although no tank was shot (on %d, coughs %d -> %d, health %.3f)", gas, K.c0, coughs, g_CurrentPlayer->bondhealth); }
+            else lg("gas: none in the hall without a destroyed tank (5 s, health %.3f) - as stock", g_CurrentPlayer->bondhealth);
             for (s32 k = 0; k < 2; k++) {
                 DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(kArksExitDoors[k]);
                 if (!d || !d->prop) issue("door: shared door wing %d (propdef %d) not spawned", 57 + k, kArksExitDoors[k]);
@@ -425,9 +502,9 @@ void portArkCheckTick(void)
             stopCheck("shared door, Facility side", 2); shot("door_facility_side"); K.sub = 2; K.walkT = 0; return;
         case 2: {
             s32 w; if (shotBusy()) return;
-            w = walk(cx, dz - 75.0f, 6.0f, 12 * TPS);
-            if (w < 0) { issue("door: Bond did not get through the shared door within 12 s (room %d)", bondRoom()); placeAt(cx, fl + 40, dz - 75.0f, NULL); }
-            if (w) { lg("door: walked through into room %d (%d ticks)", bondRoom(), K.walkT); K.sub = 3; K.t = 0; }
+            w = walkPath(kHutOut, 1, 12 * TPS);
+            if (w < 0) { issue("door: Bond did not get through the shared door within 12 s (room %d)", bondRoom()); placeAt(kHutOut[0][0], fl + 40, kHutOut[0][1], NULL); }
+            if (w) { lg("door: walked through into room %d (%d ticks)", bondRoom(), K.walkT); K.sub = 3; K.t = 0; K.wp = 0; }
             return; }
         case 3:
             face(cx, fl + 26, dz + 200.0f);
@@ -439,19 +516,26 @@ void portArkCheckTick(void)
             shot("door_runway_side"); K.sub = 4; K.walkT = 0; return;
         case 4: {
             s32 w; if (shotBusy()) return;
-            w = walk(cx, dz - 470.0f, 8.0f, 15 * TPS);
-            if (w < 0) { issue("door: Bond did not get out of the hut within 15 s (room %d)", bondRoom()); placeAt(cx, fl + 40, dz - 470.0f, NULL); }
-            if (w) { K.sub = 5; K.t = 0; }
+            w = walkPath(kHutOut, 5, 25 * TPS);
+            if (w < 0) { issue("door: Bond did not get out of the hut within 25 s (room %d, waypoint %d)", bondRoom(), K.wp); placeAt(kHutOut[4][0], fl + 40, kHutOut[4][1], NULL); }
+            if (w) { lg("door: out of the hut (room %d, %d ticks)", bondRoom(), K.walkT); K.sub = 5; K.t = 0; K.wp = 0; }
             return; }
         case 5:
-            face(cx, fl + 30, dz);
+            face(1950, fl + 30, -850);
             if (K.t < 40) return;
-            stopCheck("runway, looking back through the door", 3);
+            stopCheck("runway, looking back at the hut door", 3);
             K.gasChecks++; if (gas) { K.gasBad++; issue("gas: on on the runway"); }
-            shot("runway_back_through_door"); K.sub = 6; return;
-        case 6:
+            shot("runway_hut"); K.sub = 6; return;
+        case 6:   /* the view back through the open shared door from the Runway side */
             if (shotBusy()) return;
-            next(P_BACK); return;
+            placeAt(cx, fl + 40, dz - 66.0f, NULL); K.t = 0; K.sub = 7; return;
+        case 7:
+            face(cx, fl + 120, dz + 200.0f);
+            if (K.t < 40) return;
+            shot("runway_back_through_door"); K.sub = 8; return;
+        case 8:
+            if (shotBusy()) return;
+            placeAt(kHutIn[0][0], fl + 40, kHutIn[0][1], NULL); next(P_BACK); return;
         }
         return; }
     case P_BACK: {   /* walk back into the Facility (gas again) and out */
@@ -459,22 +543,83 @@ void portArkCheckTick(void)
         s32 coughs, ent; f32 dmg; s32 gas = portArkGasState(&coughs, &dmg, &ent), w;
         switch (K.sub) {
         case 0:
-            w = walk(cx, dz + 80.0f, 6.0f, 20 * TPS);
-            if (w < 0) { issue("back: Bond did not walk back into the Facility within 20 s (room %d)", bondRoom()); placeAt(cx, fl + 40, dz + 80.0f, NULL); }
-            if (w) { K.sub = 1; K.t = 0; K.c0 = coughs; lg("back: in room %d after %d ticks", bondRoom(), K.walkT); }
+            w = walkPath(kHutIn, 6, 30 * TPS);
+            if (w < 0) { issue("back: Bond did not walk back into the Facility within 30 s (room %d, waypoint %d)", bondRoom(), K.wp); placeAt(kHutIn[5][0], fl + 40, kHutIn[5][1], NULL); }
+            if (w) { K.sub = 1; K.t = 0; K.c0 = coughs; K.wp = 0; lg("back: in room %d after %d ticks", bondRoom(), K.walkT); }
             return;
         case 1:
             if (K.t < 5 * TPS) return;
             stopCheck("back in the Facility", 2);
             K.gasChecks++;
-            if (!gas || coughs <= K.c0 || ent < 2) { K.gasBad++; issue("gas: not on again after walking back (on %d, coughs %d -> %d, entries %d)", gas, K.c0, coughs, ent); }
-            else { K.backIn = 1; lg("gas: ON again (entry %d), %d cough(s) in 5 s, health %.3f", ent, coughs - K.c0, g_CurrentPlayer->bondhealth); }
+            if (gas || coughs != K.c0) { K.gasBad++; issue("gas: active after walking back although no tank was shot (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
+            else lg("gas: still none back in the Facility (no tank shot)");
+            K.sub = 10; K.tank = -1; K.tankTry = 0; return;
+        case 10: {   /* find the next gas tank and a floor spot near it */
+            f32 s = SC();
+            if (K.tankTry == 0) {
+                for (s32 i = K.tank + 1; i < ARKS_NPD; i++) { ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(i); if (o && o->type == PROPDEF_GAS_RELEASING && o->prop) { K.tank = i; break; } else if (i == ARKS_NPD - 1) K.tank = ARKS_NPD; }
+                if (K.tank < 0 || K.tank >= ARKS_NPD) { issue("gas: no shootable gas tank found in the Facility"); K.gasBad++; placeAt(cx, fl + 40, dz + 90.0f, NULL); K.sub = 2; K.walkT = 0; K.wp = 0; return; }
+            }
+            {
+                ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(K.tank);
+                f32 tx = o->prop->pos.x / s, ty = o->prop->pos.y / s, tz = o->prop->pos.z / s;
+                while (K.tankTry < 16) {
+                    f32 a = K.tankTry * 0.785398f, r = K.tankTry < 8 ? 40.0f : 55.0f, fl2;
+                    K.tankTry++;
+                    if (placeAt(tx + r * cosf(a), ty + 40.0f, tz + r * sinf(a), &fl2) && portArkPart(bondRoom()) == 2 && fabsf(fl2 - ty) < 60.0f) {
+                        lg("gas: tank propdef %d at %.0f %.0f %.0f (room %d), shooting from %.0f / %.0f", K.tank, tx, ty, tz, o->prop->rooms[0], r, a * 57.3f);
+                        currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER); K.sub = 11; K.t = 0; return;
+                    }
+                }
+                K.tankTry = 0;   /* no spot: next tank */
+            }
+            return; }
+        case 11: {
+            ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(K.tank); f32 w[3];
+            if (drawnAt(o, w)) face(w[0], w[1] + 3.0f, w[2]); else { f32 s = SC(); face(o->prop->pos.x / s, o->prop->pos.y / s + 10.0f, o->prop->pos.z / s); }
+            if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WATCHLASER && K.t % 60 < g_ClockTimer) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER);
+            g_PortTrainFire = K.t > 30 && (K.t / 6) % 2 == 0;
+            if (portArkGasReleased()) {
+                g_PortTrainFire = 0; lg("gas: tank propdef %d destroyed after %d ticks - gas released", K.tank, K.t);
+                shot("gas_tank_destroyed"); K.c0 = coughs; K.sub = 12; K.t = 0; return;
+            }
+            if (K.t > 6 * TPS) { g_PortTrainFire = 0; lg("gas: tank %d not destroyed from this spot - next spot", K.tank); K.sub = 10; if (K.tankTry >= 16) K.tankTry = 0; }
+            return; }
+        case 12:
+            if (shotBusy() || K.t < 5 * TPS) return;
+            K.gasChecks++;
+            if (!gas || coughs <= K.c0) { K.gasBad++; issue("gas: not active in the Facility after the tank was destroyed (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
+            else lg("gas: ON after the tank, %d cough(s) in 5 s, damage %.3f, health %.3f, entry %d", coughs - K.c0, dmg, g_CurrentPlayer->bondhealth, ent);
+            shot("facility_gas_haze"); K.sub = 13; return;
+        case 13:
+            if (shotBusy()) return;
+            placeAt(kHutOut[0][0], fl + 40, kHutOut[0][1] + 20.0f, NULL); K.sub = 14; K.walkT = 0; K.wp = 0; return;
+        case 14:
+            w = walkPath(kHutOut, 5, 30 * TPS);
+            if (w < 0) { issue("back: Bond did not get out (gas) within 30 s (room %d, waypoint %d)", bondRoom(), K.wp); placeAt(kHutOut[4][0], fl + 40, kHutOut[4][1], NULL); }
+            if (w) { K.sub = 15; K.t = 0; K.wp = 0; }
+            return;
+        case 15:
+            if (K.t < 60) return;
+            K.gasChecks++; if (gas) { K.gasBad++; issue("gas: still on on the runway after the tank"); }
+            else lg("gas: OFF on the runway (released gas stays in the Facility), health %.3f", g_CurrentPlayer->bondhealth);
+            K.c1 = coughs; K.sub = 16; K.walkT = 0; K.wp = 0; return;
+        case 16:
+            w = walkPath(kHutIn, 6, 30 * TPS);
+            if (w < 0) { issue("back: Bond did not walk back in (gas) within 30 s (room %d, waypoint %d)", bondRoom(), K.wp); placeAt(kHutIn[5][0], fl + 40, kHutIn[5][1], NULL); }
+            if (w) { K.sub = 17; K.t = 0; K.wp = 0; }
+            return;
+        case 17:
+            if (K.t < 5 * TPS) return;
+            K.gasChecks++;
+            if (!gas || coughs <= K.c1 || ent < 2) { K.gasBad++; issue("gas: not on again after walking back (on %d, coughs %d -> %d, entries %d)", gas, K.c1, coughs, ent); }
+            else { K.backIn = 1; lg("gas: ON again (entry %d), %d cough(s) in 5 s, health %.3f", ent, coughs - K.c1, g_CurrentPlayer->bondhealth); }
             face(cx, fl + 26, dz - 200.0f); shot("back_in_facility_gas"); K.sub = 2; K.walkT = 0; return;
         case 2:
             if (shotBusy()) return;
-            w = walk(cx, dz - 470.0f, 8.0f, 20 * TPS);
-            if (w < 0) { issue("back: Bond did not get out again within 20 s (room %d)", bondRoom()); placeAt(cx, fl + 40, dz - 470.0f, NULL); }
-            if (w) { K.sub = 3; K.t = 0; }
+            w = walkPath(kHutOut, 5, 30 * TPS);
+            if (w < 0) { issue("back: Bond did not get out again within 30 s (room %d, waypoint %d)", bondRoom(), K.wp); placeAt(kHutOut[4][0], fl + 40, kHutOut[4][1], NULL); }
+            if (w) { K.sub = 3; K.t = 0; K.wp = 0; }
             return;
         case 3:
             if (K.t < 60) return;
