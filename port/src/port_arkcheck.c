@@ -564,17 +564,35 @@ void portArkCheckTick(void)
         }
         return; }
     case P_HATCH: {
-        DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD);
-        face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
-        if (d && !doorIsClosed(d)) { if (K.t > 90) { lg("hatch: open (fell away)"); shot("plate_open"); next(P_HOLE); } return; }
-        if (K.t > (K.laserFail ? 25 : 8) * TPS) { issue("hatch: did not fall within %d s of the bolts (%d cut)", K.laserFail ? 25 : 8, K.nBolts); finish("hatch"); }
+        extern s32 portArkHatchPush(void);
+        extern s32 portArkHatchIsOpen(void);
+        extern s32 portArkHatchPos(f32 *x, f32 *y, f32 *z);
+        /* after the laser: plate still covers the hole; Bond walks to the side and pushes it aside */
+        if (K.sub == 0) {
+            if (shotBusy()) return;
+            placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
+            if (K.t < 40) return;
+            shot("plate_cut"); K.sub = 1; K.t = 0; return;
+        }
+        if (K.sub == 1) {
+            if (shotBusy()) return;
+            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
+            if (K.t < 8) { portArkHatchPush(); return; }
+            if (portArkHatchIsOpen()) { f32 hx, hy, hz; portArkHatchPos(&hx, &hy, &hz); lg("hatch: pushed aside onto the ledge at %.1f %.1f %.1f", hx, hy, hz); shot("plate_open"); next(P_HOLE); return; }
+            if (K.t > 4 * TPS) { issue("hatch: did not slide aside within 4 s of the push (%d bolts cut)", K.nBolts); finish("hatch"); }
+            return;
+        }
         return; }
     case P_HOLE:
         if (shotBusy()) return;
         if (st == 2) {
-            extern s32 portArkHatchFallState(f32 *y); f32 hy; s32 hs = portArkHatchFallState(&hy);
-            if (hs != 2 || fabsf(hy - ARK_VENT_FLOOR) > 6.0f) issue("hatch: not lying on the vent floor when the drop starts (state %d, y %.1f, vent floor %.1f)", hs, hy, ARK_VENT_FLOOR);
-            else lg("hatch: lies on the vent floor (y %.1f) - the hole is open", hy);
+            extern s32 portArkHatchIsOpen(void);
+            extern s32 portArkHatchPos(f32 *x, f32 *y, f32 *z);
+            f32 hx = 0, hy = 0, hz = 0; s32 hs = portArkHatchPos(&hx, &hy, &hz);
+            if (!portArkHatchIsOpen() || hs != 2 || fabsf(hy - ARK_PT) > 8.0f || fabsf(hx - ARK_PLAT_X) < 16.0f)
+                issue("hatch: not on the ledge when the drop starts (state %d, pos %.1f %.1f %.1f)", hs, hx, hy, hz);
+            else lg("hatch: on the ledge at %.1f %.1f %.1f - the hole is open", hx, hy, hz);
             next(P_DROP); return; }
         if (walk(ARK_PLAT_X, ARK_PLAT_Z, 2.0f, 8 * TPS) < 0 && K.sub == 0) { issue("hole: Bond did not walk onto the hole within 8 s"); placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z, NULL); K.sub = 1; }
         if (K.t > 14 * TPS) { issue("shaft drop did not start"); finish("drop"); }
@@ -828,9 +846,9 @@ void portArkCheckTick(void)
         extern s32 portArkHatchFallState(f32 *y);
         extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
         DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD);
-        f32 midy = (ARK_VENT_FLOOR + ARK_RECESS_Y) * 0.5f, hy, upy = ARK_RECESS_Y - 95.0f;
+        f32 midy = (ARK_PT + ARK_CAPY) * 0.5f, hy, upy = ARK_PT - 70.0f, venty = ARK_VENT_FLOOR + 5.0f;
         if (K.sub == 0) {
-            if (h && h->prop && doorIsClosed(h)) doorActivate(h, DOORSTATE_OPENING);
+            { extern s32 portArkHatchPush(void); extern s32 portArkHatchIsOpen(void); if (!portArkHatchIsOpen()) portArkHatchPush(); }
             K.sub = 1; K.t = 0; return;
         }
         if (K.sub == 1) {
@@ -840,10 +858,11 @@ void portArkCheckTick(void)
         }
         if (K.sub == 2) {  /* looking down from the ledge, right at the open plate */
             portArkDebugHold(0, 0, 0, 0);
-            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z - 16.0f, NULL))
+            /* stand on the south lip of the hole, looking into the Facility vent */
+            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z - ARK_HOLE_Z - 3.0f, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
             face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = -80.0f;
+            g_CurrentPlayer->vv_verta = -72.0f;
             if (K.t < 80) return;
             shot("shaftopt_down"); K.sub = 3; K.t = 0; return;
         }
@@ -855,8 +874,9 @@ void portArkCheckTick(void)
             /* mid-height, looking up the well (the proven axial recipe; downward mid views
              * only showed a postage-stamp hole). Same xz so face() yaw stays 0. */
             portArkDebugHold(1, ARK_PLAT_X, midy, ARK_PLAT_Z);
-            face(ARK_PLAT_X, ARK_PT + 40.0f, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = 68.0f;
+            g_CurrentPlayer->speedverta = 0.0f;
+            face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = -70.0f;   /* mid shaft 1, looking down into the Facility vent */
             if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt mid: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
             if (K.t < 80) return;
             shot("shaftopt_mid"); K.sub = 4; K.t = 0; return;
@@ -865,10 +885,11 @@ void portArkCheckTick(void)
             if (shotBusy()) return;
             /* in the well, just above the vent floor, looking up the shaft */
             /* lower third of the well (above the vent floor, below mid) looking up */
-            portArkDebugHold(1, ARK_PLAT_X, midy - 54.0f, ARK_PLAT_Z);  /* eye just below mid/grating */
+            /* on the Facility 13 vent floor, looking up the original well into shaft 1 / Dam sky */
+            portArkDebugHold(1, ARK_PLAT_X, venty, ARK_PLAT_Z);
             g_CurrentPlayer->speedverta = 0.0f;
-            face(ARK_PLAT_X, ARK_PT + 40.0f, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = 72.0f;
+            face(ARK_PLAT_X, ARK_PT + 80.0f, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = 70.0f;
             g_CurrentPlayer->speedverta = 0.0f;
             if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt up: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
             if (K.t < 80) return;
@@ -878,8 +899,11 @@ void portArkCheckTick(void)
             if (shotBusy()) return;
             /* upper shaft, looking up at the plate rim and Dam sky */
             portArkDebugHold(1, ARK_PLAT_X, upy, ARK_PLAT_Z);
+            g_CurrentPlayer->speedverta = 0.0f;
             face(ARK_PLAT_X, ARK_PT + 80.0f, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = 62.0f;
+            g_CurrentPlayer->vv_verta = 68.0f;
+            g_CurrentPlayer->speedverta = 0.0f;
+            if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt topfix: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
             if (K.t < 80) return;
             shot("shaftopt_topfix"); K.sub = 6; K.t = 0; return;
         }

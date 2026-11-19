@@ -425,7 +425,16 @@ void portArkBgReady(void)
             s_portal[m].n = 4; memcpy(s_portal[m].p, P->p, sizeof P->p);
             s_portals[n].offset_portal = (bg_portal_entry *)&s_portal[m];
             s_portals[n].connectedRoom1 = P->r1; s_portals[n].connectedRoom2 = P->r2;
-            s_portals[n].controlbytes1 = s_portals[n].controlbytes2 = 0;
+            s_portals[n].controlbytes1 = 0;
+            /* planar (horizontal) shaft portals need traversal slack or they are
+             * knife-edges and fail the behind-test from both sides. 0x68 = 128 auth. */
+            if ((P->r1 == ARK_LEDGE_ROOM && P->r2 == ARK_R_SHAFT1) ||
+                (P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_LEDGE_ROOM) ||
+                (P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_F_BASE + 13) ||
+                (P->r1 == ARK_F_BASE + 13 && P->r2 == ARK_R_SHAFT1))
+                s_portals[n].controlbytes2 = 0x68;
+            else
+                s_portals[n].controlbytes2 = 0;
             n++; m++;
         }
     }

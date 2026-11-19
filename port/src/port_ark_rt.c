@@ -2,8 +2,8 @@
  * the two scripted drops, the shared door and the Facility gas:
  *   jump     Bond enters Dam room 64 (stock bungee pad 330) -> stock gravity fall + Z-drift (ai_24 locked vel), then a
  *            soft spring-damped bob (1-2) onto the stock ledge (room 59, pad 366); no rope, no cutscene, no fade, no damage
- *   drop     the hatch has fallen away and Bond stands over the hole -> ~1.2 s drop down shaft 1 (the stock vent
- *            length) into Facility's vent
+ *   drop     after the bolts are lasered Bond pushes the plate aside (use/B); it slides onto the ledge and the
+ *            Facility vent is open under the hole -> ~1.2 s drop down the vent
  *   door     Facility exit doors 57 / 58 ARE the Runway hut door (one portal); held open for good (KEEPOPEN, a
  *            closing door is re-opened at once) - Bond can walk back into the Facility any time
  *   gas      like stock Facility: nothing until a gas tank (PROPDEF_GAS_RELEASING, the bottling room tanks) is
@@ -17,6 +17,7 @@
 #include <string.h>
 #include <math.h>
 #include <ultra64.h>
+#include "joy.h"
 #include "bondtypes.h"
 #include "bondconstants.h"
 #include "game/bg.h"
@@ -43,6 +44,9 @@ extern void musicTrack2ApplySeqpVol(u16);
 extern vec3d g_ForceBondMoveOffset;
 extern CurrentEnvironmentRecord g_CurrentEnvironment;
 extern float fabsf(float);
+extern u16 joyGetButtonsPressedThisFrame(s8 contpadnum, u16 mask);
+extern s32 lvlGetControlsLockedFlag(void);
+extern void doorActivatePortal(DoorRecord *door);
 extern void *memset(void *, int, size_t); extern void *memcpy(void *, const void *, size_t);
 extern float sinf(float);
 extern float cosf(float);
@@ -92,7 +96,7 @@ static struct {
 
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
-static struct { s32 state, ticks; f32 rot[3][3], x, z, vy, restY; StandTile *floor; } HF;   /* the hatch's fall (v0.2.1) */
+static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y, x1, z1; StandTile *floor; } HF;   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
@@ -234,7 +238,107 @@ static void setLayer(s32 L)
     }
 }
 static DoorRecord *door(s32 pd) { return pd >= 0 ? (DoorRecord *)setupGetPtrToCommandByIndex(pd) : NULL; }
-static s32 hatchOpen(void) { DoorRecord *d = door(ARKS_HATCH_PD); return d && d->prop && !doorIsClosed(d); }
+static s32 boltsCut(void)
+{
+    s32 cut = 0;
+    for (s32 b = 0; b < 20; b++) {
+        struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b);
+        if (o && ((PropDefHeaderRecord *)o)->type == PROPDEF_PROP && !objIsHealthy(o)) cut++;
+    }
+    return cut;
+}
+static s32 platePortalIndex(void)
+{
+    static s32 idx = -2;
+    s32 i;
+    if (idx != -2) return idx;
+    idx = -1;
+    if (!g_BgPortals) return -1;
+    for (i = 0; g_BgPortals[i].offset_portal; i++) {
+        s32 a = g_BgPortals[i].connectedRoom1, b = g_BgPortals[i].connectedRoom2;
+        if ((a == ARK_LEDGE_ROOM && b == ARK_R_SHAFT1) || (a == ARK_R_SHAFT1 && b == ARK_LEDGE_ROOM)) { idx = i; break; }
+    }
+    return idx;
+}
+static void platePortalSet(s32 open)
+{
+    s32 i = platePortalIndex();
+    if (i < 0) return;
+    if (open) g_BgPortals[i].controlbytes1 &= (u8)~1;
+    else      g_BgPortals[i].controlbytes1 |= 1;
+}
+static void hatchPlace(DoorRecord *h, f32 x, f32 y, f32 z)
+{
+    PropRecord *p = h->prop;
+    h->runtime_pos.x = x; h->runtime_pos.y = y; h->runtime_pos.z = z;
+    if (p) { p->pos.x = x; p->pos.y = y; p->pos.z = z; }
+    for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) h->mtx.m[i][j] = HF.rot[i][j];
+}
+static void hatchClearHole(DoorRecord *h)
+{
+    struct collision_data *col = h->ptr_allocated_collisiondata_block;
+    h->flags |= PROPFLAG_CANNOT_ACTIVATE;
+    h->perimFrac = 0;
+    if (col) col->edges = 0;
+    h->flags &= ~PROPFLAG_00000100;
+    doorActivatePortal(h);
+    platePortalSet(1);
+    HF.cleared = 1;
+    printf(ARK ": laser plate: portal 59|231 idx %d (door portal %d, flags 0x%x)\n", platePortalIndex(), h->portalNumber, (unsigned)h->flags);
+    for (s32 b = 0; b < 20; b++) {   /* leftover un-cut bolts would still ring the hole */
+        struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b);
+        if (o && o->prop) o->prop->flags &= ~PROPFLAG_ENABLED;
+    }
+    printf(ARK ": laser plate: hole is clear, plate sliding onto the ledge\n");
+}
+static void hatchStartSlide(const char *why)
+{
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    f32 sc;
+    if (!h || !h->prop || HF.state != 0) return;
+    sc = get_room_data_float2();
+    for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = h->mtx.m[i][j];
+    HF.x0 = h->runtime_pos.x; HF.y = h->runtime_pos.y; HF.z0 = h->runtime_pos.z;
+    /* +X, fully off the hole (plate is 20 auth wide), still on the ledge (x .. 50) and clear of pad 366 at x -25 */
+    HF.x1 = (ARK_PLAT_X + 24.0f) * sc; HF.z1 = ARK_PLAT_Z * sc;
+    HF.ticks = 0; HF.cleared = 0; HF.state = 1;
+    printf(ARK ": laser plate: push (%s) - slides aside onto the ledge\n", why);
+}
+static void hatchSlideTick(s32 dt)
+{
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    f32 u, sc, x, z;
+    if (HF.state != 1 || !h || !h->prop) return;
+    HF.ticks += dt > 0 ? dt : 1;
+    u = HF.ticks / 80.0f; if (u > 1.0f) u = 1.0f;
+    u = u * u * (3.0f - 2.0f * u);   /* smoothstep */
+    x = HF.x0 + (HF.x1 - HF.x0) * u;
+    z = HF.z0 + (HF.z1 - HF.z0) * u;
+    hatchPlace(h, x, HF.y, z);
+    sc = get_room_data_float2();
+    if (!HF.cleared && fabsf((x / sc) - ARK_PLAT_X) > 12.0f) hatchClearHole(h);
+    if (HF.ticks >= 80) {
+        hatchPlace(h, HF.x1, HF.y, HF.z1);
+        if (!HF.cleared) hatchClearHole(h);
+        HF.state = 2;
+        printf(ARK ": laser plate: at rest on the ledge (%.1f %.1f %.1f)\n", HF.x1 / sc, HF.y / sc, HF.z1 / sc);
+    }
+}
+static s32 hatchOpen(void) { return HF.state == 2; }
+s32 portArkBlockHatchAutoOpen(DoorRecord *d) { return portArkLive() && d && d == door(ARKS_HATCH_PD); }
+s32 portArkHatchActivate(DoorRecord *d, s32 state)
+{
+    if (!portArkLive() || !d || d != door(ARKS_HATCH_PD)) return 0;
+    if (state == DOORSTATE_OPENING && HF.state == 0 && boltsCut() >= 20) hatchStartSlide("use");
+    return 1;   /* never let the stock fallaway open / throw the plate down the vent */
+}
+s32 portArkHatchPush(void)
+{
+    if (!portArkLive()) return 0;
+    if (HF.state == 0) hatchStartSlide("scripted");
+    return HF.state;
+}
+s32 portArkHatchIsOpen(void) { return portArkLive() && hatchOpen(); }
 
 static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
 {
@@ -346,24 +450,27 @@ void portArkRtTick(void)
             if (d->openstate == DOORSTATE_CLOSING || (d->openstate == DOORSTATE_STATIONARY && d->openPosition < d->maxFrac - 0.001f)) doorActivate(d, DOORSTATE_OPENING);
         }
     }
-    /* walkthrough fallback: if the laser plate's hatch is still shut 20 s after the landing, it falls away by itself
-     * so the route never dead-ends at the plate */
-    if (R.done[1] && !R.plateFallback && room == ARK_LEDGE_ROOM && fabsf(fy - ARK_PT) < 30.0f) {
-        DoorRecord *h = door(ARKS_HATCH_PD);
-        s32 cut = 0;   /* a bolt cut restarts the clock: the fallback never cuts in on a player who is lasering */
-        for (s32 b = 0; b < 20; b++) { struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b); if (o && ((PropDefHeaderRecord *)o)->type == PROPDEF_PROP && !objIsHealthy(o)) cut++; }
+    /* after the 20 bolts are cut, Bond pushes the plate aside with use/B; it slides onto the ledge. A 20 s
+     * fallback on the ledge (only if all bolts are already cut) starts the same slide so a missed B never dead-ends. */
+    if (R.done[1] && room == ARK_LEDGE_ROOM && fabsf(fy - ARK_PT) < 30.0f) {
+        s32 cut = boltsCut();
+        f32 dx = fx - ARK_PLAT_X, dz = fz - ARK_PLAT_Z;
         if (cut != R.boltsCut) { R.boltsCut = cut; R.plateT = 0; }
-        if (h && h->prop && doorIsClosed(h) && (R.plateT += dt) > 20 * 60) {
-            doorActivate(h, DOORSTATE_OPENING); R.plateFallback = 1;
-            printf(ARK ": laser plate: hatch opened by the walkthrough fallback (%d of 20 bolts cut, none for 20 s)\n", R.boltsCut);
+        if (HF.state == 0 && cut >= 20 && dx * dx + dz * dz < 40.0f * 40.0f
+            && !lvlGetControlsLockedFlag() && joyGetButtonsPressedThisFrame(0, B_BUTTON))
+            hatchStartSlide("use");
+        if (HF.state == 0 && cut >= 20 && !R.plateFallback && (R.plateT += dt) > 20 * 60) {
+            hatchStartSlide("fallback"); R.plateFallback = 1;
         }
     }
+    platePortalSet(HF.cleared || HF.state == 2);
+    if (HF.state == 1) hatchSlideTick(dt);
     switch (R.st) {
     case RT_WALK:
         if (room == 64 && !R.done[1] && g_CameraMode == CAMERAMODE_FP) {
             f32 a[3] = { fx, fy, fz }, b[3] = { ARK_LAND_X, ARK_PT, ARK_LAND_Z };   /* stock pad 366 on the ledge */
             startRide(RT_FALL, a, b, "jump");
-        } else if (hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 2.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 2.0f && fabsf(fy - ARK_PT) < 30.0f) {
+        } else if (!s_dbgHold && hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 2.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 2.0f && fabsf(fy - ARK_PT) < 30.0f) {
             f32 a[3] = { ARK_PLAT_X, ARK_PT, ARK_PLAT_Z }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z };
             startRide(RT_DROP, a, b, "shaft drop");
         }
@@ -441,52 +548,38 @@ extern void projectileFree(Projectile *projectile);
 extern f32 g_GlobalTimerDelta;
 s32 portArkHatchFlight(ObjectRecord *obj)
 {
-    PropRecord *p;
-    f32 sc, dt, v1, y;
-    if (!portArkLive() || !obj || obj != setupGetPtrToCommandByIndex(ARKS_HATCH_PD) || HF.state == 2) return 0;
-    if (!(p = obj->prop) || !(obj->runtime_bitflags & RUNTIMEBITFLAG_HASPROJECTILE) || !obj->projectile) return 0;
-    sc = get_room_data_float2();
-    if (HF.state == 0) {
-        static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
-        struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord(obj);
-        coord3d q; f32 fy = 0.0f, mn = 1e30f;
-        for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = obj->mtx.m[i][j];
-        HF.x = obj->runtime_pos.x; HF.z = obj->runtime_pos.z;
-        q.x = HF.x; q.z = HF.z; q.y = (ARK_CAPY - 1.0f) * sc;
-        HF.floor = stanFindTileBelowPos(&q, (u8 *)kVent, &fy);
-        if (!HF.floor || !bb) { printf(ARK ": hatch fall: no vent floor under the shaft / no bbox - stock fall\n"); HF.state = 2; return 0; }
-        for (s32 k = 0; k < 8; k++) {   /* the model's lowest point under its (flat) matrix */
-            f32 c[3] = { (k & 1) ? bb->Bounds.xmax : bb->Bounds.xmin, (k & 2) ? bb->Bounds.ymax : bb->Bounds.ymin, (k & 4) ? bb->Bounds.zmax : bb->Bounds.zmin };
-            f32 w = c[0] * HF.rot[0][1] + c[1] * HF.rot[1][1] + c[2] * HF.rot[2][1];
-            if (w < mn) mn = w;
-        }
-        HF.restY = fy - mn + 0.3f * sc; HF.vy = 0.0f; HF.ticks = 0; HF.state = 1;
-        printf(ARK ": hatch fall: flat down shaft 1 from %.1f to the vent floor %.1f (room %d), at %.1f %.1f\n", obj->runtime_pos.y / sc, fy / sc, (s32)HF.floor->room, HF.x / sc, HF.z / sc);
-    }
+    /* v0.2.4: if the stock fallaway still turns the plate into a projectile, freeze it and run the slide instead. */
+    if (!portArkLive() || !obj || obj != setupGetPtrToCommandByIndex(ARKS_HATCH_PD)) return 0;
+    if (!(obj->runtime_bitflags & RUNTIMEBITFLAG_HASPROJECTILE) || !obj->projectile) return 0;
     obj->projectile->age = 0;
     obj->projectile->speed.x = obj->projectile->speed.y = obj->projectile->speed.z = 0.0f;
-    dt = g_GlobalTimerDelta > 0.0f ? g_GlobalTimerDelta : 1.0f;
-    HF.ticks++;
-    v1 = HF.vy - 0.27777779f * dt;                          /* stock PROP_PROJECTILE_GRAVITY_MODIFIER */
-    y = obj->runtime_pos.y + dt * (HF.vy + v1) * 0.5f;
-    HF.vy = v1;
-    if (y <= HF.restY) y = HF.restY;
-    for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) obj->mtx.m[i][j] = HF.rot[i][j];
-    p->pos.x = obj->runtime_pos.x = HF.x; p->pos.z = obj->runtime_pos.z = HF.z; p->pos.y = obj->runtime_pos.y = y;
-    {   /* its tile: the ledge's while in the recess, the shaft's, then the vent floor */
-        f32 yy = y / sc;
-        p->stan = yy > ARK_RECESS_Y ? p->stan : yy > ARK_CAPY ? portArkTile(4, ARK_T_S1) : HF.floor;
-    }
-    if (y <= HF.restY) {
-        p->stan = HF.floor;
+    if (HF.state == 0) hatchStartSlide("projectile");
+    if (HF.state == 1) hatchSlideTick(g_ClockTimer > 0 ? g_ClockTimer : 1);
+    if (HF.state == 2) {
         projectileFree(obj->projectile); obj->projectile = NULL;
         obj->runtime_bitflags &= ~RUNTIMEBITFLAG_HASPROJECTILE;
-        HF.state = 2;
-        printf(ARK ": hatch fall: on the vent floor after %d ticks (%.1f)\n", HF.ticks, y / sc);
     }
     return 1;
 }
-s32 portArkHatchFallState(f32 *y) { if (y) { ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD); *y = o && o->prop ? o->prop->pos.y / get_room_data_float2() : 0.0f; } return HF.state; }
+s32 portArkHatchFallState(f32 *y)
+{
+    if (y) {
+        DoorRecord *h = door(ARKS_HATCH_PD);
+        f32 sc = get_room_data_float2();
+        *y = h && h->prop ? h->prop->pos.y / sc : 0.0f;
+    }
+    return HF.state;
+}
+s32 portArkHatchPos(f32 *x, f32 *y, f32 *z)
+{
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    f32 sc = get_room_data_float2();
+    if (!h || !h->prop) return 0;
+    if (x) *x = h->prop->pos.x / sc;
+    if (y) *y = h->prop->pos.y / sc;
+    if (z) *z = h->prop->pos.z / sc;
+    return HF.state;
+}
 
 /* ------------------------------------------------------------------ visibility (v0.2.1)
  * Called from bgDetermineVisibleRooms after the portal walk with the drawn list. The layers overlap in host space

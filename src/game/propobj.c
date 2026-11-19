@@ -5216,7 +5216,14 @@ s32 objTick(struct PropRecord *prop)
 
 			if (((door->doorType == DOORTYPE_FALLAWAY) && (doorIsClosed(door) != 0)) && (doorIsPadlockFree(door) != 0))
 			{
+#ifndef TARGET_N64
+				/* Arkhangelsk v0.2.4: after the bolts are cut the plate stays put until Bond pushes it aside */
+				{ extern s32 portArkBlockHatchAutoOpen(DoorRecord *d); if (portArkBlockHatchAutoOpen(door)) goto port_ark_hatch_held; }
+#endif
 				doorActivateWrapper(prop);
+#ifndef TARGET_N64
+				port_ark_hatch_held:;
+#endif
 			}
 
 #ifndef TARGET_N64
@@ -14344,6 +14351,10 @@ void doorActivate(DoorRecord *door, DOORSTATE State) //#MATCH
     {   /* Bunker 3 v28.1: remember who opened the door last (Bond inside bond_interact_object, else a guard / script) */
         extern void portB3vDoorActivated(DoorRecord *door, s32 state);
         portB3vDoorActivated(door, State);
+    }
+    {   /* Arkhangelsk v0.2.4: use/B on the lasered plate starts a sideways slide, not the stock fall */
+        extern s32 portArkHatchActivate(DoorRecord *door, s32 state);
+        if (portArkHatchActivate(door, State)) return;
     }
 #endif
 
