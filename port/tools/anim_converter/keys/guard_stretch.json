@@ -1,0 +1,163 @@
+{
+  "name": "guard_stretch",
+  "symbol": "port_anim_guard_stretch",
+  "init_fn": "portAnimGuardStretchInit",
+  "comment": "A standing stretch and neck crack, then back to idle. Not a death anim.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 16,
+      "ddeg": {
+        "RT_SHOULDER": [
+          8,
+          -50,
+          -10
+        ],
+        "RT_ELBOW": [
+          0,
+          20,
+          0
+        ],
+        "LF_SHOULDER": [
+          8,
+          20,
+          10
+        ],
+        "NECK": [
+          6,
+          8,
+          0
+        ],
+        "BACK": [
+          4,
+          0,
+          0
+        ],
+        "BASE": [
+          2,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    },
+    {
+      "f": 36,
+      "ddeg": {
+        "RT_SHOULDER": [
+          4,
+          -110,
+          -6
+        ],
+        "RT_ELBOW": [
+          0,
+          10,
+          0
+        ],
+        "LF_SHOULDER": [
+          4,
+          -100,
+          8
+        ],
+        "LF_ELBOW": [
+          0,
+          12,
+          0
+        ],
+        "NECK": [
+          10,
+          18,
+          6
+        ],
+        "BACK": [
+          8,
+          0,
+          0
+        ],
+        "BASE": [
+          2,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 52,
+      "ddeg": {
+        "RT_SHOULDER": [
+          4,
+          -90,
+          -4
+        ],
+        "LF_SHOULDER": [
+          4,
+          -80,
+          6
+        ],
+        "NECK": [
+          8,
+          -20,
+          -6
+        ],
+        "BACK": [
+          6,
+          0,
+          0
+        ],
+        "BASE": [
+          2,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 70,
+      "ddeg": {
+        "RT_SHOULDER": [
+          4,
+          -30,
+          -4
+        ],
+        "LF_SHOULDER": [
+          4,
+          16,
+          4
+        ],
+        "NECK": [
+          4,
+          4,
+          0
+        ],
+        "BACK": [
+          2,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in"
+    },
+    {
+      "f": 88,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    }
+  ]
+}

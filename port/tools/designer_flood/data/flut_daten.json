@@ -1,0 +1,4113 @@
+{
+ "level": "Caverns",
+ "mode": "Solo, Story",
+ "source": "live aus dem Stock-ROM (build_dump.sh) + Strahlproben auf die echten Raumdreiecke",
+ "live_counts": {
+  "portals": 76,
+  "room_slots": 65,
+  "rooms_loaded": 63,
+  "stan_tiles": 1436,
+  "pads": 370,
+  "bound_pads": 114,
+  "doors": 25
+ },
+ "units": {
+  "bg": "autorierte/BG-Einheiten = stan-Rohkoordinaten",
+  "world": "cm, world = bg / scale",
+  "scale": 0.26824287,
+  "cm_per_bg": 3.728
+ },
+ "bond": {
+  "eye_h_world": 159.0,
+  "float_depth_bg": 41.04,
+  "air_need_bg": 5.36,
+  "stand_h_bg": 46.41
+ },
+ "params": {
+  "margin_cm": 15.0,
+  "climb_max_cm": 45.0,
+  "climb_max_bg": 12.07,
+  "v_front_m_s": 1.5,
+  "swim_max_m": 15.0,
+  "spring_m3_s": 50.02,
+  "time_scale": 1.0,
+  "time_scale_note": "Main kann alle Zeiten mit einem Faktor skalieren (z. B. 0.5 = doppelt so schnell)"
+ },
+ "spiral": {
+  "room": 16,
+  "turns": 2.47,
+  "floor_min": -813,
+  "floor_max": 131,
+  "basin_bottom": -860.0,
+  "spring": {
+   "bg": [
+    472.0,
+    -860.0,
+    415.0
+   ],
+   "world_cm": [
+    1760.0,
+    -3206.0,
+    1547.0
+   ]
+  },
+  "v20_shaft": 16,
+  "v20_hall": [
+   13,
+   12
+  ]
+ },
+ "lift": {
+  "room": 62,
+  "portal": 0,
+  "spawn_pad": 368,
+  "spawn_room": 62
+ },
+ "final_level": {
+  "bg": -719.0,
+  "world_cm": -2680.0,
+  "crest_bg": -722.0,
+  "crest_portal": 4,
+  "wanted_bg": -717.98,
+  "limited_by_air_in_room": 10
+ },
+ "path": [
+  16,
+  14,
+  13,
+  12,
+  11,
+  10,
+  9,
+  8,
+  7,
+  6,
+  5,
+  4,
+  3,
+  2,
+  1,
+  62
+ ],
+ "portals": [
+  {
+   "portal": 14,
+   "rooms": [
+    14,
+    16
+   ],
+   "sill": -803.0,
+   "top": -756.0,
+   "width_bg": 52.0,
+   "centre": {
+    "bg": [
+     869.0,
+     -779.7,
+     392.0
+    ],
+    "world_cm": [
+     3240.0,
+     -2907.0,
+     1461.0
+    ]
+   },
+   "submerged_at_end": true,
+   "first_spill_s": 16.2
+  },
+  {
+   "portal": 13,
+   "rooms": [
+    13,
+    14
+   ],
+   "sill": -805.0,
+   "top": -754.0,
+   "width_bg": 58.0,
+   "centre": {
+    "bg": [
+     930.0,
+     -779.7,
+     392.0
+    ],
+    "world_cm": [
+     3467.0,
+     -2907.0,
+     1461.0
+    ]
+   },
+   "submerged_at_end": true,
+   "first_spill_s": 17.7
+  },
+  {
+   "portal": 12,
+   "rooms": [
+    12,
+    13
+   ],
+   "sill": -930.0,
+   "top": -733.0,
+   "width_bg": 77.0,
+   "centre": {
+    "bg": [
+     1256.0,
+     -831.5,
+     104.5
+    ],
+    "world_cm": [
+     4682.0,
+     -3100.0,
+     390.0
+    ]
+   },
+   "submerged_at_end": true,
+   "first_spill_s": 28.6
+  },
+  {
+   "portal": 11,
+   "rooms": [
+    11,
+    12
+   ],
+   "sill": -805.0,
+   "top": -754.0,
+   "width_bg": 59.0,
+   "centre": {
+    "bg": [
+     1664.0,
+     -779.7,
+     246.5
+    ],
+    "world_cm": [
+     6203.0,
+     -2907.0,
+     919.0
+    ]
+   },
+   "submerged_at_end": true,
+   "first_spill_s": 116.7
+  },
+  {
+   "portal": 10,
+   "rooms": [
+    10,
+    11
+   ],
+   "sill": -803.0,
+   "top": -756.0,
+   "width_bg": 53.0,
+   "centre": {
+    "bg": [
+     1725.0,
+     -779.7,
+     246.5
+    ],
+    "world_cm": [
+     6431.0,
+     -2907.0,
+     919.0
+    ]
+   },
+   "submerged_at_end": true,
+   "first_spill_s": 118.3
+  },
+  {
+   "portal": 9,
+   "rooms": [
+    9,
+    10
+   ],
+   "sill": -813,
+   "top": -692.0,
+   "width_bg": 388.0,
+   "centre": {
+    "bg": [
+     1826.0,
+     -813.0,
+     353.0
+    ],
+    "world_cm": [
+     6807.0,
+     -3031.0,
+     1316.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 121.9
+  },
+  {
+   "portal": 8,
+   "rooms": [
+    8,
+    9
+   ],
+   "sill": -813,
+   "top": -683.0,
+   "width_bg": 623.0,
+   "centre": {
+    "bg": [
+     2190.5,
+     -808.5,
+     -2.0
+    ],
+    "world_cm": [
+     8166.0,
+     -3014.0,
+     -7.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 134.6
+  },
+  {
+   "portal": 7,
+   "rooms": [
+    7,
+    8
+   ],
+   "sill": -813.0,
+   "top": -733.0,
+   "width_bg": 121.0,
+   "centre": {
+    "bg": [
+     2020.5,
+     -773.0,
+     -108.0
+    ],
+    "world_cm": [
+     7532.0,
+     -2882.0,
+     -403.0
+    ]
+   },
+   "submerged_at_end": true,
+   "first_spill_s": 139.6
+  },
+  {
+   "portal": 6,
+   "rooms": [
+    6,
+    7
+   ],
+   "sill": -777.0,
+   "top": -699.0,
+   "width_bg": 132.0,
+   "centre": {
+    "bg": [
+     2109.0,
+     -738.0,
+     -318.0
+    ],
+    "world_cm": [
+     7862.0,
+     -2751.0,
+     -1185.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 157.1
+  },
+  {
+   "portal": 5,
+   "rooms": [
+    5,
+    6
+   ],
+   "sill": -733.0,
+   "top": -652.0,
+   "width_bg": 146.0,
+   "centre": {
+    "bg": [
+     1947.0,
+     -692.5,
+     -465.0
+    ],
+    "world_cm": [
+     7258.0,
+     -2582.0,
+     -1734.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 199.0
+  },
+  {
+   "portal": 4,
+   "rooms": [
+    4,
+    5
+   ],
+   "sill": -722.0,
+   "top": -675.0,
+   "width_bg": 53.0,
+   "centre": {
+    "bg": [
+     1779.0,
+     -698.7,
+     -470.5
+    ],
+    "world_cm": [
+     6632.0,
+     -2605.0,
+     -1754.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 243.8
+  },
+  {
+   "portal": 3,
+   "rooms": [
+    3,
+    4
+   ],
+   "sill": -725.0,
+   "top": -673.0,
+   "width_bg": 59.0,
+   "centre": {
+    "bg": [
+     1718.0,
+     -699.0,
+     -470.5
+    ],
+    "world_cm": [
+     6405.0,
+     -2606.0,
+     -1754.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 245.4
+  },
+  {
+   "portal": 2,
+   "rooms": [
+    2,
+    3
+   ],
+   "sill": -733.0,
+   "top": -659.0,
+   "width_bg": 85.0,
+   "centre": {
+    "bg": [
+     1543.0,
+     -696.0,
+     -474.5
+    ],
+    "world_cm": [
+     5752.0,
+     -2595.0,
+     -1769.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 249.8
+  },
+  {
+   "portal": 1,
+   "rooms": [
+    1,
+    2
+   ],
+   "sill": -733.0,
+   "top": -659.0,
+   "width_bg": 85.0,
+   "centre": {
+    "bg": [
+     1462.5,
+     -696.0,
+     -394.0
+    ],
+    "world_cm": [
+     5452.0,
+     -2595.0,
+     -1469.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 252.6
+  },
+  {
+   "portal": 0,
+   "rooms": [
+    1,
+    62
+   ],
+   "sill": -733.0,
+   "top": -675.0,
+   "width_bg": 40.0,
+   "centre": {
+    "bg": [
+     1463.0,
+     -704.0,
+     -264.0
+    ],
+    "world_cm": [
+     5454.0,
+     -2624.0,
+     -984.0
+    ]
+   },
+   "submerged_at_end": false,
+   "first_spill_s": 255.9
+  }
+ ],
+ "rooms": [
+  {
+   "order": 0,
+   "room": 16,
+   "role": "Spiralhoehle (Quelle)",
+   "entry_portal": null,
+   "from_room": null,
+   "entry_sill": null,
+   "exit_portal": 14,
+   "exit_sill": -803.0,
+   "stan_floor": [
+    -813,
+    131
+   ],
+   "basin_bottom": -860.0,
+   "ceiling_max": 253.2,
+   "arrival_s": 0.0,
+   "spill_out_s": 16.2,
+   "merged_s": null,
+   "t50_s": 21.0,
+   "t95_s": 48.0,
+   "full_s": 50.9,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 526.0,
+   "air_at_max_cm": null,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 10.4,
+   "rise_peak_cm_s": 15.0,
+   "volume_m3": 2339.2,
+   "path_m": 14.8,
+   "keyframes": [
+    [
+     0.0,
+     -860.0
+    ],
+    [
+     4.5,
+     -841.4
+    ],
+    [
+     10.0,
+     -821.9
+    ],
+    [
+     13.0,
+     -812.2
+    ],
+    [
+     22.5,
+     -785.2
+    ],
+    [
+     30.0,
+     -765.6
+    ],
+    [
+     37.5,
+     -747.6
+    ],
+    [
+     46.0,
+     -729.2
+    ],
+    [
+     51.0,
+     -719.4
+    ],
+    [
+     51.5,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 1,
+   "room": 14,
+   "role": "",
+   "entry_portal": 14,
+   "from_room": 16,
+   "entry_sill": -803.0,
+   "exit_portal": 13,
+   "exit_sill": -805.0,
+   "stan_floor": [
+    -805,
+    -803
+   ],
+   "basin_bottom": -805.0,
+   "ceiling_max": -754.0,
+   "arrival_s": 16.15,
+   "spill_out_s": 17.7,
+   "merged_s": 292.8,
+   "t50_s": 41.5,
+   "t95_s": 221.5,
+   "full_s": 282.0,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 321.0,
+   "air_at_max_cm": -130.0,
+   "status": "Tauchpassage",
+   "rise_mean_cm_s": 1.5,
+   "rise_peak_cm_s": 7.8,
+   "volume_m3": 6.8,
+   "path_m": 2.3,
+   "keyframes": [
+    [
+     0.0,
+     -805.0
+    ],
+    [
+     16.15,
+     -805.0
+    ],
+    [
+     17.5,
+     -803.7
+    ],
+    [
+     20.5,
+     -796.6
+    ],
+    [
+     23.5,
+     -790.6
+    ],
+    [
+     33.5,
+     -773.5
+    ],
+    [
+     42.5,
+     -760.3
+    ],
+    [
+     51.5,
+     -749.1
+    ],
+    [
+     116.5,
+     -749.1
+    ],
+    [
+     122.5,
+     -748.5
+    ],
+    [
+     173.0,
+     -737.3
+    ],
+    [
+     183.5,
+     -734.2
+    ],
+    [
+     196.0,
+     -728.9
+    ],
+    [
+     207.0,
+     -725.9
+    ],
+    [
+     225.5,
+     -722.7
+    ],
+    [
+     247.5,
+     -720.7
+    ],
+    [
+     291.0,
+     -719.6
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 2,
+   "room": 13,
+   "role": "",
+   "entry_portal": 13,
+   "from_room": 14,
+   "entry_sill": -805.0,
+   "exit_portal": 12,
+   "exit_sill": -930.0,
+   "stan_floor": [
+    -930,
+    -805
+   ],
+   "basin_bottom": -930.0,
+   "ceiling_max": -719.1,
+   "arrival_s": 17.7,
+   "spill_out_s": 28.6,
+   "merged_s": 290.9,
+   "t50_s": 104.0,
+   "t95_s": 207.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 787.0,
+   "air_at_max_cm": -0.0,
+   "status": "Tauchpassage",
+   "rise_mean_cm_s": 3.9,
+   "rise_peak_cm_s": 6.1,
+   "volume_m3": 1023.7,
+   "path_m": 16.2,
+   "keyframes": [
+    [
+     0.0,
+     -930.0
+    ],
+    [
+     17.7,
+     -930.0
+    ],
+    [
+     22.5,
+     -929.3
+    ],
+    [
+     27.0,
+     -927.3
+    ],
+    [
+     32.0,
+     -923.3
+    ],
+    [
+     37.5,
+     -917.1
+    ],
+    [
+     43.5,
+     -908.7
+    ],
+    [
+     55.5,
+     -889.7
+    ],
+    [
+     72.0,
+     -870.3
+    ],
+    [
+     78.5,
+     -862.0
+    ],
+    [
+     121.0,
+     -798.6
+    ],
+    [
+     129.5,
+     -787.0
+    ],
+    [
+     137.5,
+     -777.6
+    ],
+    [
+     147.5,
+     -767.8
+    ],
+    [
+     160.0,
+     -757.9
+    ],
+    [
+     188.0,
+     -738.5
+    ],
+    [
+     201.5,
+     -731.4
+    ],
+    [
+     218.0,
+     -726.3
+    ],
+    [
+     236.0,
+     -722.9
+    ],
+    [
+     255.5,
+     -721.0
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 3,
+   "room": 12,
+   "role": "",
+   "entry_portal": 12,
+   "from_room": 13,
+   "entry_sill": -930.0,
+   "exit_portal": 11,
+   "exit_sill": -805.0,
+   "stan_floor": [
+    -930,
+    -805
+   ],
+   "basin_bottom": -930.0,
+   "ceiling_max": -706.8,
+   "arrival_s": 28.55,
+   "spill_out_s": 116.7,
+   "merged_s": 160.0,
+   "t50_s": 104.5,
+   "t95_s": 207.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 787.0,
+   "air_at_max_cm": 45.0,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 4.2,
+   "rise_peak_cm_s": 7.4,
+   "volume_m3": 983.1,
+   "path_m": 16.1,
+   "keyframes": [
+    [
+     0.0,
+     -930.0
+    ],
+    [
+     28.55,
+     -930.0
+    ],
+    [
+     35.5,
+     -929.0
+    ],
+    [
+     41.0,
+     -926.7
+    ],
+    [
+     46.0,
+     -922.8
+    ],
+    [
+     51.0,
+     -916.9
+    ],
+    [
+     58.0,
+     -905.2
+    ],
+    [
+     75.5,
+     -871.1
+    ],
+    [
+     86.0,
+     -853.2
+    ],
+    [
+     116.5,
+     -805.4
+    ],
+    [
+     126.0,
+     -791.9
+    ],
+    [
+     134.5,
+     -781.2
+    ],
+    [
+     145.5,
+     -769.9
+    ],
+    [
+     160.5,
+     -757.7
+    ],
+    [
+     187.5,
+     -738.8
+    ],
+    [
+     201.0,
+     -731.6
+    ],
+    [
+     217.5,
+     -726.4
+    ],
+    [
+     235.5,
+     -723.0
+    ],
+    [
+     255.5,
+     -721.0
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 4,
+   "room": 11,
+   "role": "",
+   "entry_portal": 11,
+   "from_room": 12,
+   "entry_sill": -805.0,
+   "exit_portal": 10,
+   "exit_sill": -803.0,
+   "stan_floor": [
+    -805,
+    -803
+   ],
+   "basin_bottom": -805.0,
+   "ceiling_max": -754.0,
+   "arrival_s": 116.75,
+   "spill_out_s": 118.3,
+   "merged_s": 116.7,
+   "t50_s": 155.0,
+   "t95_s": 233.5,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 321.0,
+   "air_at_max_cm": -130.0,
+   "status": "Tauchpassage",
+   "rise_mean_cm_s": 2.6,
+   "rise_peak_cm_s": 5.4,
+   "volume_m3": 6.8,
+   "path_m": 2.3,
+   "keyframes": [
+    [
+     0.0,
+     -805.0
+    ],
+    [
+     116.75,
+     -805.0
+    ],
+    [
+     128.0,
+     -789.2
+    ],
+    [
+     137.5,
+     -777.9
+    ],
+    [
+     147.5,
+     -768.1
+    ],
+    [
+     160.5,
+     -757.7
+    ],
+    [
+     186.5,
+     -739.4
+    ],
+    [
+     194.5,
+     -734.7
+    ],
+    [
+     207.0,
+     -729.4
+    ],
+    [
+     223.5,
+     -725.0
+    ],
+    [
+     249.0,
+     -721.5
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 5,
+   "room": 10,
+   "role": "",
+   "entry_portal": 10,
+   "from_room": 11,
+   "entry_sill": -803.0,
+   "exit_portal": 9,
+   "exit_sill": -813,
+   "stan_floor": [
+    -813,
+    -803
+   ],
+   "basin_bottom": -813.0,
+   "ceiling_max": -712.2,
+   "arrival_s": 118.3,
+   "spill_out_s": 121.9,
+   "merged_s": 207.4,
+   "t50_s": 165.0,
+   "t95_s": 231.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 350.0,
+   "air_at_max_cm": 25.0,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 3.0,
+   "rise_peak_cm_s": 5.6,
+   "volume_m3": 53.0,
+   "path_m": 5.5,
+   "keyframes": [
+    [
+     0.0,
+     -813.0
+    ],
+    [
+     118.3,
+     -813.0
+    ],
+    [
+     121.0,
+     -812.6
+    ],
+    [
+     128.0,
+     -809.3
+    ],
+    [
+     131.5,
+     -806.4
+    ],
+    [
+     134.5,
+     -802.2
+    ],
+    [
+     135.5,
+     -804.3
+    ],
+    [
+     139.5,
+     -798.9
+    ],
+    [
+     143.5,
+     -796.6
+    ],
+    [
+     148.5,
+     -790.0
+    ],
+    [
+     163.5,
+     -767.8
+    ],
+    [
+     170.0,
+     -759.2
+    ],
+    [
+     178.0,
+     -750.0
+    ],
+    [
+     187.5,
+     -740.9
+    ],
+    [
+     199.0,
+     -733.0
+    ],
+    [
+     208.5,
+     -729.0
+    ],
+    [
+     221.0,
+     -725.6
+    ],
+    [
+     247.5,
+     -721.6
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 6,
+   "room": 9,
+   "role": "",
+   "entry_portal": 9,
+   "from_room": 10,
+   "entry_sill": -813,
+   "exit_portal": 8,
+   "exit_sill": -813,
+   "stan_floor": [
+    -813,
+    -813
+   ],
+   "basin_bottom": -813.0,
+   "ceiling_max": -688.5,
+   "arrival_s": 121.95,
+   "spill_out_s": 134.6,
+   "merged_s": 131.4,
+   "t50_s": 165.0,
+   "t95_s": 231.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 350.0,
+   "air_at_max_cm": 114.0,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 3.1,
+   "rise_peak_cm_s": 5.6,
+   "volume_m3": 102.2,
+   "path_m": 19.0,
+   "keyframes": [
+    [
+     0.0,
+     -813.0
+    ],
+    [
+     121.95,
+     -813.0
+    ],
+    [
+     127.5,
+     -810.5
+    ],
+    [
+     131.0,
+     -807.0
+    ],
+    [
+     134.5,
+     -802.2
+    ],
+    [
+     135.5,
+     -804.3
+    ],
+    [
+     139.5,
+     -798.9
+    ],
+    [
+     144.0,
+     -796.1
+    ],
+    [
+     163.0,
+     -768.5
+    ],
+    [
+     170.0,
+     -759.2
+    ],
+    [
+     178.0,
+     -750.0
+    ],
+    [
+     186.5,
+     -741.7
+    ],
+    [
+     193.0,
+     -736.6
+    ],
+    [
+     199.0,
+     -733.0
+    ],
+    [
+     208.0,
+     -729.2
+    ],
+    [
+     220.5,
+     -725.7
+    ],
+    [
+     247.5,
+     -721.6
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 7,
+   "room": 8,
+   "role": "",
+   "entry_portal": 8,
+   "from_room": 9,
+   "entry_sill": -813,
+   "exit_portal": 7,
+   "exit_sill": -813.0,
+   "stan_floor": [
+    -813,
+    -813
+   ],
+   "basin_bottom": -813.0,
+   "ceiling_max": -684.8,
+   "arrival_s": 134.6,
+   "spill_out_s": 139.6,
+   "merged_s": 135.4,
+   "t50_s": 165.0,
+   "t95_s": 231.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 350.0,
+   "air_at_max_cm": 128.0,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 3.5,
+   "rise_peak_cm_s": 6.8,
+   "volume_m3": 65.8,
+   "path_m": 7.5,
+   "keyframes": [
+    [
+     0.0,
+     -813.0
+    ],
+    [
+     134.6,
+     -813.0
+    ],
+    [
+     135.0,
+     -807.8
+    ],
+    [
+     135.5,
+     -804.3
+    ],
+    [
+     139.5,
+     -798.9
+    ],
+    [
+     142.0,
+     -797.8
+    ],
+    [
+     144.5,
+     -795.5
+    ],
+    [
+     163.5,
+     -767.8
+    ],
+    [
+     170.5,
+     -758.6
+    ],
+    [
+     179.0,
+     -748.9
+    ],
+    [
+     188.0,
+     -740.4
+    ],
+    [
+     197.5,
+     -733.8
+    ],
+    [
+     207.5,
+     -729.3
+    ],
+    [
+     219.5,
+     -725.9
+    ],
+    [
+     247.0,
+     -721.7
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 8,
+   "room": 7,
+   "role": "",
+   "entry_portal": 7,
+   "from_room": 8,
+   "entry_sill": -813.0,
+   "exit_portal": 6,
+   "exit_sill": -777.0,
+   "stan_floor": [
+    -813,
+    -777
+   ],
+   "basin_bottom": -813.0,
+   "ceiling_max": -695.8,
+   "arrival_s": 139.6,
+   "spill_out_s": 157.1,
+   "merged_s": 148.1,
+   "t50_s": 165.0,
+   "t95_s": 231.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 350.0,
+   "air_at_max_cm": 86.0,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 3.6,
+   "rise_peak_cm_s": 11.8,
+   "volume_m3": 102.4,
+   "path_m": 8.5,
+   "keyframes": [
+    [
+     0.0,
+     -813.0
+    ],
+    [
+     139.6,
+     -813.0
+    ],
+    [
+     141.0,
+     -806.4
+    ],
+    [
+     142.0,
+     -802.5
+    ],
+    [
+     143.5,
+     -798.3
+    ],
+    [
+     145.0,
+     -795.3
+    ],
+    [
+     163.5,
+     -767.8
+    ],
+    [
+     170.5,
+     -758.6
+    ],
+    [
+     178.0,
+     -750.0
+    ],
+    [
+     187.5,
+     -740.9
+    ],
+    [
+     197.0,
+     -734.1
+    ],
+    [
+     207.5,
+     -729.3
+    ],
+    [
+     219.5,
+     -725.9
+    ],
+    [
+     247.0,
+     -721.7
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 9,
+   "room": 6,
+   "role": "",
+   "entry_portal": 6,
+   "from_room": 7,
+   "entry_sill": -777.0,
+   "exit_portal": 5,
+   "exit_sill": -733.0,
+   "stan_floor": [
+    -777,
+    -733
+   ],
+   "basin_bottom": -777.0,
+   "ceiling_max": -652.0,
+   "arrival_s": 157.1,
+   "spill_out_s": 199.0,
+   "merged_s": 157.1,
+   "t50_s": 180.0,
+   "t95_s": 245.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 216.0,
+   "air_at_max_cm": 250.0,
+   "status": "schwimmen",
+   "rise_mean_cm_s": 2.3,
+   "rise_peak_cm_s": 5.4,
+   "volume_m3": 57.2,
+   "path_m": 8.2,
+   "keyframes": [
+    [
+     0.0,
+     -777.0
+    ],
+    [
+     157.1,
+     -777.0
+    ],
+    [
+     168.0,
+     -761.8
+    ],
+    [
+     176.0,
+     -752.2
+    ],
+    [
+     185.0,
+     -743.1
+    ],
+    [
+     192.5,
+     -737.0
+    ],
+    [
+     199.0,
+     -733.0
+    ],
+    [
+     208.5,
+     -729.0
+    ],
+    [
+     219.5,
+     -725.9
+    ],
+    [
+     232.5,
+     -723.4
+    ],
+    [
+     254.0,
+     -721.1
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 10,
+   "room": 5,
+   "role": "",
+   "entry_portal": 5,
+   "from_room": 6,
+   "entry_sill": -733.0,
+   "exit_portal": 4,
+   "exit_sill": -722.0,
+   "stan_floor": [
+    -733,
+    -722
+   ],
+   "basin_bottom": -733.0,
+   "ceiling_max": -654.6,
+   "arrival_s": 198.95,
+   "spill_out_s": 243.8,
+   "merged_s": 199.0,
+   "t50_s": 219.5,
+   "t95_s": 287.0,
+   "full_s": 291.4,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 52.0,
+   "air_at_max_cm": 240.0,
+   "status": "waten",
+   "rise_mean_cm_s": 0.6,
+   "rise_peak_cm_s": 1.6,
+   "volume_m3": 14.7,
+   "path_m": 6.3,
+   "keyframes": [
+    [
+     0.0,
+     -733.0
+    ],
+    [
+     198.95,
+     -733.0
+    ],
+    [
+     213.5,
+     -727.4
+    ],
+    [
+     233.0,
+     -723.4
+    ],
+    [
+     254.0,
+     -721.1
+    ],
+    [
+     293.0,
+     -719.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 11,
+   "room": 4,
+   "role": "",
+   "entry_portal": 4,
+   "from_room": 5,
+   "entry_sill": -722.0,
+   "exit_portal": 3,
+   "exit_sill": -725.0,
+   "stan_floor": [
+    -725,
+    -722
+   ],
+   "basin_bottom": -725.0,
+   "ceiling_max": -673.0,
+   "arrival_s": 243.8,
+   "spill_out_s": 245.4,
+   "merged_s": 540.5,
+   "t50_s": 444.0,
+   "t95_s": 539.0,
+   "full_s": 531.9,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 22.0,
+   "air_at_max_cm": 171.0,
+   "status": "waten",
+   "rise_mean_cm_s": 0.1,
+   "rise_peak_cm_s": 0.5,
+   "volume_m3": 0.5,
+   "path_m": 2.3,
+   "keyframes": [
+    [
+     0.0,
+     -725.0
+    ],
+    [
+     243.8,
+     -725.0
+    ],
+    [
+     296.0,
+     -722.3
+    ],
+    [
+     438.5,
+     -722.1
+    ],
+    [
+     500.5,
+     -720.8
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 12,
+   "room": 3,
+   "role": "",
+   "entry_portal": 3,
+   "from_room": 4,
+   "entry_sill": -725.0,
+   "exit_portal": 2,
+   "exit_sill": -733.0,
+   "stan_floor": [
+    -733,
+    -725
+   ],
+   "basin_bottom": -733.0,
+   "ceiling_max": -652.9,
+   "arrival_s": 245.35,
+   "spill_out_s": 249.8,
+   "merged_s": 500.2,
+   "t50_s": 402.0,
+   "t95_s": 526.0,
+   "full_s": 531.9,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 52.0,
+   "air_at_max_cm": 247.0,
+   "status": "waten",
+   "rise_mean_cm_s": 0.2,
+   "rise_peak_cm_s": 0.3,
+   "volume_m3": 13.8,
+   "path_m": 6.5,
+   "keyframes": [
+    [
+     0.0,
+     -733.0
+    ],
+    [
+     245.35,
+     -733.0
+    ],
+    [
+     293.5,
+     -732.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 13,
+   "room": 2,
+   "role": "",
+   "entry_portal": 2,
+   "from_room": 3,
+   "entry_sill": -733.0,
+   "exit_portal": 1,
+   "exit_sill": -733.0,
+   "stan_floor": [
+    -733,
+    -733
+   ],
+   "basin_bottom": -733.0,
+   "ceiling_max": -651.8,
+   "arrival_s": 249.75,
+   "spill_out_s": 252.6,
+   "merged_s": 249.8,
+   "t50_s": 402.0,
+   "t95_s": 526.0,
+   "full_s": 531.9,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 52.0,
+   "air_at_max_cm": 251.0,
+   "status": "waten",
+   "rise_mean_cm_s": 0.2,
+   "rise_peak_cm_s": 0.9,
+   "volume_m3": 8.5,
+   "path_m": 4.2,
+   "keyframes": [
+    [
+     0.0,
+     -733.0
+    ],
+    [
+     249.75,
+     -733.0
+    ],
+    [
+     293.5,
+     -732.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 14,
+   "room": 1,
+   "role": "",
+   "entry_portal": 1,
+   "from_room": 2,
+   "entry_sill": -733.0,
+   "exit_portal": 0,
+   "exit_sill": -733.0,
+   "stan_floor": [
+    -733,
+    -733
+   ],
+   "basin_bottom": -733.0,
+   "ceiling_max": -653.0,
+   "arrival_s": 252.6,
+   "spill_out_s": 255.9,
+   "merged_s": 252.6,
+   "t50_s": 402.0,
+   "t95_s": 526.0,
+   "full_s": 531.9,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 52.0,
+   "air_at_max_cm": 246.0,
+   "status": "waten",
+   "rise_mean_cm_s": 0.2,
+   "rise_peak_cm_s": 0.4,
+   "volume_m3": 8.9,
+   "path_m": 4.8,
+   "keyframes": [
+    [
+     0.0,
+     -733.0
+    ],
+    [
+     252.6,
+     -733.0
+    ],
+    [
+     293.5,
+     -732.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  },
+  {
+   "order": 15,
+   "room": 62,
+   "role": "Lift",
+   "entry_portal": 0,
+   "from_room": 1,
+   "entry_sill": -733.0,
+   "exit_portal": null,
+   "exit_sill": null,
+   "stan_floor": [
+    -733,
+    -733
+   ],
+   "basin_bottom": -733.0,
+   "ceiling_max": -668.0,
+   "arrival_s": 255.85,
+   "spill_out_s": null,
+   "merged_s": 255.9,
+   "t50_s": 402.0,
+   "t95_s": 526.0,
+   "full_s": 531.9,
+   "max_level_bg": -719.0,
+   "max_level_world_cm": -2680.0,
+   "max_depth_cm": 52.0,
+   "air_at_max_cm": 190.0,
+   "status": "waten",
+   "rise_mean_cm_s": 0.2,
+   "rise_peak_cm_s": 0.3,
+   "volume_m3": 3.3,
+   "path_m": 0.0,
+   "keyframes": [
+    [
+     0.0,
+     -733.0
+    ],
+    [
+     255.85,
+     -733.0
+    ],
+    [
+     293.5,
+     -732.0
+    ],
+    [
+     540.5,
+     -719.0
+    ]
+   ]
+  }
+ ],
+ "doors_on_path": [
+  {
+   "setup_index": 248,
+   "model": 164,
+   "model_name": "PROP_DOOR_EYELID",
+   "portal": 4,
+   "rooms": [
+    4,
+    5
+   ],
+   "bound_pad": 10089,
+   "doorType": 6
+  },
+  {
+   "setup_index": 250,
+   "model": 164,
+   "model_name": "PROP_DOOR_EYELID",
+   "portal": 10,
+   "rooms": [
+    10,
+    11
+   ],
+   "bound_pad": 10090,
+   "doorType": 6
+  },
+  {
+   "setup_index": 252,
+   "model": 164,
+   "model_name": "PROP_DOOR_EYELID",
+   "portal": 14,
+   "rooms": [
+    14,
+    16
+   ],
+   "bound_pad": 10091,
+   "doorType": 6
+  },
+  {
+   "setup_index": 266,
+   "model": 165,
+   "model_name": "PROP_DOOR_IRIS",
+   "portal": 3,
+   "rooms": [
+    3,
+    4
+   ],
+   "bound_pad": 10098,
+   "doorType": 7
+  },
+  {
+   "setup_index": 268,
+   "model": 165,
+   "model_name": "PROP_DOOR_IRIS",
+   "portal": 11,
+   "rooms": [
+    11,
+    12
+   ],
+   "bound_pad": 10099,
+   "doorType": 7
+  },
+  {
+   "setup_index": 270,
+   "model": 165,
+   "model_name": "PROP_DOOR_IRIS",
+   "portal": 13,
+   "rooms": [
+    13,
+    14
+   ],
+   "bound_pad": 10100,
+   "doorType": 7
+  },
+  {
+   "setup_index": 283,
+   "model": 144,
+   "model_name": "PROP_SILO_LIFT_DOOR",
+   "portal": 0,
+   "rooms": [
+    1,
+    62
+   ],
+   "bound_pad": 10107,
+   "doorType": 0
+  },
+  {
+   "setup_index": 284,
+   "model": 144,
+   "model_name": "PROP_SILO_LIFT_DOOR",
+   "portal": 0,
+   "rooms": [
+    1,
+    62
+   ],
+   "bound_pad": 10108,
+   "doorType": 0
+  }
+ ],
+ "exits": [
+  {
+   "id": "A1",
+   "kind": "ufer",
+   "room": 16,
+   "pos": {
+    "bg": [
+     537.5,
+     -762.5,
+     75.0
+    ],
+    "world_cm": [
+     2004.0,
+     -2843.0,
+     280.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     312.0,
+     -713.3,
+     107.3
+    ],
+    "world_cm": [
+     1163.0,
+     -2659.0,
+     400.0
+    ]
+   },
+   "stand_room": 16,
+   "note": "Ufer: aus dem Schwimmwasser die Rampe hoch aufs Trockene",
+   "edge_len_bg": 140.6,
+   "dh_bg": 0.0,
+   "swim_ends_at": {
+    "bg": [
+     537.5,
+     -762.5,
+     75.0
+    ],
+    "world_cm": [
+     2004.0,
+     -2843.0,
+     280.0
+    ]
+   },
+   "usable_s": [
+    0.0,
+    null
+   ],
+   "dry_until_s": null,
+   "depth_end_cm": 0.0,
+   "pad": {
+    "pad": 16,
+    "kind": "pad",
+    "dist_bg": 27.1,
+    "room": 16,
+    "floor": -708.28,
+    "dry_until_s": null,
+    "depth_end_cm": 0.0
+   }
+  },
+  {
+   "id": "A2",
+   "kind": "stehufer",
+   "room": 6,
+   "pos": {
+    "bg": [
+     2074.0,
+     -759.0,
+     -428.0
+    ],
+    "world_cm": [
+     7732.0,
+     -2830.0,
+     -1596.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     1780.0,
+     -723.0,
+     -475.3
+    ],
+    "world_cm": [
+     6636.0,
+     -2695.0,
+     -1772.0
+    ]
+   },
+   "stand_room": 5,
+   "note": "Stehufer: hier endet das Schwimmen, dahinter Watwasser (es gibt auf dieser Seite keinen trockenen Boden)",
+   "edge_len_bg": 107.1,
+   "dh_bg": 0.0,
+   "swim_ends_at": {
+    "bg": [
+     2074.0,
+     -759.0,
+     -428.0
+    ],
+    "world_cm": [
+     7732.0,
+     -2830.0,
+     -1596.0
+    ]
+   },
+   "usable_s": [
+    157.1,
+    null
+   ],
+   "dry_until_s": 235.5,
+   "depth_end_cm": 15.0,
+   "pad": null,
+   "pad_note": "kein freies passendes Pad (<= 60 BG, gleiche Ebene, kein Tür-Pad): nur Koordinate"
+  },
+  {
+   "id": "A3",
+   "kind": "treppe",
+   "room": 12,
+   "pos": {
+    "bg": [
+     1508.0,
+     -927.0,
+     374.0
+    ],
+    "world_cm": [
+     5622.0,
+     -3456.0,
+     1394.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     1654.0,
+     -808.0,
+     251.0
+    ],
+    "world_cm": [
+     6166.0,
+     -3012.0,
+     936.0
+    ]
+   },
+   "stand_room": 12,
+   "head": {
+    "bg": [
+     1654.0,
+     -808.0,
+     251.0
+    ],
+    "world_cm": [
+     6166.0,
+     -3012.0,
+     936.0
+    ]
+   },
+   "via": [
+    {
+     "bg": [
+      1539.0,
+      -870.0,
+      325.0
+     ],
+     "world_cm": [
+      5737.0,
+      -3243.0,
+      1212.0
+     ]
+    },
+    {
+     "bg": [
+      1573.0,
+      -825.0,
+      291.0
+     ],
+     "world_cm": [
+      5864.0,
+      -3076.0,
+      1085.0
+     ]
+    }
+   ],
+   "steps": 14,
+   "note": "Stock-Treppe im Hallenbecken: man laeuft aus dem Wasser",
+   "dh_bg": 0.0,
+   "usable_s": [
+    28.6,
+    149.0
+   ],
+   "dry_until_s": 115.0,
+   "depth_end_cm": 332.0,
+   "pad": {
+    "pad": 211,
+    "kind": "pad",
+    "dist_bg": 32.4,
+    "room": 12,
+    "floor": -813.0,
+    "dry_until_s": 111.5,
+    "depth_end_cm": 350.0
+   }
+  },
+  {
+   "id": "A4",
+   "kind": "treppe",
+   "room": 13,
+   "pos": {
+    "bg": [
+     1131.0,
+     -927.0,
+     365.0
+    ],
+    "world_cm": [
+     4216.0,
+     -3456.0,
+     1361.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     1072.0,
+     -813.0,
+     237.0
+    ],
+    "world_cm": [
+     3996.0,
+     -3031.0,
+     884.0
+    ]
+   },
+   "stand_room": 13,
+   "head": {
+    "bg": [
+     1072.0,
+     -813.0,
+     237.0
+    ],
+    "world_cm": [
+     3996.0,
+     -3031.0,
+     884.0
+    ]
+   },
+   "via": [
+    {
+     "bg": [
+      1084.0,
+      -876.0,
+      336.0
+     ],
+     "world_cm": [
+      4041.0,
+      -3266.0,
+      1253.0
+     ]
+    }
+   ],
+   "steps": 15,
+   "note": "Stock-Treppe im Hallenbecken: man laeuft aus dem Wasser",
+   "dh_bg": 0.0,
+   "usable_s": [
+    17.7,
+    143.0
+   ],
+   "dry_until_s": 111.5,
+   "depth_end_cm": 350.0,
+   "pad": {
+    "pad": 205,
+    "kind": "pad",
+    "dist_bg": 12.8,
+    "room": 13,
+    "floor": -813.0,
+    "dry_until_s": 111.5,
+    "depth_end_cm": 350.0
+   }
+  },
+  {
+   "id": "A5",
+   "kind": "kante",
+   "room": 12,
+   "pos": {
+    "bg": [
+     1301.0,
+     -813.0,
+     91.5
+    ],
+    "world_cm": [
+     4850.0,
+     -3031.0,
+     341.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     1306.0,
+     -813.0,
+     82.9
+    ],
+    "world_cm": [
+     4869.0,
+     -3031.0,
+     309.0
+    ]
+   },
+   "stand_room": 12,
+   "edge_len_bg": 69.5,
+   "facing": [
+    0.5,
+    -0.86
+   ],
+   "ledge": -813.0,
+   "pit_floor": -930.0,
+   "dh_at_floor_bg": 117.0,
+   "climb_from_water_level": -825.1,
+   "note": "Kante: hochziehen, sobald das Wasser hoechstens 45 cm darunter steht",
+   "usable_s": [
+    104.0,
+    143.0
+   ],
+   "dry_until_s": 111.5,
+   "depth_end_cm": 350.0,
+   "pad": {
+    "pad": 208,
+    "kind": "pad",
+    "dist_bg": 24.3,
+    "room": 12,
+    "floor": -813.0,
+    "dry_until_s": 111.5,
+    "depth_end_cm": 350.0
+   }
+  },
+  {
+   "id": "A6",
+   "kind": "kante",
+   "room": 12,
+   "pos": {
+    "bg": [
+     1651.0,
+     -805.0,
+     246.5
+    ],
+    "world_cm": [
+     6155.0,
+     -3001.0,
+     919.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     1661.0,
+     -805.0,
+     246.5
+    ],
+    "world_cm": [
+     6192.0,
+     -3001.0,
+     919.0
+    ]
+   },
+   "stand_room": 12,
+   "edge_len_bg": 67.0,
+   "facing": [
+    1.0,
+    0.0
+   ],
+   "ledge": -805.0,
+   "pit_floor": -930.0,
+   "dh_at_floor_bg": 125.0,
+   "climb_from_water_level": -817.1,
+   "note": "Kante: hochziehen, sobald das Wasser hoechstens 45 cm darunter steht",
+   "usable_s": [
+    109.0,
+    152.0
+   ],
+   "dry_until_s": 117.0,
+   "depth_end_cm": 321.0,
+   "pad": null,
+   "pad_note": "kein freies passendes Pad (<= 60 BG, gleiche Ebene, kein Tür-Pad): nur Koordinate"
+  },
+  {
+   "id": "A7",
+   "kind": "kante",
+   "room": 13,
+   "pos": {
+    "bg": [
+     1186.0,
+     -813.0,
+     137.0
+    ],
+    "world_cm": [
+     4421.0,
+     -3031.0,
+     511.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     1179.0,
+     -813.0,
+     129.9
+    ],
+    "world_cm": [
+     4395.0,
+     -3031.0,
+     484.0
+    ]
+   },
+   "stand_room": 13,
+   "edge_len_bg": 138.2,
+   "facing": [
+    -0.7,
+    -0.71
+   ],
+   "ledge": -813.0,
+   "pit_floor": -930.0,
+   "dh_at_floor_bg": 117.0,
+   "climb_from_water_level": -825.1,
+   "note": "Kante: hochziehen, sobald das Wasser hoechstens 45 cm darunter steht",
+   "usable_s": [
+    103.5,
+    142.5
+   ],
+   "dry_until_s": 111.5,
+   "depth_end_cm": 350.0,
+   "pad": {
+    "pad": 202,
+    "kind": "pad",
+    "dist_bg": 33.9,
+    "room": 13,
+    "floor": -813.0,
+    "dry_until_s": 111.5,
+    "depth_end_cm": 350.0
+   }
+  },
+  {
+   "id": "A8",
+   "kind": "kante",
+   "room": 13,
+   "pos": {
+    "bg": [
+     943.0,
+     -805.0,
+     397.5
+    ],
+    "world_cm": [
+     3515.0,
+     -3001.0,
+     1482.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     933.0,
+     -805.0,
+     397.5
+    ],
+    "world_cm": [
+     3478.0,
+     -3001.0,
+     1482.0
+    ]
+   },
+   "stand_room": 13,
+   "edge_len_bg": 101.0,
+   "facing": [
+    -1.0,
+    0.0
+   ],
+   "ledge": -805.0,
+   "pit_floor": -930.0,
+   "dh_at_floor_bg": 125.0,
+   "climb_from_water_level": -817.1,
+   "note": "Kante: hochziehen, sobald das Wasser hoechstens 45 cm darunter steht",
+   "usable_s": [
+    108.5,
+    152.0
+   ],
+   "dry_until_s": 117.0,
+   "depth_end_cm": 321.0,
+   "pad": null,
+   "pad_note": "kein freies passendes Pad (<= 60 BG, gleiche Ebene, kein Tür-Pad): nur Koordinate"
+  },
+  {
+   "id": "A9",
+   "kind": "stufe_neu",
+   "room": 9,
+   "pos": {
+    "bg": [
+     2006.0,
+     -759.0,
+     109.0
+    ],
+    "world_cm": [
+     7478.0,
+     -2830.0,
+     406.0
+    ]
+   },
+   "stand": {
+    "bg": [
+     2006.0,
+     -759.0,
+     102.2
+    ],
+    "world_cm": [
+     7478.0,
+     -2830.0,
+     381.0
+    ]
+   },
+   "stand_room": 9,
+   "foot": {
+    "bg": [
+     2006.0,
+     -813.0,
+     28.0
+    ],
+    "world_cm": [
+     7478.0,
+     -3031.0,
+     104.0
+    ]
+   },
+   "step": "S1",
+   "note": "neuer Stufenblock (Stand-/Ausstiegspunkt im Endzustand)",
+   "dh_bg": 0.0,
+   "usable_s": [
+    121.9,
+    null
+   ],
+   "dry_until_s": 170.5,
+   "depth_end_cm": 149.0,
+   "pad": {
+    "pad": 370,
+    "kind": "neu",
+    "dist_bg": 0.0,
+    "room": 9,
+    "floor": -759.0,
+    "dry_until_s": 170.5,
+    "depth_end_cm": 149.0
+   }
+  }
+ ],
+ "door_pads": [
+  10089,
+  10090,
+  10091,
+  10092,
+  10093,
+  10094,
+  10095,
+  10096,
+  10097,
+  10098,
+  10099,
+  10100,
+  10101,
+  10102,
+  10103,
+  10104,
+  10105,
+  10106,
+  10107,
+  10108,
+  10109,
+  10110,
+  10111,
+  10112,
+  10113
+ ],
+ "dry_pads_at_end": [
+  {
+   "pad": 16,
+   "room": 16,
+   "floor": -708.28,
+   "above_end_cm": 40.0
+  },
+  {
+   "pad": 17,
+   "room": 16,
+   "floor": -63.03,
+   "above_end_cm": 2445.0
+  },
+  {
+   "pad": 18,
+   "room": 16,
+   "floor": 121.0,
+   "above_end_cm": 3131.0
+  },
+  {
+   "pad": 103,
+   "room": 16,
+   "floor": 121.0,
+   "above_end_cm": 3131.0
+  },
+  {
+   "pad": 228,
+   "room": 16,
+   "floor": -692.31,
+   "above_end_cm": 99.0
+  },
+  {
+   "pad": 229,
+   "room": 16,
+   "floor": -670.11,
+   "above_end_cm": 182.0
+  },
+  {
+   "pad": 230,
+   "room": 16,
+   "floor": -652.69,
+   "above_end_cm": 247.0
+  },
+  {
+   "pad": 231,
+   "room": 16,
+   "floor": -631.45,
+   "above_end_cm": 326.0
+  },
+  {
+   "pad": 232,
+   "room": 16,
+   "floor": -604.43,
+   "above_end_cm": 427.0
+  },
+  {
+   "pad": 233,
+   "room": 16,
+   "floor": -571.55,
+   "above_end_cm": 550.0
+  },
+  {
+   "pad": 234,
+   "room": 16,
+   "floor": -534.49,
+   "above_end_cm": 688.0
+  },
+  {
+   "pad": 235,
+   "room": 16,
+   "floor": -507.1,
+   "above_end_cm": 790.0
+  },
+  {
+   "pad": 236,
+   "room": 16,
+   "floor": -473.57,
+   "above_end_cm": 915.0
+  },
+  {
+   "pad": 237,
+   "room": 16,
+   "floor": -454.05,
+   "above_end_cm": 988.0
+  },
+  {
+   "pad": 238,
+   "room": 16,
+   "floor": -434.93,
+   "above_end_cm": 1059.0
+  },
+  {
+   "pad": 239,
+   "room": 16,
+   "floor": -412.9,
+   "above_end_cm": 1141.0
+  },
+  {
+   "pad": 240,
+   "room": 16,
+   "floor": -383.34,
+   "above_end_cm": 1251.0
+  },
+  {
+   "pad": 241,
+   "room": 16,
+   "floor": -353.99,
+   "above_end_cm": 1361.0
+  },
+  {
+   "pad": 242,
+   "room": 16,
+   "floor": -328.2,
+   "above_end_cm": 1457.0
+  },
+  {
+   "pad": 243,
+   "room": 16,
+   "floor": -296.79,
+   "above_end_cm": 1574.0
+  },
+  {
+   "pad": 244,
+   "room": 16,
+   "floor": -271.45,
+   "above_end_cm": 1668.0
+  },
+  {
+   "pad": 245,
+   "room": 16,
+   "floor": -240.91,
+   "above_end_cm": 1782.0
+  },
+  {
+   "pad": 246,
+   "room": 16,
+   "floor": -216.85,
+   "above_end_cm": 1872.0
+  },
+  {
+   "pad": 247,
+   "room": 16,
+   "floor": -194.84,
+   "above_end_cm": 1954.0
+  },
+  {
+   "pad": 248,
+   "room": 16,
+   "floor": -169.66,
+   "above_end_cm": 2048.0
+  },
+  {
+   "pad": 249,
+   "room": 16,
+   "floor": -140.88,
+   "above_end_cm": 2155.0
+  },
+  {
+   "pad": 250,
+   "room": 16,
+   "floor": -115.79,
+   "above_end_cm": 2249.0
+  },
+  {
+   "pad": 251,
+   "room": 16,
+   "floor": -82.62,
+   "above_end_cm": 2372.0
+  },
+  {
+   "pad": 252,
+   "room": 16,
+   "floor": -54.84,
+   "above_end_cm": 2476.0
+  },
+  {
+   "pad": 253,
+   "room": 16,
+   "floor": -22.17,
+   "above_end_cm": 2598.0
+  },
+  {
+   "pad": 254,
+   "room": 16,
+   "floor": -4.36,
+   "above_end_cm": 2664.0
+  },
+  {
+   "pad": 255,
+   "room": 16,
+   "floor": 12.71,
+   "above_end_cm": 2728.0
+  },
+  {
+   "pad": 256,
+   "room": 16,
+   "floor": 28.48,
+   "above_end_cm": 2787.0
+  },
+  {
+   "pad": 257,
+   "room": 16,
+   "floor": 55.69,
+   "above_end_cm": 2888.0
+  },
+  {
+   "pad": 258,
+   "room": 16,
+   "floor": 80.54,
+   "above_end_cm": 2981.0
+  },
+  {
+   "pad": 259,
+   "room": 16,
+   "floor": 102.28,
+   "above_end_cm": 3062.0
+  },
+  {
+   "pad": 260,
+   "room": 16,
+   "floor": 121.0,
+   "above_end_cm": 3131.0
+  },
+  {
+   "pad": 261,
+   "room": 16,
+   "floor": 121.0,
+   "above_end_cm": 3131.0
+  },
+  {
+   "pad": 262,
+   "room": 16,
+   "floor": 121.0,
+   "above_end_cm": 3131.0
+  }
+ ],
+ "npc_pad_check": [
+  {
+   "pad": 228,
+   "room": 16,
+   "floor": -692.31,
+   "dry_at_end": true,
+   "depth_end_cm": 0.0,
+   "dry_until_s": null
+  },
+  {
+   "pad": 193,
+   "room": 5,
+   "floor": -733.0,
+   "dry_at_end": false,
+   "depth_end_cm": 52.0,
+   "dry_until_s": 199.0
+  },
+  {
+   "pad": 368,
+   "room": 62,
+   "floor": -733.0,
+   "dry_at_end": false,
+   "depth_end_cm": 52.0,
+   "dry_until_s": 255.9
+  }
+ ],
+ "start_side": {
+  "rooms": [
+   6,
+   5,
+   4,
+   3,
+   2,
+   1,
+   62
+  ],
+  "highest_floor": -722,
+  "dry_pads": [],
+  "shallowest_pad_depth_cm": 52.0
+ },
+ "steps": [
+  {
+   "room": 9,
+   "base": -813.0,
+   "top": -759.0,
+   "steps": 6,
+   "rise": 9.0,
+   "tread": 13.5,
+   "depth": 24.0,
+   "run": 81.0,
+   "centre": [
+    2006.0,
+    -786.0,
+    68.5
+   ],
+   "foot": [
+    2006.0,
+    -813.0,
+    28.0
+   ],
+   "head": [
+    2006.0,
+    -759.0,
+    109.0
+   ],
+   "along": [
+    0.0,
+    1.0
+   ],
+   "inward": [
+    1.0,
+    0.0
+   ],
+   "verts": [
+    [
+     1994.0,
+     -804.0,
+     28.0
+    ],
+    [
+     1994.0,
+     -804.0,
+     41.5
+    ],
+    [
+     2018.0,
+     -804.0,
+     41.5
+    ],
+    [
+     2018.0,
+     -804.0,
+     28.0
+    ],
+    [
+     1994.0,
+     -813.0,
+     28.0
+    ],
+    [
+     1994.0,
+     -813.0,
+     41.5
+    ],
+    [
+     2018.0,
+     -813.0,
+     41.5
+    ],
+    [
+     2018.0,
+     -813.0,
+     28.0
+    ],
+    [
+     1994.0,
+     -795.0,
+     41.5
+    ],
+    [
+     1994.0,
+     -795.0,
+     55.0
+    ],
+    [
+     2018.0,
+     -795.0,
+     55.0
+    ],
+    [
+     2018.0,
+     -795.0,
+     41.5
+    ],
+    [
+     1994.0,
+     -813.0,
+     41.5
+    ],
+    [
+     1994.0,
+     -813.0,
+     55.0
+    ],
+    [
+     2018.0,
+     -813.0,
+     55.0
+    ],
+    [
+     2018.0,
+     -813.0,
+     41.5
+    ],
+    [
+     1994.0,
+     -786.0,
+     55.0
+    ],
+    [
+     1994.0,
+     -786.0,
+     68.5
+    ],
+    [
+     2018.0,
+     -786.0,
+     68.5
+    ],
+    [
+     2018.0,
+     -786.0,
+     55.0
+    ],
+    [
+     1994.0,
+     -813.0,
+     55.0
+    ],
+    [
+     1994.0,
+     -813.0,
+     68.5
+    ],
+    [
+     2018.0,
+     -813.0,
+     68.5
+    ],
+    [
+     2018.0,
+     -813.0,
+     55.0
+    ],
+    [
+     1994.0,
+     -777.0,
+     68.5
+    ],
+    [
+     1994.0,
+     -777.0,
+     82.0
+    ],
+    [
+     2018.0,
+     -777.0,
+     82.0
+    ],
+    [
+     2018.0,
+     -777.0,
+     68.5
+    ],
+    [
+     1994.0,
+     -813.0,
+     68.5
+    ],
+    [
+     1994.0,
+     -813.0,
+     82.0
+    ],
+    [
+     2018.0,
+     -813.0,
+     82.0
+    ],
+    [
+     2018.0,
+     -813.0,
+     68.5
+    ],
+    [
+     1994.0,
+     -768.0,
+     82.0
+    ],
+    [
+     1994.0,
+     -768.0,
+     95.5
+    ],
+    [
+     2018.0,
+     -768.0,
+     95.5
+    ],
+    [
+     2018.0,
+     -768.0,
+     82.0
+    ],
+    [
+     1994.0,
+     -813.0,
+     82.0
+    ],
+    [
+     1994.0,
+     -813.0,
+     95.5
+    ],
+    [
+     2018.0,
+     -813.0,
+     95.5
+    ],
+    [
+     2018.0,
+     -813.0,
+     82.0
+    ],
+    [
+     1994.0,
+     -759.0,
+     95.5
+    ],
+    [
+     1994.0,
+     -759.0,
+     109.0
+    ],
+    [
+     2018.0,
+     -759.0,
+     109.0
+    ],
+    [
+     2018.0,
+     -759.0,
+     95.5
+    ],
+    [
+     1994.0,
+     -813.0,
+     95.5
+    ],
+    [
+     1994.0,
+     -813.0,
+     109.0
+    ],
+    [
+     2018.0,
+     -813.0,
+     109.0
+    ],
+    [
+     2018.0,
+     -813.0,
+     95.5
+    ]
+   ],
+   "faces": [
+    {
+     "v": [
+      0,
+      1,
+      2,
+      3
+     ],
+     "part": "top",
+     "tex": "floor"
+    },
+    {
+     "v": [
+      3,
+      2,
+      6,
+      7
+     ],
+     "part": "front",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      0,
+      3,
+      7,
+      4
+     ],
+     "part": "riser",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      8,
+      9,
+      10,
+      11
+     ],
+     "part": "top",
+     "tex": "floor"
+    },
+    {
+     "v": [
+      11,
+      10,
+      14,
+      15
+     ],
+     "part": "front",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      8,
+      11,
+      15,
+      12
+     ],
+     "part": "riser",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      16,
+      17,
+      18,
+      19
+     ],
+     "part": "top",
+     "tex": "floor"
+    },
+    {
+     "v": [
+      19,
+      18,
+      22,
+      23
+     ],
+     "part": "front",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      16,
+      19,
+      23,
+      20
+     ],
+     "part": "riser",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      24,
+      25,
+      26,
+      27
+     ],
+     "part": "top",
+     "tex": "floor"
+    },
+    {
+     "v": [
+      27,
+      26,
+      30,
+      31
+     ],
+     "part": "front",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      24,
+      27,
+      31,
+      28
+     ],
+     "part": "riser",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      32,
+      33,
+      34,
+      35
+     ],
+     "part": "top",
+     "tex": "floor"
+    },
+    {
+     "v": [
+      35,
+      34,
+      38,
+      39
+     ],
+     "part": "front",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      32,
+      35,
+      39,
+      36
+     ],
+     "part": "riser",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      40,
+      41,
+      42,
+      43
+     ],
+     "part": "top",
+     "tex": "floor"
+    },
+    {
+     "v": [
+      43,
+      42,
+      46,
+      47
+     ],
+     "part": "front",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      40,
+      43,
+      47,
+      44
+     ],
+     "part": "riser",
+     "tex": "wall"
+    },
+    {
+     "v": [
+      42,
+      41,
+      45,
+      46
+     ],
+     "part": "end",
+     "tex": "wall"
+    }
+   ],
+   "stan": {
+    "new_tiles": [
+     {
+      "name": "p4689a1",
+      "name_int": 1200385,
+      "room": 9,
+      "kind": "rampe",
+      "pts": [
+       [
+        1994.0,
+        -813.0,
+        28.0
+       ],
+       [
+        2018.0,
+        -759.0,
+        95.5
+       ],
+       [
+        2018.0,
+        -813.0,
+        28.0
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4690a1",
+        "new": true
+       },
+       null,
+       {
+        "to": "p4694a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4690a1",
+      "name_int": 1200641,
+      "room": 9,
+      "kind": "rampe",
+      "pts": [
+       [
+        1994.0,
+        -813.0,
+        28.0
+       ],
+       [
+        1994.0,
+        -759.0,
+        95.5
+       ],
+       [
+        2018.0,
+        -759.0,
+        95.5
+       ]
+      ],
+      "links": [
+       null,
+       {
+        "to": "p4691a1",
+        "new": true
+       },
+       {
+        "to": "p4689a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4691a1",
+      "name_int": 1200897,
+      "room": 9,
+      "kind": "podest",
+      "pts": [
+       [
+        1994.0,
+        -759.0,
+        95.5
+       ],
+       [
+        2018.0,
+        -759.0,
+        109.0
+       ],
+       [
+        2018.0,
+        -759.0,
+        95.5
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4692a1",
+        "new": true
+       },
+       null,
+       {
+        "to": "p4690a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4692a1",
+      "name_int": 1201153,
+      "room": 9,
+      "kind": "podest",
+      "pts": [
+       [
+        1994.0,
+        -759.0,
+        95.5
+       ],
+       [
+        1994.0,
+        -759.0,
+        109.0
+       ],
+       [
+        2018.0,
+        -759.0,
+        109.0
+       ]
+      ],
+      "links": [
+       null,
+       null,
+       {
+        "to": "p4691a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4693a1",
+      "name_int": 1201409,
+      "room": 9,
+      "kind": "boden",
+      "pts": [
+       [
+        2018.0,
+        -813.0,
+        109.0
+       ],
+       [
+        1994.0,
+        -813.0,
+        109.0
+       ],
+       [
+        1994.0,
+        -813.0,
+        139.0
+       ]
+      ],
+      "links": [
+       null,
+       null,
+       {
+        "to": "p4695a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4694a1",
+      "name_int": 1201665,
+      "room": 9,
+      "kind": "boden",
+      "pts": [
+       [
+        2018.0,
+        -813.0,
+        28.0
+       ],
+       [
+        1994.0,
+        -813.0,
+        -2.0
+       ],
+       [
+        1994.0,
+        -813.0,
+        28.0
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4696a1",
+        "new": true
+       },
+       null,
+       {
+        "to": "p4689a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4695a1",
+      "name_int": 1201921,
+      "room": 9,
+      "kind": "boden",
+      "pts": [
+       [
+        2018.0,
+        -813.0,
+        109.0
+       ],
+       [
+        1994.0,
+        -813.0,
+        139.0
+       ],
+       [
+        2047.0,
+        -813.0,
+        166.0
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4693a1",
+        "new": true
+       },
+       {
+        "to": "p606a2",
+        "new": false
+       },
+       {
+        "to": "p4697a1",
+        "new": true
+       }
+      ]
+     },
+     {
+      "name": "p4696a1",
+      "name_int": 1202177,
+      "room": 9,
+      "kind": "boden",
+      "pts": [
+       [
+        1994.0,
+        -813.0,
+        -2.0
+       ],
+       [
+        2018.0,
+        -813.0,
+        28.0
+       ],
+       [
+        2047.0,
+        -813.0,
+        -2.0
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4694a1",
+        "new": true
+       },
+       {
+        "to": "p4698a1",
+        "new": true
+       },
+       {
+        "to": "p604a1",
+        "new": false
+       }
+      ]
+     },
+     {
+      "name": "p4697a1",
+      "name_int": 1202433,
+      "room": 9,
+      "kind": "boden",
+      "pts": [
+       [
+        2047.0,
+        -813.0,
+        -2.0
+       ],
+       [
+        2018.0,
+        -813.0,
+        109.0
+       ],
+       [
+        2047.0,
+        -813.0,
+        166.0
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4698a1",
+        "new": true
+       },
+       {
+        "to": "p4695a1",
+        "new": true
+       },
+       null
+      ]
+     },
+     {
+      "name": "p4698a1",
+      "name_int": 1202689,
+      "room": 9,
+      "kind": "boden",
+      "pts": [
+       [
+        2018.0,
+        -813.0,
+        109.0
+       ],
+       [
+        2047.0,
+        -813.0,
+        -2.0
+       ],
+       [
+        2018.0,
+        -813.0,
+        28.0
+       ]
+      ],
+      "links": [
+       {
+        "to": "p4697a1",
+        "new": true
+       },
+       {
+        "to": "p4696a1",
+        "new": true
+       },
+       null
+      ]
+     }
+    ],
+    "relink_neighbours": [
+     {
+      "tile": "p606a2",
+      "edge": [
+       [
+        1994.0,
+        -813.0,
+        139.0
+       ],
+       [
+        2047.0,
+        -813.0,
+        166.0
+       ]
+      ],
+      "old": "p605a1",
+      "new": "p4695a1"
+     },
+     {
+      "tile": "p604a1",
+      "edge": [
+       [
+        1994.0,
+        -813.0,
+        -2.0
+       ],
+       [
+        2047.0,
+        -813.0,
+        -2.0
+       ]
+      ],
+      "old": "p605a2",
+      "new": "p4696a1"
+     }
+    ],
+    "replaces": [
+     {
+      "i": 1294,
+      "name": "p605a2",
+      "pts": [
+       [
+        1994,
+        -813,
+        139,
+        5204
+       ],
+       [
+        2047,
+        -813,
+        -2,
+        5244
+       ],
+       [
+        1994,
+        -813,
+        -2,
+        0
+       ]
+      ]
+     },
+     {
+      "i": 1295,
+      "name": "p605a1",
+      "pts": [
+       [
+        1994,
+        -813,
+        139,
+        5208
+       ],
+       [
+        2047,
+        -813,
+        166,
+        0
+       ],
+       [
+        2047,
+        -813,
+        -2,
+        5200
+       ]
+      ]
+     }
+    ],
+    "note": "Laufzeit-Hook: die ersetzten Bodenkacheln aus der Raumliste von Raum 9 nehmen, die neuen einhängen; links[k] gilt für die Kante pts[k]→pts[k+1], None = Wand (link 0)"
+   },
+   "checks": {
+    "footprint_on_room_floor": true,
+    "footprint_free_of_walls": true,
+    "headroom_on_top_step": true,
+    "passage_beside_free": true,
+    "no_pad_inside": true,
+    "away_from_portals_40": true
+   },
+   "ok": true,
+   "stretch_rooms": [
+    10,
+    9,
+    8,
+    7,
+    6
+   ],
+   "stretch_m": 44.1,
+   "tex_floor": 240,
+   "tex_wall": 1368,
+   "nearest_pad": [
+    71.33722730804723,
+    199,
+    9
+   ],
+   "eye_above_final_cm": 10.0,
+   "new_pad": {
+    "pad": 370,
+    "kind": "neu",
+    "room": 9,
+    "pos": {
+     "bg": [
+      2006.0,
+      -750.7,
+      102.2
+     ],
+     "world_cm": [
+      7478.0,
+      -2799.0,
+      381.0
+     ]
+    },
+    "floor": -759.0,
+    "up": [
+     0.0,
+     1.0,
+     0.0
+    ],
+    "look": [
+     1.0,
+     0.0,
+     0.0
+    ],
+    "plink": "p4691a1",
+    "note": "neues Pad, wird hinter den 370 Stock-Pads angehängt (Index 370); plink = Podest-Kachel"
+   },
+   "id": "S1"
+  }
+ ],
+ "step_rejects": [
+  {
+   "room": 9,
+   "edge": [
+    [
+     2047,
+     166
+    ],
+    [
+     2047,
+     -2
+    ]
+   ],
+   "why": [
+    "footprint_on_room_floor"
+   ]
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1517,
+     168
+    ],
+    [
+     1400,
+     179
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1400,
+     179
+    ],
+    [
+     1349,
+     179
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1584,
+     188
+    ],
+    [
+     1517,
+     168
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1344,
+     190
+    ],
+    [
+     1344,
+     78
+    ]
+   ],
+   "why": [
+    "footprint_on_room_floor",
+    "headroom_on_top_step"
+   ]
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1651,
+     190
+    ],
+    [
+     1584,
+     188
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1281,
+     121
+    ],
+    [
+     1300,
+     179
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1288,
+     134
+    ],
+    [
+     1288,
+     246
+    ]
+   ],
+   "why": [
+    "headroom_on_top_step",
+    "no_pad_inside"
+   ]
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1300,
+     179
+    ],
+    [
+     1279,
+     262
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1344,
+     78
+    ],
+    [
+     1256,
+     78
+    ]
+   ],
+   "why": [
+    "headroom_on_top_step",
+    "no_pad_inside"
+   ]
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1256,
+     134
+    ],
+    [
+     1288,
+     134
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1651,
+     213
+    ],
+    [
+     1651,
+     190
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1651,
+     232
+    ],
+    [
+     1651,
+     190
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1664,
+     232
+    ],
+    [
+     1655,
+     232
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1655,
+     261
+    ],
+    [
+     1664,
+     261
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1651,
+     302
+    ],
+    [
+     1651,
+     261
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1271,
+     74
+    ],
+    [
+     1256,
+     71
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1651,
+     302
+    ],
+    [
+     1651,
+     280
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1633,
+     314
+    ],
+    [
+     1651,
+     302
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1552,
+     412
+    ],
+    [
+     1633,
+     314
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1279,
+     262
+    ],
+    [
+     1259,
+     351
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1369,
+     385
+    ],
+    [
+     1396,
+     408
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1396,
+     408
+    ],
+    [
+     1396,
+     430
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1261,
+     385
+    ],
+    [
+     1369,
+     385
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1447,
+     464
+    ],
+    [
+     1552,
+     412
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1396,
+     430
+    ],
+    [
+     1422,
+     448
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1259,
+     351
+    ],
+    [
+     1261,
+     385
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  },
+  {
+   "room": 12,
+   "edge": [
+    [
+     1422,
+     448
+    ],
+    [
+     1447,
+     464
+    ]
+   ],
+   "why": "wall edge shorter than the stair run"
+  }
+ ],
+ "stretches_final": [
+  {
+   "rooms": [
+    16
+   ],
+   "len_m": 11.7
+  },
+  {
+   "rooms": [
+    12
+   ],
+   "len_m": 16.1
+  },
+  {
+   "rooms": [
+    10,
+    9,
+    8,
+    7,
+    6
+   ],
+   "len_m": 44.1
+  }
+ ],
+ "t_end_s": 540.5,
+ "total_volume_m3": 4790.0
+}

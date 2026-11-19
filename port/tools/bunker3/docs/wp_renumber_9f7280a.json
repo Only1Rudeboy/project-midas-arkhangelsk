@@ -1,0 +1,217 @@
+{
+ "note": "NPC review 12.11. (B3 fix commit on top of 9f7280a): waypoint pad indices (B3_NWPADS order) 9f7280a -> now, by name. Indices 0..296 unchanged; the anonymous path/hub pads of G5..S3K shift because the moved exit gratings / pads changed the G5, B1 and K1 room graphs. New pads are appended (A5 island 349..352, A3 NE corner 353). Named pads (posts, doors, objectives, xpads, bolts) keep their index. Look names up with portBunker3WaypointByName(). K1_path3..5 keep their indices but moved (K1_sleeper3 now at K1_bunk5).",
+ "changed": {
+  "G5_path1": [
+   297,
+   298
+  ],
+  "G5_hub": [
+   298,
+   297
+  ],
+  "G6_path1": [
+   303,
+   301
+  ],
+  "G6_hub": [
+   304,
+   302
+  ],
+  "G9_hub": [
+   305,
+   303
+  ],
+  "G10_hub": [
+   306,
+   304
+  ],
+  "G7_hub": [
+   307,
+   305
+  ],
+  "G8_path1": [
+   308,
+   306
+  ],
+  "G8_path2": [
+   309,
+   307
+  ],
+  "G8_hub": [
+   310,
+   308
+  ],
+  "G8_path3": [
+   311,
+   309
+  ],
+  "G8_path4": [
+   312,
+   310
+  ],
+  "G8_path5": [
+   313,
+   311
+  ],
+  "G8_path6": [
+   314,
+   312
+  ],
+  "G8_path7": [
+   315,
+   313
+  ],
+  "G8_path8": [
+   316,
+   314
+  ],
+  "G8_path9": [
+   317,
+   315
+  ],
+  "G8_path10": [
+   318,
+   316
+  ],
+  "G8_path11": [
+   319,
+   317
+  ],
+  "T3_hub": [
+   320,
+   318
+  ],
+  "T3_path1": [
+   321,
+   319
+  ],
+  "T3_path2": [
+   322,
+   320
+  ],
+  "T3_path3": [
+   323,
+   321
+  ],
+  "T4_hub": [
+   324,
+   322
+  ],
+  "T4_path1": [
+   325,
+   323
+  ],
+  "T4_path2": [
+   326,
+   324
+  ],
+  "T4_path3": [
+   327,
+   325
+  ],
+  "Y1a_hub": [
+   328,
+   326
+  ],
+  "Y1b_hub": [
+   329,
+   327
+  ],
+  "Y1b_path1": [
+   330,
+   328
+  ],
+  "Y1b_path2": [
+   331,
+   329
+  ],
+  "Z1_hub": [
+   332,
+   330
+  ],
+  "Z2_path1": [
+   333,
+   331
+  ],
+  "Z2_path2": [
+   334,
+   332
+  ],
+  "Z2_hub": [
+   335,
+   333
+  ],
+  "Z3_hub": [
+   336,
+   334
+  ],
+  "A4_path1": [
+   337,
+   335
+  ],
+  "A4_hub": [
+   338,
+   336
+  ],
+  "D1_hub": [
+   339,
+   337
+  ],
+  "B1_hub": [
+   340,
+   338
+  ],
+  "B1_path1": [
+   341,
+   339
+  ],
+  "B1_path2": [
+   342,
+   340
+  ],
+  "Y2_hub": [
+   344,
+   341
+  ],
+  "S0_hub": [
+   345,
+   342
+  ],
+  "S3K_path1": [
+   346,
+   343
+  ],
+  "S3K_path2": [
+   347,
+   344
+  ],
+  "S3K_path3": [
+   348,
+   345
+  ],
+  "S3K_path4": [
+   349,
+   346
+  ],
+  "S3K_hub": [
+   350,
+   347
+  ],
+  "S3K_path5": [
+   351,
+   348
+  ]
+ },
+ "removed": {
+  "G5_path4": 301,
+  "G5_path5": 302,
+  "B1_path3": 343
+ },
+ "added": {
+  "A5_path1": 349,
+  "A5_path2": 350,
+  "A5_path3": 351,
+  "A5_hub": 352,
+  "A3_path1": 353
+ }
+}

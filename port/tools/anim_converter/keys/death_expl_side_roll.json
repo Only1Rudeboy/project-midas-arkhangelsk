@@ -1,0 +1,297 @@
+{
+  "name": "death_expl_side_roll",
+  "symbol": "port_anim_death_expl_side_roll",
+  "init_fn": "portAnimDeathExplSideRollInit",
+  "comment": "A sideways blast rolls the body over the shoulder, ending on the side.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "none"
+    },
+    {
+      "f": 8,
+      "ddeg": {
+        "BASE": [
+          10,
+          0,
+          36
+        ],
+        "BACK": [
+          6,
+          0,
+          8
+        ],
+        "NECK": [
+          6,
+          0,
+          8
+        ],
+        "RT_SHOULDER": [
+          20,
+          -16,
+          -20
+        ],
+        "LF_SHOULDER": [
+          24,
+          20,
+          16
+        ],
+        "RT_HIP": [
+          0,
+          -10,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          20,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          16,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -36,
+          0
+        ]
+      },
+      "root": {
+        "y": 1260
+      },
+      "root_yaw_deg": 8,
+      "ease": "ease_out",
+      "pin": "none"
+    },
+    {
+      "f": 22,
+      "ddeg": {
+        "BASE": [
+          20,
+          0,
+          78
+        ],
+        "BACK": [
+          6,
+          0,
+          8
+        ],
+        "NECK": [
+          6,
+          0,
+          6
+        ],
+        "RT_SHOULDER": [
+          10,
+          8,
+          -12
+        ],
+        "LF_SHOULDER": [
+          16,
+          16,
+          12
+        ],
+        "RT_HIP": [
+          0,
+          -16,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          24,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          28,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -40,
+          0
+        ]
+      },
+      "root": {
+        "y": 1400
+      },
+      "root_yaw_deg": 14,
+      "ease": "ease_in_out",
+      "pin": "none"
+    },
+    {
+      "f": 38,
+      "ddeg": {
+        "BASE": [
+          28,
+          4,
+          110
+        ],
+        "BACK": [
+          6,
+          0,
+          6
+        ],
+        "NECK": [
+          4,
+          0,
+          4
+        ],
+        "RT_SHOULDER": [
+          0,
+          16,
+          -14
+        ],
+        "LF_SHOULDER": [
+          8,
+          18,
+          10
+        ],
+        "RT_HIP": [
+          0,
+          -12,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          16,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          24,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -28,
+          0
+        ]
+      },
+      "root": {
+        "y": 800
+      },
+      "root_yaw_deg": 18,
+      "ease": "ease_in",
+      "pin": "none"
+    },
+    {
+      "f": 54,
+      "ddeg": {
+        "BASE": [
+          36,
+          6,
+          96
+        ],
+        "BACK": [
+          6,
+          0,
+          4
+        ],
+        "NECK": [
+          4,
+          0,
+          2
+        ],
+        "RT_SHOULDER": [
+          0,
+          20,
+          -14
+        ],
+        "LF_SHOULDER": [
+          0,
+          22,
+          8
+        ],
+        "RT_HIP": [
+          0,
+          -14,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          18,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          24,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -28,
+          0
+        ]
+      },
+      "root": {
+        "y": 360,
+        "x": -633,
+        "z": 773
+      },
+      "root_yaw_deg": 20,
+      "ease": "ease_in",
+      "pin": "floor"
+    },
+    {
+      "f": 76,
+      "ddeg": {
+        "BASE": [
+          40,
+          6,
+          88
+        ],
+        "BACK": [
+          6,
+          0,
+          4
+        ],
+        "NECK": [
+          4,
+          0,
+          2
+        ],
+        "RT_SHOULDER": [
+          0,
+          22,
+          -16
+        ],
+        "LF_SHOULDER": [
+          0,
+          22,
+          8
+        ],
+        "RT_HIP": [
+          0,
+          -12,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          16,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          22,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -24,
+          0
+        ]
+      },
+      "root_yaw_deg": 20,
+      "ease": "ease_out",
+      "pin": "floor",
+      "root": {
+        "x": -577,
+        "z": 821
+      }
+    }
+  ]
+}

@@ -1,0 +1,370 @@
+{
+  "name": "death_throat_clutch",
+  "symbol": "port_anim_death_throat_clutch",
+  "init_fn": "portAnimDeathThroatClutchInit",
+  "comment": "Both hands clutch the throat, a short stagger back, then the knees give and he crumples onto his back.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 14,
+      "ddeg": {
+        "LF_SHOULDER": [
+          20,
+          20,
+          30
+        ],
+        "LF_ELBOW": [
+          0,
+          75,
+          0
+        ],
+        "RT_SHOULDER": [
+          40,
+          -90,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          0,
+          0
+        ],
+        "BASE": [
+          -6,
+          0,
+          0
+        ],
+        "BACK": [
+          -4,
+          0,
+          0
+        ],
+        "NECK": [
+          -12,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "ease": "ease_out",
+      "pin": "ankles"
+    },
+    {
+      "f": 32,
+      "ddeg": {
+        "LF_SHOULDER": [
+          20,
+          20,
+          30
+        ],
+        "LF_ELBOW": [
+          0,
+          75,
+          0
+        ],
+        "RT_SHOULDER": [
+          40,
+          -90,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          0,
+          0
+        ],
+        "BASE": [
+          -10,
+          4,
+          0
+        ],
+        "BACK": [
+          -6,
+          0,
+          0
+        ],
+        "NECK": [
+          -14,
+          2,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -8,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          8,
+          0
+        ]
+      },
+      "root_yaw_deg": -4,
+      "ease": "ease_in_out",
+      "pin": "ankles"
+    },
+    {
+      "f": 52,
+      "ddeg": {
+        "LF_SHOULDER": [
+          18,
+          18,
+          28
+        ],
+        "LF_ELBOW": [
+          0,
+          72,
+          0
+        ],
+        "RT_SHOULDER": [
+          36,
+          -80,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          0,
+          0
+        ],
+        "BASE": [
+          -16,
+          4,
+          0
+        ],
+        "BACK": [
+          -6,
+          0,
+          0
+        ],
+        "NECK": [
+          -10,
+          0,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -40,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          36,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          50,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -44,
+          0
+        ]
+      },
+      "root_yaw_deg": -2,
+      "ease": "ease_in",
+      "pin": "ankles_y"
+    },
+    {
+      "f": 74,
+      "ddeg": {
+        "LF_SHOULDER": [
+          12,
+          16,
+          16
+        ],
+        "LF_ELBOW": [
+          0,
+          50,
+          0
+        ],
+        "RT_SHOULDER": [
+          20,
+          -40,
+          -8
+        ],
+        "RT_ELBOW": [
+          0,
+          8,
+          0
+        ],
+        "BASE": [
+          -42,
+          4,
+          0
+        ],
+        "BACK": [
+          -10,
+          0,
+          0
+        ],
+        "NECK": [
+          -6,
+          0,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -90,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          80,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          95,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -85,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "ease": "ease_in",
+      "pin": "ankles_y"
+    },
+    {
+      "f": 96,
+      "ddeg": {
+        "LF_SHOULDER": [
+          4,
+          18,
+          0
+        ],
+        "LF_ELBOW": [
+          0,
+          20,
+          0
+        ],
+        "RT_SHOULDER": [
+          4,
+          16,
+          -8
+        ],
+        "RT_ELBOW": [
+          0,
+          12,
+          0
+        ],
+        "BASE": [
+          -72,
+          4,
+          0
+        ],
+        "BACK": [
+          -8,
+          0,
+          0
+        ],
+        "NECK": [
+          -2,
+          0,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -40,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          32,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          48,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -40,
+          0
+        ]
+      },
+      "root_yaw_deg": 2,
+      "ease": "ease_in",
+      "pin": "floor",
+      "root": {
+        "x": 142,
+        "z": -860
+      }
+    },
+    {
+      "f": 118,
+      "ddeg": {
+        "LF_SHOULDER": [
+          0,
+          20,
+          -4
+        ],
+        "LF_ELBOW": [
+          0,
+          12,
+          0
+        ],
+        "RT_SHOULDER": [
+          0,
+          22,
+          4
+        ],
+        "RT_ELBOW": [
+          0,
+          10,
+          0
+        ],
+        "BASE": [
+          -88,
+          2,
+          0
+        ],
+        "BACK": [
+          -6,
+          0,
+          0
+        ],
+        "NECK": [
+          2,
+          0,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -16,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          14,
+          0
+        ],
+        "RT_KNEE": [
+          0,
+          22,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -20,
+          0
+        ]
+      },
+      "root_yaw_deg": 2,
+      "ease": "ease_out",
+      "pin": "floor",
+      "root": {
+        "x": 159,
+        "z": -920
+      }
+    }
+  ]
+}

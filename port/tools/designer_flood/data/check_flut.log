@@ -1,0 +1,45 @@
+PASS  live counts unchanged  ({'portals': 76, 'room_slots': 65, 'rooms_loaded': 63, 'stan_tiles': 1436, 'pads': 370, 'bound_pads': 114, 'doors': 25})
+PASS  scale
+PASS  path starts in the v20 shaft (spiral)
+PASS  path ends in the spawn room (lift)
+PASS  lift portal carries PROP_SILO_LIFT_DOOR
+PASS  spring inside the spiral room
+PASS  consecutive rooms share the listed portal  (bad [])
+PASS  path is a real portal walk (BFS reachability)
+PASS  portal sills/tops match the live geometry  (bad [])
+PASS  room floors match the live stan  (bad [])
+PASS  final level above every sill on the path (water reaches the lift)  (crest -722.0)
+PASS  final level is the max in every room
+PASS  no leak out of the path below the final level  ([])
+PASS  arrival times increase along the path  ([0.0, 16.15, 17.7, 28.55, 116.75, 118.3, 121.95, 134.6, 139.6, 157.1, 198.95, 243.8, 245.35, 249.75, 252.6, 255.85])
+PASS  fill before spill: a room stands at its exit sill when the next one gets water  ([])
+PASS  keyframes rise from the floor to the final level (only short spill sags)  ([])
+PASS  every room: first keyframe [0, floor] and a keyframe [arrival, floor] (no rise before the water arrives)  ([])
+PASS  spiral fills first (nothing else wet before it spills)
+PASS  dive/air status matches the real ceilings at the final level  ([])
+PASS  exits and their stand points sit on real floors / ledges  ([])
+PASS  no exit pad is a door pad (live door list: 25 bound pads)  ([])
+PASS  every exit has its own pad (or only a coordinate)  ([(16, 1), (211, 1)])
+PASS  exit pads exist, stand at the stand point (same room, same level)  ([])
+PASS  exits: 'trocken bis t' and 'Wassertiefe am Ende' (stand point and pad) match the keyframes and the final level  ([])
+PASS  dry pads at the end = live pads with floor >= final level  (39 pads)
+PASS  NPC pads 228/193/368 checked against the final level  (228 trocken, 193 52cm, 368 52cm)
+PASS  start side: highest floor below the final level, so no dry pad there  (highest -722)
+PASS  the final state has a dry way out of the water
+PASS  S1 footprint on the room floor (48 corners)
+PASS  S1 top step = stock risers, eye above the final surface  (top -759.0 eye -716.3 surface -719.0)
+PASS  S1 free of walls and with headroom (probes)
+PASS  S1 no pad inside
+PASS  S1 rise matches the real pit stairs  (rise 9.0, stairs {9: 26})
+PASS  S1 textures from the room display list  (0xf0/0x558)
+PASS  S1 stan: 10 triangles in room 9
+PASS  S1 stan names unique, valid ("p<n><file><sub>") and not used by the level
+PASS  S1 stan heights: floor at -813.0, ramp -813.0..-759.0, landing at -759.0
+PASS  S1 new floor + block cover exactly the replaced tiles ['p605a2', 'p605a1']  (area 8188.5 vs 8188.5)
+PASS  S1 stan links between new tiles are symmetric and on shared 3D edges  ([])
+PASS  S1 stock neighbours keep their link (and are listed for relinking)  ([])
+PASS  S1 walkable: floor -> ramp (foot edge) -> landing linked
+PASS  S1 ramp + landing cover the visual step block
+PASS  S1 new pad 370: next free pad index, on the landing tile p4691a1, above the top step
+PASS  S1 exit uses the new pad
+ALL PASS

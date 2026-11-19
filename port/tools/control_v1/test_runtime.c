@@ -1,0 +1,119 @@
+/* Standalone fixture test. This is NOT the game and does not initialize SDL.
+ * Runs the production Control patch against stock compiled setup/stan and
+ * the real game's stan packer, floor lookup and tile walking algorithms.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <assert.h>
+#include <string.h>
+#include "../../src/port_controlpatch.c"
+#include "frametiming.h"
+u32 g_PortHwWork[PORTHW_WORK_COUNT];
+static struct StanPrefixRecord *fixture;
+extern int memcmp(const void *,const void *,size_t);
+#include "../../../assets/obseg/setup/UsetupcontrolZ.c"
+
+stagesetup g_CurrentSetup;
+s_room_info g_BgRoomInfo[400];
+bg_room_data *ptr_bgdata_room_fileposition_list;
+bg_portal_data_entry *g_BgPortals;
+s32 g_MaxNumRooms;
+static bg_room_data stockrooms[96];
+static bg_portal_data_entry stockportals[PORTMAX];
+static struct {u8 n,pad[3];f32 p[4][3];} oldportal={4,{0},{{-1886,113,-485},{-1960,113,-483},{-1960,0,-483},{-1886,0,-485}}};
+void *portAllocHigh(u32 n) { return calloc(1,n); }
+f32 get_room_data_float2(void) { return 1.0f; }
+void ge_dbg_vec(const char *t,const f32 *v,s32 n) {}
+char *tokenFind(s32 index,const char *str) {return NULL;}
+void setCurrentRoom(s32 room) {}
+static void check(s32 ok,const char *why) {if(!ok){fprintf(stderr,"FAIL: %s\n",why);exit(1);}}
+static StandTile *find(u8 room,f32 x,f32 z) {
+    coord3d pos={.x=x,.y=0,.z=z};u8 r[2]={room,0xff};f32 y;
+    return stanFindTileBelowPos(&pos,r,&y);
+}
+static void stock(void) {
+    int i;
+    memset(stockrooms,0,sizeof(stockrooms));
+    memset(stockportals,0,sizeof(stockportals));
+    for(i=1;i<93;i++) stockrooms[i].pPriMappingBin=(void *)1;
+    stockrooms[91].pos=(coord3d){.x=-1927,.y=60,.z=-552};
+    for(i=0;i<148;i++) stockportals[i].offset_portal=(bg_portal_entry *)&oldportal;
+    stockportals[147].connectedRoom1=84;stockportals[147].connectedRoom2=91;
+    ptr_bgdata_room_fileposition_list=stockrooms;g_BgPortals=stockportals;g_MaxNumRooms=92;
+    g_CurrentSetup=UsetupcontrolZ;
+    g_portStanFromRom=1;
+    stanDetermineEOF(fixture,0,(u8 *)fixture);
+    stanLoadFile(fixture);
+}
+#include "../control_v5/test_bg_cases.h"
+int main(int argc,char **argv) {
+    FILE *f=fopen(argv[1],"rb");check(f!=NULL,"fixture file");
+    fseek(f,0,SEEK_END);long flen=ftell(f);rewind(f);
+    fixture=malloc(flen);check(fread(fixture,1,flen,f)==flen,"fixture read");fclose(f);
+    fixture->ptr_firstroom=(StandTile *)((u8 *)fixture+12);
+    s32 loop,size,k,e,bridges,totalold=0,totalnew,portalcount;u8 data[65536];
+    bg_portal_data_entry originalportal;
+    StandTile *t,*a,*b;u8 *p;
+    PropDefHeaderRecord *h;DoorRecord *da=NULL,*db=NULL;
+    for(loop=0;loop<20;loop++) {
+        stock();portalcount=loop<10?148:141;
+        memset(&stockportals[portalcount],0,(PORTMAX-portalcount)*sizeof(stockportals[0]));
+        originalportal=g_BgPortals[portalcount-1];
+        if(loop==0) for(t=firststaninroom[91];t->room==91;t=(StandTile *)((u8 *)t+cpTileSize(t))) totalold++;
+        portControlLevelBegin(LEVELID_CONTROL,fixture);
+        check(s_cpPrepared,"stan preflight");portControlBgReady();
+        check(s_cpLive && g_MaxNumRooms==95,"room registration");
+        check(!memcmp(&g_BgPortals[portalcount-1],&originalportal,sizeof(originalportal)),"last stock portal unchanged");
+        check(g_BgPortals[portalcount].connectedRoom1==91 && g_BgPortals[portalcount].connectedRoom2==93,"new portal");
+        bridges=0;totalnew=0;
+        for(t=firststaninroom[91];t->room==91;t=(StandTile *)((u8 *)t+cpTileSize(t))) {
+            totalnew++;
+            for(e=0;e<STAN_PTCOUNT(t->tail.half);e++) if(t->points[e].link>>4) {
+                b=(StandTile *)((u8 *)standTileStart+t->points[e].link*8);
+                if(b->room==93) {
+                    bridges++;
+                    check(t->points[e].z>=-593 && t->points[(e+1)%STAN_PTCOUNT(t->tail.half)].z<=-519,"bridge limited to aperture");
+                    k=0;for(size=0;size<3;size++) if(b->points[size].link*8+(u8 *)standTileStart==(u8 *)t)k++;
+                    check(k==1,"reciprocal seam bridge");
+                }
+            }
+        }
+        check(totalnew==totalold && bridges==2,"unchanged room91 tile IDs/count, two split seam edges");
+        for(k=0;k<2;k++) {
+            f32 z=k?-535:-575;
+            a=find(91,-1950,z);check(a!=NULL,"stock floor lookup");
+            check(walkTilesBetweenPoints_NoCallback(&a,-1950,z,-2080,z)!=0,"walk from start into room93");
+            check(a->room==93,"walk arrives in93");
+            check(walkTilesBetweenPoints_NoCallback(&a,-2080,z,-1950,z)!=0,"walk back from93 into91");
+            check(a->room==91,"walk arrives in91");
+        }
+        a=find(91,-1950,-605);
+        check(walkTilesBetweenPoints_NoCallback(&a,-1950,-605,-2080,-605)==0,"west boundary closed south of aperture");
+        a=find(91,-1950,-505);
+        check(walkTilesBetweenPoints_NoCallback(&a,-1950,-505,-2080,-505)==0,"west boundary closed north of aperture");
+        check(find(93,-2080,-556)!=NULL && find(93,-2060,-600)!=NULL,"placeholder floor lookup");
+        portControlSetup();
+        check(g_CurrentSetup.pads!=UsetupcontrolZ.pads,"setup hook installed");
+        check(!memcmp(g_CurrentSetup.pads,UsetupcontrolZ.pads,231*sizeof(PadRecord)),"existing pads byte identical");
+        check(!memcmp(g_CurrentSetup.boundpads,UsetupcontrolZ.boundpads,197*sizeof(BoundPadRecord)),"existing boundpads byte identical");
+        check(g_CurrentSetup.pads[231].stan->room==93 && g_CurrentSetup.pads[232].stan->room==93,"new pads on93");
+        h=g_CurrentSetup.propDefs;k=0;size=0;
+        while(h->type!=PROPDEF_END){if(k==293)da=(DoorRecord *)h;if(k==294)db=(DoorRecord *)h;size+=sizepropdef(h);h=(PropDefHeaderRecord *)((u32 *)h+sizepropdef(h));k++;}
+        check(k==305,"four doors + four guards + four weapons");
+        check(da->pad==197 && db->pad==198 && da->obj==144 && db->obj==144,"matching blast door model + boundpad IDs");
+        check(da->linkedDoorOffset==1 && db->linkedDoorOffset==-1,"pair linked to itself only");
+        check(!memcmp(g_CurrentSetup.propDefs,UsetupcontrolZ.propDefs,((u8 *)da-(u8 *)g_CurrentSetup.propDefs)),"all stock prop records byte identical");
+        check(g_CurrentSetup.ailists==UsetupcontrolZ.ailists && g_CurrentSetup.intro==UsetupcontrolZ.intro && g_CurrentSetup.pathwaypoints==UsetupcontrolZ.pathwaypoints,"no AI/intro/path edits");
+        for(k=91;k<=93;k+=2) {
+            check(portControlRoomData(k,0,data,sizeof(data),&size)==1 && size>0,"synthetic vertices");
+            check(portControlRoomData(k,1,data,sizeof(data),&size)==1 && size>0,"synthetic display list");
+            check(portControlRoomData(k,1,data,size,&size)==1,"cached exact-size primary reload");
+            check(portControlRoomData(k,1,data,1,&size)==-1 && size==-1,"small buffer fails explicitly");
+        }
+    }
+    stock();portControlLevelBegin(LEVELID_TRAIN,fixture);portControlBgReady();
+    check(!s_cpLive && portControlRoomData(91,0,data,sizeof(data),&size)==0,"Train/other levels untouched");
+    testBgCases();
+    puts("PASS control_v1: 20 stage reloads (10x148 and 10x141 portals); capacity/occupied-room/preflight rejection checks; real stan walks in/both seam halves/back; walls outside aperture closed; stock route, records, AI and paths preserved; synthetic stream bounds checked; Train gated out.");
+    return 0;
+}

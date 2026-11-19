@@ -1,0 +1,211 @@
+{
+  "name": "guard_scratch_bored",
+  "symbol": "port_anim_guard_scratch_bored",
+  "init_fn": "portAnimGuardScratchBoredInit",
+  "comment": "Scratches the head with the left hand and shifts weight, a bored idle. Not a death anim.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 14,
+      "ddeg": {
+        "LF_SHOULDER": [
+          16,
+          30,
+          16
+        ],
+        "LF_ELBOW": [
+          0,
+          50,
+          0
+        ],
+        "NECK": [
+          4,
+          -6,
+          0
+        ],
+        "BASE": [
+          0,
+          0,
+          4
+        ],
+        "LF_HIP": [
+          0,
+          8,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -4,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    },
+    {
+      "f": 30,
+      "ddeg": {
+        "LF_SHOULDER": [
+          24,
+          48,
+          28
+        ],
+        "LF_ELBOW": [
+          0,
+          88,
+          0
+        ],
+        "LF_WRIST": [
+          8,
+          0,
+          -10
+        ],
+        "NECK": [
+          8,
+          -10,
+          4
+        ],
+        "BACK": [
+          2,
+          0,
+          2
+        ],
+        "BASE": [
+          0,
+          0,
+          6
+        ],
+        "LF_HIP": [
+          0,
+          10,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -6,
+          0
+        ]
+      },
+      "root_yaw_deg": -2,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 42,
+      "ddeg": {
+        "LF_SHOULDER": [
+          22,
+          52,
+          24
+        ],
+        "LF_ELBOW": [
+          0,
+          92,
+          0
+        ],
+        "LF_WRIST": [
+          4,
+          8,
+          -8
+        ],
+        "NECK": [
+          6,
+          -8,
+          2
+        ],
+        "BASE": [
+          0,
+          0,
+          6
+        ],
+        "LF_HIP": [
+          0,
+          10,
+          0
+        ]
+      },
+      "root_yaw_deg": -2,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 54,
+      "ddeg": {
+        "LF_SHOULDER": [
+          24,
+          46,
+          28
+        ],
+        "LF_ELBOW": [
+          0,
+          86,
+          0
+        ],
+        "LF_WRIST": [
+          8,
+          -4,
+          -10
+        ],
+        "NECK": [
+          8,
+          -10,
+          4
+        ],
+        "BASE": [
+          0,
+          0,
+          6
+        ],
+        "LF_HIP": [
+          0,
+          10,
+          0
+        ]
+      },
+      "root_yaw_deg": -2,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 70,
+      "ddeg": {
+        "LF_SHOULDER": [
+          10,
+          20,
+          10
+        ],
+        "LF_ELBOW": [
+          0,
+          30,
+          0
+        ],
+        "NECK": [
+          2,
+          -2,
+          0
+        ],
+        "BASE": [
+          0,
+          0,
+          2
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in"
+    },
+    {
+      "f": 86,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    }
+  ]
+}

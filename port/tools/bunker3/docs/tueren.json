@@ -1,0 +1,4932 @@
+{
+ "frames": [
+  {
+   "a": "W1",
+   "a_id": 1,
+   "b": "W2",
+   "b_id": 2,
+   "center_bg": [
+    -1770.0,
+    162.0,
+    799.0
+   ],
+   "center_world": [
+    -3281.9,
+    300.4,
+    1481.5
+   ],
+   "cut": null,
+   "floor_bg": 93.0,
+   "height": 138.0,
+   "id": "T01",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1770.0,
+      121.0,
+      857.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1770.0,
+      121.0,
+      741.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 1,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    -1,
+    0,
+    0
+   ],
+   "plane": "x=-1770.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    0,
+    1
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "W1",
+   "a_id": 1,
+   "b": "W4",
+   "b_id": 4,
+   "center_bg": [
+    -1610.0,
+    162.0,
+    600.0
+   ],
+   "center_world": [
+    -2985.3,
+    300.4,
+    1112.5
+   ],
+   "cut": null,
+   "floor_bg": 93.0,
+   "height": 138.0,
+   "id": "T02",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1552.0,
+      121.0,
+      600.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1668.0,
+      121.0,
+      600.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 3,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=600.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    2,
+    3
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "W2",
+   "a_id": 2,
+   "b": "W3",
+   "b_id": 3,
+   "center_bg": [
+    -2110.0,
+    162.0,
+    470.0
+   ],
+   "center_world": [
+    -3912.4,
+    300.4,
+    871.5
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": 93.0,
+   "height": 138.0,
+   "id": "T03",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -2110.0,
+      121.0,
+      498.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "lidx": 2,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-2110.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    4,
+    5
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "W3",
+   "a_id": 3,
+   "b": "W4",
+   "b_id": 4,
+   "center_bg": [
+    -1770.0,
+    162.0,
+    440.0
+   ],
+   "center_world": [
+    -3281.9,
+    300.4,
+    815.9
+   ],
+   "cut": null,
+   "floor_bg": 93.0,
+   "height": 138.0,
+   "id": "T04",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1770.0,
+      121.0,
+      498.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1770.0,
+      121.0,
+      382.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 4,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1770.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    6,
+    7
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "W5",
+   "a_id": 5,
+   "b": "W2",
+   "b_id": 2,
+   "center_bg": [
+    -2185.0,
+    162.0,
+    200.0
+   ],
+   "center_world": [
+    -4051.4,
+    300.4,
+    370.8
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": 93.0,
+   "height": 138.0,
+   "id": "T05",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -2157.0,
+      121.0,
+      200.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 5,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=200.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    8,
+    9
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "W5",
+   "a_id": 5,
+   "b": "U1",
+   "b_id": 11,
+   "center_bg": [
+    -2015.0,
+    -351.0,
+    200.0
+   ],
+   "center_world": [
+    -3736.2,
+    -650.8,
+    370.8
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T06",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1957.0,
+      -392.0,
+      200.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -2073.0,
+      -392.0,
+      200.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 6,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=200.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    10,
+    11
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "O1",
+   "a_id": 6,
+   "b": "O2",
+   "b_id": 7,
+   "center_bg": [
+    1400.0,
+    150.0,
+    890.0
+   ],
+   "center_world": [
+    2595.9,
+    278.1,
+    1650.2
+   ],
+   "cut": null,
+   "floor_bg": 81.0,
+   "height": 138.0,
+   "id": "T07",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1400.0,
+      109.0,
+      948.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      1400.0,
+      109.0,
+      832.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 8,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=1400.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    12,
+    13
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "O1",
+   "a_id": 6,
+   "b": "O4",
+   "b_id": 8,
+   "center_bg": [
+    1150.0,
+    150.0,
+    965.0
+   ],
+   "center_world": [
+    2132.3,
+    278.1,
+    1789.3
+   ],
+   "cut": null,
+   "floor_bg": 81.0,
+   "height": 138.0,
+   "id": "T08",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1208.0,
+      109.0,
+      965.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      1092.0,
+      109.0,
+      965.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 9,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=965.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    14,
+    15
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "O3",
+   "a_id": 9,
+   "b": "O2",
+   "b_id": 7,
+   "center_bg": [
+    1475.0,
+    150.0,
+    600.0
+   ],
+   "center_world": [
+    2735.0,
+    278.1,
+    1112.5
+   ],
+   "cut": "Durchgang",
+   "floor_bg": 81.0,
+   "height": 138.0,
+   "id": "T09",
+   "kind": "door",
+   "leaves": [],
+   "lidx": 10,
+   "model": "keine (Durchgang)",
+   "n_leaves": 0,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=600.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    16,
+    17
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "O3",
+   "a_id": 9,
+   "b": "O2",
+   "b_id": 7,
+   "center_bg": [
+    1645.0,
+    -351.0,
+    600.0
+   ],
+   "center_world": [
+    3050.2,
+    -650.8,
+    1112.5
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T10",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1703.0,
+      -392.0,
+      600.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      1587.0,
+      -392.0,
+      600.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 11,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=600.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    18,
+    19
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "S1",
+   "a_id": 10,
+   "b": "U3b",
+   "b_id": 14,
+   "center_bg": [
+    430.0,
+    -351.0,
+    -577.0
+   ],
+   "center_world": [
+    797.3,
+    -650.8,
+    -1069.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T11",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      488.0,
+      -392.0,
+      -577.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      372.0,
+      -392.0,
+      -577.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 13,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-577.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    20,
+    21
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "S1",
+   "a_id": 10,
+   "b": "S0",
+   "b_id": 64,
+   "center_bg": [
+    260.0,
+    150.0,
+    -577.0
+   ],
+   "center_world": [
+    482.1,
+    278.1,
+    -1069.9
+   ],
+   "cut": null,
+   "floor_bg": 81.0,
+   "height": 138.0,
+   "id": "T12",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      318.0,
+      109.0,
+      -577.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      202.0,
+      109.0,
+      -577.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 12,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-577.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    22,
+    23
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U1",
+   "a_id": 11,
+   "b": "U3a",
+   "b_id": 13,
+   "center_bg": [
+    -1940.0,
+    -351.0,
+    275.0
+   ],
+   "center_world": [
+    -3597.2,
+    -650.8,
+    509.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T13",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      333.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      217.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 15,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1940.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    24,
+    25
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U1",
+   "a_id": 11,
+   "b": "U6a",
+   "b_id": 17,
+   "center_bg": [
+    -1940.0,
+    -351.0,
+    975.0
+   ],
+   "center_world": [
+    -3597.2,
+    -650.8,
+    1807.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T14",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      1033.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      917.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 20,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1940.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    26,
+    27
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U1",
+   "a_id": 11,
+   "b": "K1",
+   "b_id": 19,
+   "center_bg": [
+    -1940.0,
+    -351.0,
+    660.0
+   ],
+   "center_world": [
+    -3597.2,
+    -650.8,
+    1223.8
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T15",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      718.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      602.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 24,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1940.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    28,
+    29
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U1",
+   "a_id": 11,
+   "b": "M1",
+   "b_id": 25,
+   "center_bg": [
+    -1940.0,
+    -351.0,
+    1460.0
+   ],
+   "center_world": [
+    -3597.2,
+    -650.8,
+    2707.1
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T16",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      1518.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      1402.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 36,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1940.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    30,
+    31
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U1",
+   "a_id": 11,
+   "b": "M6",
+   "b_id": 28,
+   "center_bg": [
+    -1940.0,
+    -351.0,
+    2060.0
+   ],
+   "center_world": [
+    -3597.2,
+    -650.8,
+    3819.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T17",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      2118.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1940.0,
+      -392.0,
+      2002.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 40,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1940.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    32,
+    33
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U3a",
+   "a_id": 13,
+   "b": "K4",
+   "b_id": 22,
+   "center_bg": [
+    -1790.0,
+    -351.0,
+    260.0
+   ],
+   "center_world": [
+    -3319.0,
+    -650.8,
+    482.1
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T18",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1790.0,
+      -392.0,
+      288.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "lidx": 30,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1790.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    34,
+    35
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "U3a",
+   "a_id": 13,
+   "b": "K6",
+   "b_id": 24,
+   "center_bg": [
+    -1440.0,
+    -351.0,
+    -427.0
+   ],
+   "center_world": [
+    -2670.1,
+    -650.8,
+    -791.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T19",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1382.0,
+      -392.0,
+      -427.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1498.0,
+      -392.0,
+      -427.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 32,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-427.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    36,
+    37
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U3b",
+   "a_id": 14,
+   "b": "A3",
+   "b_id": 37,
+   "center_bg": [
+    60.0,
+    -351.0,
+    -427.0
+   ],
+   "center_world": [
+    111.3,
+    -650.8,
+    -791.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T20",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      118.0,
+      -392.0,
+      -427.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      2.0,
+      -392.0,
+      -427.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 53,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-427.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    38,
+    39
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U5a",
+   "a_id": 15,
+   "b": "U5b",
+   "b_id": 16,
+   "center_bg": [
+    -325.0,
+    -351.0,
+    1050.0
+   ],
+   "center_world": [
+    -602.6,
+    -650.8,
+    1946.9
+   ],
+   "cut": "Durchgang",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T21",
+   "kind": "door",
+   "leaves": [],
+   "lidx": 18,
+   "model": "keine (Durchgang)",
+   "n_leaves": 0,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1050.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    40,
+    41
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U5a",
+   "a_id": 15,
+   "b": "A3",
+   "b_id": 37,
+   "center_bg": [
+    -250.0,
+    -351.0,
+    60.0
+   ],
+   "center_world": [
+    -463.6,
+    -650.8,
+    111.3
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T22",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -250.0,
+      -392.0,
+      118.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -250.0,
+      -392.0,
+      2.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 52,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-250.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    42,
+    43
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U5b",
+   "a_id": 16,
+   "b": "L5",
+   "b_id": 34,
+   "center_bg": [
+    -250.0,
+    -351.0,
+    1760.0
+   ],
+   "center_world": [
+    -463.6,
+    -650.8,
+    3263.4
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T23",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -250.0,
+      -392.0,
+      1788.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "lidx": 48,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-250.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    44,
+    45
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "U6a",
+   "a_id": 17,
+   "b": "M1",
+   "b_id": 25,
+   "center_bg": [
+    -1540.0,
+    -351.0,
+    1050.0
+   ],
+   "center_world": [
+    -2855.5,
+    -650.8,
+    1946.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T24",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1482.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1598.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 35,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1050.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    46,
+    47
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U6b",
+   "a_id": 18,
+   "b": "O2",
+   "b_id": 7,
+   "center_bg": [
+    1400.0,
+    -351.0,
+    975.0
+   ],
+   "center_world": [
+    2595.9,
+    -650.8,
+    1807.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T25",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1400.0,
+      -392.0,
+      1033.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      1400.0,
+      -392.0,
+      917.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 23,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=1400.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    48,
+    49
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U6b",
+   "a_id": 18,
+   "b": "L2",
+   "b_id": 31,
+   "center_bg": [
+    400.0,
+    -351.0,
+    1050.0
+   ],
+   "center_world": [
+    741.7,
+    -650.8,
+    1946.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T26",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      458.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      342.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 42,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1050.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    50,
+    51
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "U6b",
+   "a_id": 18,
+   "b": "L3",
+   "b_id": 32,
+   "center_bg": [
+    1180.0,
+    -351.0,
+    1050.0
+   ],
+   "center_world": [
+    2188.0,
+    -650.8,
+    1946.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T27",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1238.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      1122.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 44,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1050.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    52,
+    53
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "K1",
+   "a_id": 19,
+   "b": "U6a",
+   "b_id": 17,
+   "center_bg": [
+    -1300.0,
+    -351.0,
+    900.0
+   ],
+   "center_world": [
+    -2410.5,
+    -650.8,
+    1668.8
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T28",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1272.0,
+      -392.0,
+      900.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 25,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=900.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    54,
+    55
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "K1",
+   "a_id": 19,
+   "b": "K2",
+   "b_id": 20,
+   "center_bg": [
+    -1190.0,
+    -351.0,
+    760.0
+   ],
+   "center_world": [
+    -2206.5,
+    -650.8,
+    1409.2
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T29",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1190.0,
+      -392.0,
+      788.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "lidx": 26,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1190.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    56,
+    57
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "K2",
+   "a_id": 20,
+   "b": "U6a",
+   "b_id": 17,
+   "center_bg": [
+    -760.0,
+    -351.0,
+    900.0
+   ],
+   "center_world": [
+    -1409.2,
+    -650.8,
+    1668.8
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T30",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -732.0,
+      -392.0,
+      900.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 27,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=900.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    58,
+    59
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "K2",
+   "a_id": 20,
+   "b": "K3",
+   "b_id": 21,
+   "center_bg": [
+    -1020.0,
+    -351.0,
+    400.0
+   ],
+   "center_world": [
+    -1891.3,
+    -650.8,
+    741.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T31",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -962.0,
+      -392.0,
+      400.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1078.0,
+      -392.0,
+      400.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 28,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=400.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    60,
+    61
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "K2",
+   "a_id": 20,
+   "b": "K5",
+   "b_id": 23,
+   "center_bg": [
+    -770.0,
+    -351.0,
+    400.0
+   ],
+   "center_world": [
+    -1427.7,
+    -650.8,
+    741.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T32",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -712.0,
+      -392.0,
+      400.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -828.0,
+      -392.0,
+      400.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 31,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=400.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    62,
+    63
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "K4",
+   "a_id": 22,
+   "b": "K1",
+   "b_id": 19,
+   "center_bg": [
+    -1600.0,
+    -351.0,
+    400.0
+   ],
+   "center_world": [
+    -2966.7,
+    -650.8,
+    741.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T33",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1542.0,
+      -392.0,
+      400.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1658.0,
+      -392.0,
+      400.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 29,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=400.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    64,
+    65
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "K6",
+   "a_id": 24,
+   "b": "U5a",
+   "b_id": 15,
+   "center_bg": [
+    -400.0,
+    -351.0,
+    -190.0
+   ],
+   "center_world": [
+    -741.7,
+    -650.8,
+    -352.3
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T34",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -400.0,
+      -392.0,
+      -132.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -400.0,
+      -392.0,
+      -248.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 33,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-400.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    66,
+    67
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "K6",
+   "a_id": 24,
+   "b": "K4",
+   "b_id": 22,
+   "center_bg": [
+    -1590.0,
+    -351.0,
+    100.0
+   ],
+   "center_world": [
+    -2948.2,
+    -650.8,
+    185.4
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T35",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1532.0,
+      -392.0,
+      100.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1648.0,
+      -392.0,
+      100.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 34,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=100.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    68,
+    69
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "M1",
+   "a_id": 25,
+   "b": "M2",
+   "b_id": 26,
+   "center_bg": [
+    -1200.0,
+    -351.0,
+    1560.0
+   ],
+   "center_world": [
+    -2225.0,
+    -650.8,
+    2892.6
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T36",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1200.0,
+      -392.0,
+      1618.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1200.0,
+      -392.0,
+      1502.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 37,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1200.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    70,
+    71
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "M2",
+   "a_id": 26,
+   "b": "M3",
+   "b_id": 27,
+   "center_bg": [
+    -750.0,
+    -351.0,
+    1600.0
+   ],
+   "center_world": [
+    -1390.7,
+    -650.8,
+    2966.7
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T37",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -750.0,
+      -392.0,
+      1628.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "lidx": 38,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-750.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    72,
+    73
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "M6",
+   "a_id": 28,
+   "b": "U2",
+   "b_id": 12,
+   "center_bg": [
+    -1640.0,
+    -351.0,
+    2300.0
+   ],
+   "center_world": [
+    -3040.9,
+    -650.8,
+    4264.7
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T38",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1612.0,
+      -392.0,
+      2300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 39,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=2300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    74,
+    75
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "M7",
+   "a_id": 29,
+   "b": "U2",
+   "b_id": 12,
+   "center_bg": [
+    -1125.0,
+    -351.0,
+    2300.0
+   ],
+   "center_world": [
+    -2086.0,
+    -650.8,
+    4264.7
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T39",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1067.0,
+      -392.0,
+      2300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1183.0,
+      -392.0,
+      2300.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 41,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=2300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    76,
+    77
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "L2",
+   "a_id": 31,
+   "b": "L1",
+   "b_id": 30,
+   "center_bg": [
+    550.0,
+    -351.0,
+    1300.0
+   ],
+   "center_world": [
+    1019.8,
+    -650.8,
+    2410.5
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T40",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      608.0,
+      -392.0,
+      1300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      492.0,
+      -392.0,
+      1300.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 43,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    78,
+    79
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "L3",
+   "a_id": 32,
+   "b": "L1",
+   "b_id": 30,
+   "center_bg": [
+    1050.0,
+    -351.0,
+    1300.0
+   ],
+   "center_world": [
+    1946.9,
+    -650.8,
+    2410.5
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T41",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1108.0,
+      -392.0,
+      1300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      992.0,
+      -392.0,
+      1300.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 45,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    80,
+    81
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "L5",
+   "a_id": 34,
+   "b": "L1",
+   "b_id": 30,
+   "center_bg": [
+    300.0,
+    -351.0,
+    1860.0
+   ],
+   "center_world": [
+    556.3,
+    -650.8,
+    3448.8
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T42",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      300.0,
+      -392.0,
+      1918.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      300.0,
+      -392.0,
+      1802.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 49,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    82,
+    83
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "A1",
+   "a_id": 35,
+   "b": "U6b",
+   "b_id": 18,
+   "center_bg": [
+    450.0,
+    -351.0,
+    900.0
+   ],
+   "center_world": [
+    834.4,
+    -650.8,
+    1668.8
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T43",
+   "key_suggestion": "Waffenkammer: U6b->A1 und A3->A1 verschlossen, Schlüssel in der Wachstube W1 (Spind)",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      508.0,
+      -392.0,
+      900.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      392.0,
+      -392.0,
+      900.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 50,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=900.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    84,
+    85
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "A1",
+   "a_id": 35,
+   "b": "A2",
+   "b_id": 36,
+   "center_bg": [
+    700.0,
+    -351.0,
+    600.0
+   ],
+   "center_world": [
+    1297.9,
+    -650.8,
+    1112.5
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T44",
+   "key_suggestion": "Waffenkammer: U6b->A1 und A3->A1 verschlossen, Schlüssel in der Wachstube W1 (Spind)",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      700.0,
+      -392.0,
+      658.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      700.0,
+      -392.0,
+      542.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 51,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=700.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    86,
+    87
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "A3",
+   "a_id": 37,
+   "b": "A1",
+   "b_id": 35,
+   "center_bg": [
+    360.0,
+    -351.0,
+    500.0
+   ],
+   "center_world": [
+    667.5,
+    -650.8,
+    927.1
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T45",
+   "key_suggestion": "Waffenkammer: U6b->A1 und A3->A1 verschlossen, Schlüssel in der Wachstube W1 (Spind)",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      418.0,
+      -392.0,
+      500.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      302.0,
+      -392.0,
+      500.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 54,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=500.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    88,
+    89
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T1",
+   "a_id": 38,
+   "b": "U6b",
+   "b_id": 18,
+   "center_bg": [
+    -175.0,
+    -351.0,
+    1050.0
+   ],
+   "center_world": [
+    -324.5,
+    -650.8,
+    1946.9
+   ],
+   "cut": null,
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T46",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -117.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -233.0,
+      -392.0,
+      1050.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 55,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=1050.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    90,
+    91
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T1",
+   "a_id": 38,
+   "b": "V2",
+   "b_id": 41,
+   "center_bg": [
+    -5.0,
+    -771.0,
+    1050.0
+   ],
+   "center_world": [
+    -9.3,
+    -1429.6,
+    1946.9
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T47",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      53.0,
+      -812.0,
+      1050.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -63.0,
+      -812.0,
+      1050.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 56,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=1050.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    92,
+    93
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T2",
+   "a_id": 39,
+   "b": "U2",
+   "b_id": 12,
+   "center_bg": [
+    -1425.0,
+    -351.0,
+    2450.0
+   ],
+   "center_world": [
+    -2642.2,
+    -650.8,
+    4542.8
+   ],
+   "cut": "Durchgang",
+   "floor_bg": -420.0,
+   "height": 138.0,
+   "id": "T48",
+   "kind": "door",
+   "leaves": [],
+   "lidx": 57,
+   "model": "keine (Durchgang)",
+   "n_leaves": 0,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=2450.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    94,
+    95
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T2",
+   "a_id": 39,
+   "b": "V1",
+   "b_id": 40,
+   "center_bg": [
+    -1255.0,
+    -771.0,
+    2450.0
+   ],
+   "center_world": [
+    -2327.0,
+    -1429.6,
+    4542.8
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T49",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1197.0,
+      -812.0,
+      2450.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1313.0,
+      -812.0,
+      2450.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 58,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=2450.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    96,
+    97
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "V1",
+   "a_id": 40,
+   "b": "G7",
+   "b_id": 50,
+   "center_bg": [
+    -1900.0,
+    -771.0,
+    2450.0
+   ],
+   "center_world": [
+    -3523.0,
+    -1429.6,
+    4542.8
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T50",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1842.0,
+      -812.0,
+      2450.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1958.0,
+      -812.0,
+      2450.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 74,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=2450.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    98,
+    99
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "V2",
+   "a_id": 41,
+   "b": "G1",
+   "b_id": 42,
+   "center_bg": [
+    100.0,
+    -771.0,
+    900.0
+   ],
+   "center_world": [
+    185.4,
+    -1429.6,
+    1668.8
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T51",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      158.0,
+      -812.0,
+      900.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      42.0,
+      -812.0,
+      900.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 60,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=900.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    100,
+    101
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "V2",
+   "a_id": 41,
+   "b": "G1",
+   "b_id": 42,
+   "center_bg": [
+    800.0,
+    -771.0,
+    900.0
+   ],
+   "center_world": [
+    1483.4,
+    -1429.6,
+    1668.8
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T52",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      858.0,
+      -812.0,
+      900.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      742.0,
+      -812.0,
+      900.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 61,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=900.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    102,
+    103
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "V2",
+   "a_id": 41,
+   "b": "G8",
+   "b_id": 51,
+   "center_bg": [
+    -350.0,
+    -771.0,
+    975.0
+   ],
+   "center_world": [
+    -649.0,
+    -1429.6,
+    1807.9
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T53",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -350.0,
+      -812.0,
+      1003.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    }
+   ],
+   "lidx": 73,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    -1,
+    0,
+    0
+   ],
+   "plane": "x=-350.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    104,
+    105
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "G1",
+   "a_id": 42,
+   "b": "G2",
+   "b_id": 43,
+   "center_bg": [
+    1000.0,
+    -771.0,
+    560.0
+   ],
+   "center_world": [
+    1854.2,
+    -1429.6,
+    1038.4
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T54",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1000.0,
+      -812.0,
+      618.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      1000.0,
+      -812.0,
+      502.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 62,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=1000.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    106,
+    107
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G1",
+   "a_id": 42,
+   "b": "G3",
+   "b_id": 44,
+   "center_bg": [
+    1000.0,
+    -771.0,
+    110.0
+   ],
+   "center_world": [
+    1854.2,
+    -1429.6,
+    204.0
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T55",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1000.0,
+      -812.0,
+      168.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      1000.0,
+      -812.0,
+      52.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 64,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=1000.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    108,
+    109
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G2",
+   "a_id": 43,
+   "b": "G3",
+   "b_id": 44,
+   "center_bg": [
+    1200.0,
+    -771.0,
+    300.0
+   ],
+   "center_world": [
+    2225.0,
+    -1429.6,
+    556.3
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T56",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      1258.0,
+      -812.0,
+      300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      1142.0,
+      -812.0,
+      300.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 63,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    -1
+   ],
+   "plane": "z=300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    110,
+    111
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G5",
+   "a_id": 46,
+   "b": "V1",
+   "b_id": 40,
+   "center_bg": [
+    -840.0,
+    -771.0,
+    2300.0
+   ],
+   "center_world": [
+    -1557.5,
+    -1429.6,
+    4264.7
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T57",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -782.0,
+      -812.0,
+      2300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -898.0,
+      -812.0,
+      2300.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 66,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=2300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    112,
+    113
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G5",
+   "a_id": 46,
+   "b": "G6",
+   "b_id": 47,
+   "center_bg": [
+    -500.0,
+    -771.0,
+    1960.0
+   ],
+   "center_world": [
+    -927.1,
+    -1429.6,
+    3634.2
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T58",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -500.0,
+      -812.0,
+      2018.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -500.0,
+      -812.0,
+      1902.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 67,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-500.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    114,
+    115
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G6",
+   "a_id": 47,
+   "b": "V1",
+   "b_id": 40,
+   "center_bg": [
+    -150.0,
+    -771.0,
+    2300.0
+   ],
+   "center_world": [
+    -278.1,
+    -1429.6,
+    4264.7
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T59",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -92.0,
+      -812.0,
+      2300.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -208.0,
+      -812.0,
+      2300.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 68,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=2300.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    116,
+    117
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G9",
+   "a_id": 48,
+   "b": "G5",
+   "b_id": 46,
+   "center_bg": [
+    -1050.0,
+    -771.0,
+    1800.0
+   ],
+   "center_world": [
+    -1946.9,
+    -1429.6,
+    3337.6
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T60",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -992.0,
+      -812.0,
+      1800.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1108.0,
+      -812.0,
+      1800.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 69,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1800.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    118,
+    119
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "G8",
+   "a_id": 51,
+   "b": "G9",
+   "b_id": 48,
+   "center_bg": [
+    -875.0,
+    -771.0,
+    1500.0
+   ],
+   "center_world": [
+    -1622.4,
+    -1429.6,
+    2781.3
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T61",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -847.0,
+      -812.0,
+      1500.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 70,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1500.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    120,
+    121
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "G8",
+   "a_id": 51,
+   "b": "G10",
+   "b_id": 49,
+   "center_bg": [
+    -1775.0,
+    -771.0,
+    1500.0
+   ],
+   "center_world": [
+    -3291.2,
+    -1429.6,
+    2781.3
+   ],
+   "cut": "Durchgang",
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T62",
+   "kind": "door",
+   "leaves": [],
+   "lidx": 71,
+   "model": "keine (Durchgang)",
+   "n_leaves": 0,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=1500.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    122,
+    123
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T3",
+   "a_id": 52,
+   "b": "G1",
+   "b_id": 42,
+   "center_bg": [
+    375.0,
+    -771.0,
+    -150.0
+   ],
+   "center_world": [
+    695.3,
+    -1429.6,
+    -278.1
+   ],
+   "cut": null,
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T63",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      433.0,
+      -812.0,
+      -150.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      317.0,
+      -812.0,
+      -150.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 75,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-150.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    124,
+    125
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T3",
+   "a_id": 52,
+   "b": "Y1b",
+   "b_id": 55,
+   "center_bg": [
+    545.0,
+    -1191.0,
+    -150.0
+   ],
+   "center_world": [
+    1010.5,
+    -2208.4,
+    -278.1
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T64",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      603.0,
+      -1232.0,
+      -150.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      487.0,
+      -1232.0,
+      -150.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 76,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-150.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    126,
+    127
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "T4",
+   "a_id": 53,
+   "b": "G8",
+   "b_id": 51,
+   "center_bg": [
+    -1775.0,
+    -771.0,
+    -150.0
+   ],
+   "center_world": [
+    -3291.2,
+    -1429.6,
+    -278.1
+   ],
+   "cut": "Einzeltür",
+   "floor_bg": -840.0,
+   "height": 138.0,
+   "id": "T65",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1747.0,
+      -812.0,
+      -150.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 77,
+   "model": "PROP_SEV_DOOR4_WIND (138) x1",
+   "n_leaves": 1,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-150.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    128,
+    129
+   ],
+   "width": 60.0
+  },
+  {
+   "a": "T4",
+   "a_id": 53,
+   "b": "Y1a",
+   "b_id": 54,
+   "center_bg": [
+    -1605.0,
+    -1191.0,
+    -150.0
+   ],
+   "center_world": [
+    -2976.0,
+    -2208.4,
+    -278.1
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T66",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1547.0,
+      -1232.0,
+      -150.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1663.0,
+      -1232.0,
+      -150.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 78,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=-150.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    130,
+    131
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Y1a",
+   "a_id": 54,
+   "b": "Z1",
+   "b_id": 56,
+   "center_bg": [
+    -1125.0,
+    -1191.0,
+    0.0
+   ],
+   "center_world": [
+    -2086.0,
+    -2208.4,
+    0.0
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T67",
+   "key_suggestion": "Zellentrakt: Y1a->Z1 und Z3->Z1 verschlossen, Schlüssel (Key 0x04, stock Bunker-2-Zellenschlüssel-Stil) beim Wachhabenden in Z3",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1067.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1183.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 80,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=0.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    132,
+    133
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Y1a",
+   "a_id": 54,
+   "b": "Z3",
+   "b_id": 58,
+   "center_bg": [
+    -1600.0,
+    -1191.0,
+    0.0
+   ],
+   "center_world": [
+    -2966.7,
+    -2208.4,
+    0.0
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T68",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1542.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1658.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 82,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=0.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    134,
+    135
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Y1a",
+   "a_id": 54,
+   "b": "Y2",
+   "b_id": 63,
+   "center_bg": [
+    -1825.0,
+    -1191.0,
+    0.0
+   ],
+   "center_world": [
+    -3383.9,
+    -2208.4,
+    0.0
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T69",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1767.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1883.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 88,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=0.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    136,
+    137
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Y1b",
+   "a_id": 55,
+   "b": "A4",
+   "b_id": 59,
+   "center_bg": [
+    -140.0,
+    -1191.0,
+    0.0
+   ],
+   "center_world": [
+    -259.6,
+    -2208.4,
+    0.0
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T70",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -82.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -198.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 84,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=0.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    138,
+    139
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Y1b",
+   "a_id": 55,
+   "b": "D1",
+   "b_id": 61,
+   "center_bg": [
+    475.0,
+    -1191.0,
+    0.0
+   ],
+   "center_world": [
+    880.7,
+    -2208.4,
+    0.0
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T71",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      533.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      417.0,
+      -1232.0,
+      0.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 85,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=0.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    140,
+    141
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Z1",
+   "a_id": 56,
+   "b": "Z2",
+   "b_id": 57,
+   "center_bg": [
+    -1125.0,
+    -1191.0,
+    950.0
+   ],
+   "center_world": [
+    -2086.0,
+    -2208.4,
+    1761.5
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T72",
+   "key_suggestion": "Zellentrakt: Y1a->Z1 und Z3->Z1 verschlossen, Schlüssel (Key 0x04, stock Bunker-2-Zellenschlüssel-Stil) beim Wachhabenden in Z3",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1067.0,
+      -1232.0,
+      950.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      -1183.0,
+      -1232.0,
+      950.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 81,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=950.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    142,
+    143
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "Z3",
+   "a_id": 58,
+   "b": "Z1",
+   "b_id": 56,
+   "center_bg": [
+    -1450.0,
+    -1191.0,
+    75.0
+   ],
+   "center_world": [
+    -2688.6,
+    -2208.4,
+    139.1
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T73",
+   "key_suggestion": "Zellentrakt: Y1a->Z1 und Z3->Z1 verschlossen, Schlüssel (Key 0x04, stock Bunker-2-Zellenschlüssel-Stil) beim Wachhabenden in Z3",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      -1450.0,
+      -1232.0,
+      133.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      -1450.0,
+      -1232.0,
+      17.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 83,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=-1450.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    144,
+    145
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "D1",
+   "a_id": 61,
+   "b": "Y1b",
+   "b_id": 55,
+   "center_bg": [
+    650.0,
+    -1191.0,
+    250.0
+   ],
+   "center_world": [
+    1205.2,
+    -2208.4,
+    463.6
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T74",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      650.0,
+      -1232.0,
+      308.0
+     ],
+     "up": [
+      0,
+      0,
+      -1
+     ]
+    },
+    {
+     "pos": [
+      650.0,
+      -1232.0,
+      192.0
+     ],
+     "up": [
+      0,
+      0,
+      1
+     ]
+    }
+   ],
+   "lidx": 86,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    1,
+    0,
+    0
+   ],
+   "plane": "x=650.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    146,
+    147
+   ],
+   "width": 120.0
+  },
+  {
+   "a": "D1",
+   "a_id": 61,
+   "b": "B1",
+   "b_id": 62,
+   "center_bg": [
+    475.0,
+    -1191.0,
+    350.0
+   ],
+   "center_world": [
+    880.7,
+    -2208.4,
+    649.0
+   ],
+   "cut": null,
+   "floor_bg": -1260.0,
+   "height": 138.0,
+   "id": "T75",
+   "key_suggestion": "Kommandobunker: D1->B1 verschlossen, Schlüsselkarte im Archiv A4 oder beim Offizier in G6",
+   "kind": "door",
+   "leaves": [
+    {
+     "pos": [
+      533.0,
+      -1232.0,
+      350.0
+     ],
+     "up": [
+      -1,
+      0,
+      0
+     ]
+    },
+    {
+     "pos": [
+      417.0,
+      -1232.0,
+      350.0
+     ],
+     "up": [
+      1,
+      0,
+      0
+     ]
+    }
+   ],
+   "lidx": 87,
+   "model": "PROP_SEV_DOOR4_WIND (138) x2",
+   "n_leaves": 2,
+   "normal": [
+    0,
+    0,
+    1
+   ],
+   "plane": "z=350.0",
+   "resized": false,
+   "stock_wall": false,
+   "template_props": [
+    46,
+    47
+   ],
+   "waypoints": [
+    148,
+    149
+   ],
+   "width": 120.0
+  }
+ ],
+ "note": "Bunker 3 door frames (Entwurf offline, NICHT im Spiel getestet). BG units = raw setup units; world = BG / 0.53931433.",
+ "stock_doors": [
+  {
+   "H": 139,
+   "T": 6,
+   "doorType": 0,
+   "idx": [
+    46,
+    47,
+    48,
+    49,
+    50,
+    51,
+    52,
+    53,
+    54,
+    55,
+    56,
+    57,
+    58,
+    59,
+    60,
+    61,
+    62,
+    63,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71
+   ],
+   "leafW": 61,
+   "linked": 24,
+   "n": 24,
+   "obj": 138
+  },
+  {
+   "H": 139,
+   "T": 5,
+   "doorType": 0,
+   "idx": [
+    64,
+    65
+   ],
+   "leafW": 60,
+   "linked": 2,
+   "n": 2,
+   "obj": 136
+  },
+  {
+   "H": 104,
+   "T": 8,
+   "doorType": 0,
+   "idx": [
+    72
+   ],
+   "leafW": 38,
+   "linked": 0,
+   "n": 1,
+   "obj": 169
+  },
+  {
+   "H": 131,
+   "T": 4,
+   "doorType": 0,
+   "idx": [
+    75,
+    77
+   ],
+   "leafW": 51,
+   "linked": 0,
+   "n": 2,
+   "obj": 182
+  },
+  {
+   "H": 142,
+   "T": 5,
+   "doorType": 4,
+   "idx": [
+    78,
+    79
+   ],
+   "leafW": 65,
+   "linked": 0,
+   "n": 2,
+   "obj": 140
+  },
+  {
+   "H": 123,
+   "T": 8,
+   "doorType": 1,
+   "idx": [
+    80,
+    83
+   ],
+   "leafW": 25,
+   "linked": 2,
+   "n": 2,
+   "obj": 139
+  },
+  {
+   "H": 123,
+   "T": 8,
+   "doorType": 2,
+   "idx": [
+    81,
+    84
+   ],
+   "leafW": 25,
+   "linked": 2,
+   "n": 2,
+   "obj": 139
+  },
+  {
+   "H": 123,
+   "T": 8,
+   "doorType": 3,
+   "idx": [
+    82,
+    85
+   ],
+   "leafW": 25,
+   "linked": 2,
+   "n": 2,
+   "obj": 139
+  },
+  {
+   "H": 69,
+   "T": 14,
+   "doorType": 5,
+   "idx": [
+    102
+   ],
+   "leafW": 70,
+   "linked": 0,
+   "n": 1,
+   "obj": 293
+  }
+ ]
+}

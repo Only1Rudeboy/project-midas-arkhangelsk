@@ -1,0 +1,543 @@
+{
+  "name": "death_golden_headshot",
+  "symbol": "port_anim_death_golden_headshot",
+  "init_fn": "portAnimDeathGoldenHeadshotInit",
+  "comment": "Golden Gun / Golden PP7 headshot body (head model hidden by the game): the head impact snaps the upper body back and sideways and flings the arms, the weight goes onto the right leg, the left knee buckles, then the right, he twists and rolls onto his back, bounces slightly and settles flat on the floor. Not registered on the normal head-hit list.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 4,
+      "ease": "ease_out",
+      "root_yaw_deg": -3,
+      "pin": "ankles",
+      "ddeg": {
+        "BASE": [
+          -5,
+          0,
+          4
+        ],
+        "BACK": [
+          -16,
+          4,
+          10
+        ],
+        "RT_SHOULDER": [
+          0,
+          -28,
+          12
+        ],
+        "RT_ELBOW": [
+          0,
+          -20,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          -22,
+          -10
+        ],
+        "LF_ELBOW": [
+          0,
+          22,
+          0
+        ]
+      }
+    },
+    {
+      "f": 12,
+      "ease": "ease_in_out",
+      "root_yaw_deg": -5,
+      "root": {
+        "x": 45,
+        "z": -40
+      },
+      "pin": "ankles_y",
+      "ddeg": {
+        "BASE": [
+          -8,
+          0,
+          7
+        ],
+        "BACK": [
+          -12,
+          6,
+          8
+        ],
+        "RT_SHOULDER": [
+          0,
+          -12,
+          10
+        ],
+        "RT_ELBOW": [
+          0,
+          -8,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          -6,
+          -8
+        ],
+        "LF_ELBOW": [
+          0,
+          8,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          0,
+          -4
+        ],
+        "LF_HIP": [
+          0,
+          14,
+          6
+        ],
+        "LF_KNEE": [
+          0,
+          -22,
+          0
+        ]
+      }
+    },
+    {
+      "f": 24,
+      "ease": "ease_in_out",
+      "root_yaw_deg": 2,
+      "root": {
+        "x": 50,
+        "z": -110
+      },
+      "pin": "ankles_y",
+      "ddeg": {
+        "BASE": [
+          -10,
+          4,
+          2
+        ],
+        "BACK": [
+          -6,
+          4,
+          4
+        ],
+        "RT_SHOULDER": [
+          0,
+          4,
+          6
+        ],
+        "RT_ELBOW": [
+          0,
+          4,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          6,
+          -4
+        ],
+        "LF_ELBOW": [
+          0,
+          -6,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -18,
+          -2
+        ],
+        "RT_KNEE": [
+          0,
+          26,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          32,
+          8
+        ],
+        "LF_KNEE": [
+          0,
+          -42,
+          0
+        ]
+      }
+    },
+    {
+      "f": 36,
+      "ease": "ease_in",
+      "root_yaw_deg": 14,
+      "root": {
+        "x": 40,
+        "z": -260
+      },
+      "pin": "ankles_y",
+      "ddeg": {
+        "BASE": [
+          -28,
+          6,
+          6
+        ],
+        "BACK": [
+          -6,
+          4,
+          2
+        ],
+        "RT_SHOULDER": [
+          0,
+          -10,
+          14
+        ],
+        "RT_ELBOW": [
+          0,
+          10,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          -4,
+          -12
+        ],
+        "LF_ELBOW": [
+          0,
+          -12,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -48,
+          4
+        ],
+        "RT_KNEE": [
+          0,
+          66,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          58,
+          6
+        ],
+        "LF_KNEE": [
+          0,
+          -84,
+          0
+        ]
+      }
+    },
+    {
+      "f": 47,
+      "ease": "ease_in",
+      "root_yaw_deg": 26,
+      "root": {
+        "x": 20,
+        "z": -720
+      },
+      "pin": "mesh",
+      "ddeg": {
+        "BASE": [
+          -82,
+          4,
+          18
+        ],
+        "BACK": [
+          -4,
+          0,
+          -2
+        ],
+        "RT_SHOULDER": [
+          0,
+          4,
+          16
+        ],
+        "RT_ELBOW": [
+          0,
+          22,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          10,
+          -10
+        ],
+        "LF_ELBOW": [
+          0,
+          -24,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          -34,
+          8
+        ],
+        "RT_KNEE": [
+          0,
+          44,
+          0
+        ],
+        "LF_HIP": [
+          -6,
+          30,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -40,
+          0
+        ]
+      }
+    },
+    {
+      "f": 52,
+      "ease": "ease_out",
+      "root_yaw_deg": 28,
+      "root": {
+        "x": 14,
+        "z": -790
+      },
+      "pin": "mesh",
+      "ddeg": {
+        "RT_KNEE": [
+          0,
+          34,
+          0
+        ],
+        "LF_ELBOW": [
+          0,
+          -34,
+          0
+        ],
+        "BACK": [
+          8,
+          0,
+          -4
+        ],
+        "RT_HIP": [
+          0,
+          -26,
+          10
+        ],
+        "LF_SHOULDER": [
+          0,
+          22,
+          -6
+        ],
+        "BASE": [
+          -80,
+          2,
+          16
+        ],
+        "LF_KNEE": [
+          0,
+          -26,
+          0
+        ],
+        "LF_HIP": [
+          -10,
+          18,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          34,
+          0
+        ],
+        "RT_SHOULDER": [
+          0,
+          18,
+          12
+        ]
+      }
+    },
+    {
+      "f": 60,
+      "ease": "ease_in_out",
+      "root_yaw_deg": 28,
+      "root": {
+        "x": 12,
+        "z": -800
+      },
+      "pin": "mesh",
+      "ddeg": {
+        "RT_KNEE": [
+          0,
+          11,
+          0
+        ],
+        "LF_ELBOW": [
+          0,
+          -21,
+          0
+        ],
+        "BACK": [
+          0,
+          0,
+          -3
+        ],
+        "RT_HIP": [
+          0,
+          0,
+          7
+        ],
+        "LF_SHOULDER": [
+          0,
+          21,
+          0
+        ],
+        "BASE": [
+          -89,
+          0,
+          13
+        ],
+        "LF_KNEE": [
+          0,
+          -8,
+          0
+        ],
+        "LF_HIP": [
+          -3,
+          4,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          21,
+          0
+        ],
+        "RT_SHOULDER": [
+          0,
+          21,
+          0
+        ]
+      }
+    },
+    {
+      "f": 72,
+      "ease": "ease_in_out",
+      "root_yaw_deg": 28,
+      "root": {
+        "x": 12,
+        "z": -800
+      },
+      "pin": "mesh",
+      "ddeg": {
+        "BASE": [
+          -90,
+          0,
+          12
+        ],
+        "BACK": [
+          0,
+          0,
+          -4
+        ],
+        "RT_SHOULDER": [
+          0,
+          30,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          30,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          30,
+          0
+        ],
+        "LF_ELBOW": [
+          0,
+          -30,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          0,
+          10
+        ],
+        "RT_KNEE": [
+          0,
+          6,
+          0
+        ],
+        "LF_HIP": [
+          -4,
+          6,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -6,
+          0
+        ]
+      }
+    },
+    {
+      "f": 97,
+      "ease": "ease_in_out",
+      "root_yaw_deg": 28,
+      "root": {
+        "x": 12,
+        "z": -800
+      },
+      "pin": "mesh",
+      "ddeg": {
+        "BASE": [
+          -90,
+          0,
+          12
+        ],
+        "BACK": [
+          0,
+          0,
+          -4
+        ],
+        "RT_SHOULDER": [
+          0,
+          30,
+          0
+        ],
+        "RT_ELBOW": [
+          0,
+          30,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          30,
+          0
+        ],
+        "LF_ELBOW": [
+          0,
+          -30,
+          0
+        ],
+        "RT_HIP": [
+          0,
+          0,
+          10
+        ],
+        "RT_KNEE": [
+          0,
+          6,
+          0
+        ],
+        "LF_HIP": [
+          -4,
+          6,
+          0
+        ],
+        "LF_KNEE": [
+          0,
+          -6,
+          0
+        ]
+      }
+    }
+  ]
+}

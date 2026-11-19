@@ -1,0 +1,146 @@
+{
+  "name": "guard_look_around",
+  "symbol": "port_anim_guard_look_around",
+  "init_fn": "portAnimGuardLookAroundInit",
+  "comment": "Idle look-around: glances left, then right, then settles back to idle. Not a death anim.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 16,
+      "ddeg": {
+        "NECK": [
+          4,
+          -28,
+          0
+        ],
+        "BACK": [
+          0,
+          -4,
+          0
+        ],
+        "BASE": [
+          0,
+          -2,
+          0
+        ],
+        "RT_SHOULDER": [
+          0,
+          0,
+          4
+        ],
+        "LF_SHOULDER": [
+          0,
+          0,
+          -2
+        ]
+      },
+      "root_yaw_deg": -4,
+      "pin": "ankles",
+      "ease": "ease_out"
+    },
+    {
+      "f": 36,
+      "ddeg": {
+        "NECK": [
+          6,
+          -38,
+          0
+        ],
+        "BACK": [
+          0,
+          -6,
+          0
+        ],
+        "BASE": [
+          0,
+          -3,
+          0
+        ]
+      },
+      "root_yaw_deg": -6,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 52,
+      "ddeg": {
+        "NECK": [
+          2,
+          8,
+          0
+        ],
+        "BACK": [
+          0,
+          2,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 72,
+      "ddeg": {
+        "NECK": [
+          4,
+          36,
+          0
+        ],
+        "BACK": [
+          0,
+          6,
+          0
+        ],
+        "BASE": [
+          0,
+          3,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          0,
+          -4
+        ],
+        "RT_SHOULDER": [
+          0,
+          0,
+          2
+        ]
+      },
+      "root_yaw_deg": 6,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 92,
+      "ddeg": {
+        "NECK": [
+          2,
+          12,
+          0
+        ],
+        "BACK": [
+          0,
+          2,
+          0
+        ]
+      },
+      "root_yaw_deg": 2,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 110,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    }
+  ]
+}

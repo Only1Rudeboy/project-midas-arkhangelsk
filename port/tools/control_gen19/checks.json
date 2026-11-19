@@ -1,0 +1,322 @@
+{
+ "fails": [],
+ "passes": [
+  "PASS C1a stock-block solids contain all 1170 stock-block vertices (the solids describe the old block)",
+  "PASS C1b new generator (all parts, all poses, 1480920 points) inside the stock collision hull = stan hole prism U stock block solids",
+  "PASS C1d nothing below the floor (min y 0.000)",
+  "PASS C2 crane zone (girder+trolley+hook track, floor to girder top, +-50 load margin) X -1587..-868 Y 0..280 Z -1622..-1500 untouched: min distance 50.0",
+  "PASS C3 clearance >= 1.0 to every other stock triangle of room 19 (walls, stairs, rails, crane, ceiling; floor excluded, the stack where it enters the ceiling above y 320 like the stock column): min 16.39",
+  "PASS C4 fanE_rotor   clear of the static generator over 24 poses (>= 0.25): min 0.80",
+  "PASS C4 fanN1_rotor  clear of the static generator over 24 poses (>= 0.25): min 0.68",
+  "PASS C4 fanN2_rotor  clear of the static generator over 24 poses (>= 0.25): min 0.68",
+  "PASS C4 fanS1_rotor  clear of the static generator over 24 poses (>= 0.25): min 0.68",
+  "PASS C4 fanS2_rotor  clear of the static generator over 24 poses (>= 0.25): min 0.68",
+  "PASS C4 flywheel     clear of the static generator over 24 poses (>= 0.25): min 0.83",
+  "PASS C4 lever        clear of the static generator over 48 poses (>= 0.25): min 2.42",
+  "PASS C4 needle1      clear of the static generator over 48 poses (>= 0.08): min 0.18",
+  "PASS C4 needle2      clear of the static generator over 48 poses (>= 0.08): min 0.22",
+  "PASS C4 needle3      clear of the static generator over 48 poses (>= 0.08): min 0.22",
+  "PASS C4 needle4      clear of the static generator over 48 poses (>= 0.08): min 0.23",
+  "PASS C4 needle5      clear of the static generator over 48 poses (>= 0.08): min 0.22",
+  "PASS C4 piston       clear of the static generator over 48 poses (>= 0.25): min 0.62",
+  "PASS C4 lever pin follows the piston clevis over the stroke (max deviation 0.104, clevis window 2.5 x 2.5)",
+  "PASS C4 fanN1 rotor envelope r<=25.65 (duct 27.0), axial 5.20..17.00 (grille <=0.35, struts >=19.04)",
+  "PASS C4 fanN2 rotor envelope r<=25.65 (duct 27.0), axial 5.20..17.00 (grille <=0.35, struts >=19.04)",
+  "PASS C4 fanS1 rotor envelope r<=25.65 (duct 27.0), axial 5.20..17.00 (grille <=0.35, struts >=19.04)",
+  "PASS C4 fanS2 rotor envelope r<=25.65 (duct 27.0), axial 5.20..17.00 (grille <=0.35, struts >=19.04)",
+  "PASS C4 fanE rotor envelope r<=31.35 (duct 33.0), axial 7.00..20.00 (grille <=0.35, struts >=22.40)",
+  "PASS C5 rotation is rigid about the exact axis (radius change of every tail vertex over 41 poses: 2.17e-13)",
+  "PASS C5 rotors concentric with their axis: hub and outer ring circle centres off the axis <= 0.0050 (limit 1/16 = tail grid) -> no wobble/drift",
+  "PASS C5 tail grid 1/16 unit (quantisation <= 0.031 per axis)",
+  "PASS C6 header reproducible (regenerated == checked-in port/src/port_gen19_geo.h)",
+  "PASS C7 tail DL: only G_VTX/G_TRI4/G_MTX/G_POPMTX/stock state + one G_ENDDL; 16 matrices, 11779 tris, vertex loads in the generator block, indices < load",
+  "PASS C8 no pad of room 19 inside the machine footprint; nearest pad to the new model: pad 10 at 31.0 (to the stock collision hull 29.0)",
+  "PASS C9 sounds: ROM sfx.ctl held loops (decay -1), ids from bondconstants.h, near<far, gain <= 0.6, emitters inside the machine hull: MAGNETIC_HUM_SFX=246 held=True adpcm=3736 gain 0.42 pitch 1.00 near/far 250.0/1300.0 pos [-1102.0, 100.0, -1336.5] in hull=True; ENGINE_ROOM_SFX=60 held=True adpcm=4266 gain 0.30 pitch 0.78 near/far 180.0/950.0 pos [-1340.0, 90.0, -1333.5] in hull=True"
+ ],
+ "soft": {
+  "points": 97614,
+  "share": 0.06591443156956486,
+  "max_out": 29.0,
+  "worst": {
+   "(-37, 0, -31)": {
+    "max_out": 29.0,
+    "at": [
+     -1468.0,
+     2.5,
+     -1222.0
+    ],
+    "n": 5883
+   },
+   "(-37, 1, -31)": {
+    "max_out": 25.28,
+    "at": [
+     -1464.3,
+     70.0,
+     -1220.6
+    ],
+    "n": 4649
+   },
+   "(-31, 2, -31)": {
+    "max_out": 24.19,
+    "at": [
+     -1219.8,
+     83.0,
+     -1218.9
+    ],
+    "n": 1089
+   },
+   "(-30, 2, -31)": {
+    "max_out": 24.03,
+    "at": [
+     -1196.0,
+     81.3,
+     -1217.9
+    ],
+    "n": 1063
+   },
+   "(-30, 1, -31)": {
+    "max_out": 24.01,
+    "at": [
+     -1192.2,
+     66.0,
+     -1218.0
+    ],
+    "n": 2917
+   },
+   "(-31, 1, -31)": {
+    "max_out": 23.23,
+    "at": [
+     -1208.9,
+     79.9,
+     -1217.5
+    ],
+    "n": 3041
+   },
+   "(-32, 2, -31)": {
+    "max_out": 22.65,
+    "at": [
+     -1260.5,
+     88.0,
+     -1216.0
+    ],
+    "n": 1591
+   },
+   "(-35, 2, -31)": {
+    "max_out": 22.65,
+    "at": [
+     -1390.5,
+     88.0,
+     -1216.0
+    ],
+    "n": 1621
+   },
+   "(-37, 2, -31)": {
+    "max_out": 21.1,
+    "at": [
+     -1460.1,
+     80.1,
+     -1220.6
+    ],
+    "n": 560
+   },
+   "(-32, 1, -31)": {
+    "max_out": 20.14,
+    "at": [
+     -1262.4,
+     80.0,
+     -1216.0
+    ],
+    "n": 4348
+   },
+   "(-35, 1, -31)": {
+    "max_out": 20.14,
+    "at": [
+     -1392.4,
+     80.0,
+     -1216.0
+    ],
+    "n": 4478
+   },
+   "(-33, 2, -31)": {
+    "max_out": 18.74,
+    "at": [
+     -1318.5,
+     82.6,
+     -1218.4
+    ],
+    "n": 1087
+   }
+  }
+ },
+ "crane_zone": {
+  "x": [
+   -1587.0,
+   -868.0
+  ],
+  "y": [
+   0.0,
+   280.0
+  ],
+  "z": [
+   -1622.0,
+   -1500.0
+  ]
+ },
+ "crane_parts": {
+  "girder": [
+   [
+    -1577.0,
+    265.0,
+    -1566.0
+   ],
+   [
+    -878.0,
+    280.0,
+    -1556.0
+   ],
+   10
+  ],
+  "trolley": [
+   [
+    -1080.0,
+    238.0,
+    -1572.0
+   ],
+   [
+    -1058.0,
+    270.0,
+    -1550.0
+   ],
+   20
+  ],
+  "hook": [
+   [
+    -1074.0,
+    167.0,
+    -1564.0
+   ],
+   [
+    -1064.0,
+    238.0,
+    -1558.0
+   ],
+   16
+  ]
+ },
+ "crane_min_dist": 50.0,
+ "moving_min": {
+  "fanE_rotor": 0.8000749195452924,
+  "fanN1_rotor": 0.6800590034422355,
+  "fanN2_rotor": 0.6800590034422355,
+  "fanS1_rotor": 0.6800590034422355,
+  "fanS2_rotor": 0.6800590034422355,
+  "flywheel": 0.8257355402036987,
+  "lever": 2.4238652368659808,
+  "needle1": 0.18297744577640573,
+  "needle2": 0.22158141281418442,
+  "needle3": 0.22079853637442107,
+  "needle4": 0.23235596591315197,
+  "needle5": 0.22099366840043014,
+  "piston": 0.6171938197017912
+ },
+ "drift": {
+  "fanE_rotor": {
+   "centroid_off_axis": 0.122,
+   "centroid_drift_max": 0.2441,
+   "concentricity": {
+    "outer": 0.005,
+    "hub": 0.0002,
+    "n_outer": 112,
+    "n_hub": 46
+   }
+  },
+  "fanN1_rotor": {
+   "centroid_off_axis": 0.1174,
+   "centroid_drift_max": 0.2349,
+   "concentricity": {
+    "outer": 0.0,
+    "hub": 0.0001,
+    "n_outer": 96,
+    "n_hub": 42
+   }
+  },
+  "fanN2_rotor": {
+   "centroid_off_axis": 0.1174,
+   "centroid_drift_max": 0.2349,
+   "concentricity": {
+    "outer": 0.0,
+    "hub": 0.0001,
+    "n_outer": 96,
+    "n_hub": 42
+   }
+  },
+  "fanS1_rotor": {
+   "centroid_off_axis": 0.122,
+   "centroid_drift_max": 0.2439,
+   "concentricity": {
+    "outer": 0.0,
+    "hub": 0.0001,
+    "n_outer": 96,
+    "n_hub": 46
+   }
+  },
+  "fanS2_rotor": {
+   "centroid_off_axis": 0.122,
+   "centroid_drift_max": 0.2439,
+   "concentricity": {
+    "outer": 0.0,
+    "hub": 0.0001,
+    "n_outer": 96,
+    "n_hub": 46
+   }
+  },
+  "flywheel": {
+   "centroid_off_axis": 0.1441,
+   "centroid_drift_max": 0.2882,
+   "concentricity": {
+    "outer": 0.0001,
+    "hub": 0.0,
+    "n_outer": 222,
+    "n_hub": 26
+   }
+  },
+  "lever": {
+   "centroid_off_axis": 13.0977,
+   "centroid_drift_max": 1.0924
+  },
+  "needle1": {
+   "centroid_off_axis": 0.0793,
+   "centroid_drift_max": 0.0547
+  },
+  "needle2": {
+   "centroid_off_axis": 0.0793,
+   "centroid_drift_max": 0.0297
+  },
+  "needle3": {
+   "centroid_off_axis": 0.0793,
+   "centroid_drift_max": 0.021
+  },
+  "needle4": {
+   "centroid_off_axis": 0.0578,
+   "centroid_drift_max": 0.0188
+  },
+  "needle5": {
+   "centroid_off_axis": 0.0578,
+   "centroid_drift_max": 0.0191
+  }
+ },
+ "room_min": 16.38596960817394,
+ "points": 1480920,
+ "aabb": [
+  [
+   -1570.0,
+   0.0,
+   -1450.0
+  ],
+  [
+   -1002.05,
+   360.0,
+   -1214.0
+  ]
+ ]
+}

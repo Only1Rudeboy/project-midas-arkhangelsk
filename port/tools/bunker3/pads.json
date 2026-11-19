@@ -1,0 +1,5070 @@
+[
+ {
+  "name": "W1_post1",
+  "alias": "bunker3_w1_guard1",
+  "room": "W1",
+  "room_id": 1,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1625.0,
+   93.0,
+   820.0
+  ],
+  "note": "am Tisch neben dem Hocker Nord (Sitz-Pad W1_seat2), Alarmgeber A01"
+ },
+ {
+  "name": "W1_post2",
+  "alias": "bunker3_w1_guard2",
+  "room": "W1",
+  "room_id": 1,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1654.6,
+   93.0,
+   667.0
+  ],
+  "note": "2. Posten, Blick auf T05/T04"
+ },
+ {
+  "name": "O1_patrol1",
+  "alias": "bunker3_o1_patrol1",
+  "room": "O1",
+  "room_id": 6,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   1152.0,
+   81.0,
+   875.0
+  ],
+  "note": "Patrouille O1 <-> O2-Galerie"
+ },
+ {
+  "name": "O2_post1",
+  "alias": "bunker3_o2_guard1",
+  "room": "O2",
+  "room_id": 7,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   1700.0,
+   -420.0,
+   940.0
+  ],
+  "note": "Hallenboden zwischen den Schachtausstiegen"
+ },
+ {
+  "name": "K1_sleeper1",
+  "alias": "bunker3_k1_sleeper1",
+  "room": "K1",
+  "room_id": 19,
+  "role": "sleeper",
+  "kind": "wp",
+  "pos": [
+   -1784.0,
+   -420.0,
+   835.0
+  ],
+  "note": "neben Etagenbett 1 (Nordwand)"
+ },
+ {
+  "name": "K1_sleeper2",
+  "alias": "bunker3_k1_sleeper2",
+  "room": "K1",
+  "room_id": 19,
+  "role": "sleeper",
+  "kind": "wp",
+  "pos": [
+   -1614.0,
+   -420.0,
+   835.0
+  ],
+  "note": "neben Etagenbett 2 (Nordwand)"
+ },
+ {
+  "name": "K1_sleeper3",
+  "alias": "bunker3_k1_sleeper3",
+  "room": "K1",
+  "room_id": 19,
+  "role": "sleeper",
+  "kind": "wp",
+  "pos": [
+   -1468.0,
+   -420.0,
+   833.0
+  ],
+  "note": "neben Etagenbett 5 (K1_bunk5, Nordwand), Aufsteh-Seite +x"
+ },
+ {
+  "name": "M1_post1",
+  "alias": "bunker3_m1_guard1",
+  "room": "M1",
+  "room_id": 25,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1830.0,
+   -420.0,
+   1400.0
+  ],
+  "note": "isst an der Westseite der Tische"
+ },
+ {
+  "name": "M1_post2",
+  "alias": "bunker3_m1_guard2",
+  "room": "M1",
+  "room_id": 25,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1300.0,
+   -420.0,
+   1110.0
+  ],
+  "note": "an der Essensausgabe"
+ },
+ {
+  "name": "M2_civilian1",
+  "alias": "bunker3_m2_civilian1",
+  "room": "M2",
+  "room_id": 26,
+  "role": "civilian",
+  "kind": "wp",
+  "pos": [
+   -980.0,
+   -420.0,
+   1545.0
+  ],
+  "note": "Koch"
+ },
+ {
+  "name": "M7_post1",
+  "alias": "",
+  "room": "M7",
+  "room_id": 29,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1116.0,
+   -420.0,
+   2210.0
+  ],
+  "note": "Funker, Alarmgeber A06; NPC 12.11. Variante B: Blick 38 Grad x/z, T39 ~58 Grad, M7_grate_exit ~121 Grad (ausserhalb +-110 Grad Wachsicht), 165..200 BG (Alarmwachen-Regel)"
+ },
+ {
+  "name": "L1_post1",
+  "alias": "bunker3_l1_guard1",
+  "room": "L1",
+  "room_id": 30,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   780.0,
+   -420.0,
+   1700.0
+  ],
+  "note": "Techniker"
+ },
+ {
+  "name": "L3_post1",
+  "alias": "",
+  "room": "L3",
+  "room_id": 32,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   1245.0,
+   -420.0,
+   1180.0
+  ],
+  "note": "vor Alarm A08, abseits der Zielkonsole"
+ },
+ {
+  "name": "L3_objective1",
+  "alias": "bunker3_l3_objective1",
+  "room": "L3",
+  "room_id": 32,
+  "role": "objective",
+  "kind": "pad",
+  "pos": [
+   975.0,
+   -420.0,
+   1120.0
+  ],
+  "note": "O4 Lüftersteuerung: vor der Konsole"
+ },
+ {
+  "name": "A1_post1",
+  "alias": "bunker3_a1_guard1",
+  "room": "A1",
+  "room_id": 35,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   413.8,
+   -420.0,
+   741.2
+  ],
+  "note": "Alarmgeber A05"
+ },
+ {
+  "name": "A1_post2",
+  "alias": "bunker3_a1_guard2",
+  "room": "A1",
+  "room_id": 35,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   655.0,
+   -420.0,
+   680.0
+  ],
+  "note": "2. Posten zur A2-Tür"
+ },
+ {
+  "name": "A2_pickup1",
+  "alias": "bunker3_a2_pickup1",
+  "room": "A2",
+  "room_id": 36,
+  "role": "pickup",
+  "kind": "pad",
+  "pos": [
+   840.0,
+   -420.0,
+   655.0
+  ],
+  "note": "Munition"
+ },
+ {
+  "name": "G1_patrol1",
+  "alias": "bunker3_g1_patrol1",
+  "room": "G1",
+  "room_id": 42,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   405.0,
+   -840.0,
+   370.0
+  ],
+  "note": "Patrouille 1"
+ },
+ {
+  "name": "G1_patrol2",
+  "alias": "bunker3_g1_patrol2",
+  "room": "G1",
+  "room_id": 42,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   -170.0,
+   -840.0,
+   -80.0
+  ],
+  "note": "Patrouille 2, Westteil (Laufsteg ist nur Optik, kein Boden)"
+ },
+ {
+  "name": "G1_west1",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   -170.0,
+   -840.0,
+   380.0
+  ],
+  "note": "Westteil Mitte"
+ },
+ {
+  "name": "G1_west2",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   -170.0,
+   -840.0,
+   760.0
+  ],
+  "note": "Westteil Nord"
+ },
+ {
+  "name": "G2_post1",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   1233.9,
+   -840.0,
+   517.3
+  ],
+  "note": "Schaltwarte, Alarmgeber A07"
+ },
+ {
+  "name": "G2_objective1",
+  "alias": "bunker3_g2_objective1",
+  "room": "G2",
+  "room_id": 43,
+  "role": "objective",
+  "kind": "pad",
+  "pos": [
+   1340.0,
+   -840.0,
+   700.0
+  ],
+  "note": "O5 Schaltplan"
+ },
+ {
+  "name": "G5_post1",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -870.0,
+   -840.0,
+   1990.0
+  ],
+  "note": "Operator, Alarmgeber A10"
+ },
+ {
+  "name": "G5_objective1",
+  "alias": "bunker3_g5_objective1",
+  "room": "G5",
+  "room_id": 46,
+  "role": "objective",
+  "kind": "pad",
+  "pos": [
+   -841.5,
+   -840.0,
+   2083.5
+  ],
+  "note": "O6 Daten herunterladen"
+ },
+ {
+  "name": "G8a_patrol1",
+  "alias": "bunker3_g8a_patrol1",
+  "room": "G8",
+  "room_id": 51,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   -1535.0,
+   -840.0,
+   690.0
+  ],
+  "note": "Labyrinth West"
+ },
+ {
+  "name": "G8a_patrol2",
+  "alias": "bunker3_g8a_patrol2",
+  "room": "G8",
+  "room_id": 51,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   -1775.0,
+   -840.0,
+   -120.0
+  ],
+  "note": "Labyrinth West, Südende"
+ },
+ {
+  "name": "G8b_ambush1",
+  "alias": "bunker3_g8b_ambush1",
+  "room": "G8",
+  "room_id": 51,
+  "role": "ambush",
+  "kind": "wp",
+  "pos": [
+   -860.0,
+   -840.0,
+   735.0
+  ],
+  "note": "Sackgasse, Hinterhalt"
+ },
+ {
+  "name": "Z3_post1",
+  "alias": "bunker3_z3_guard1",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1595.0,
+   -1260.0,
+   180.0
+  ],
+  "note": "Wachhabender, Alarmgeber A02"
+ },
+ {
+  "name": "Z3_post2",
+  "alias": "bunker3_z3_guard2",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1530.0,
+   -1260.0,
+   110.0
+  ],
+  "note": "2. Posten (nicht auf dem Türpad)"
+ },
+ {
+  "name": "Z1_objective1",
+  "alias": "bunker3_z1_objective1",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "objective",
+  "kind": "pad",
+  "pos": [
+   -1290.0,
+   -1260.0,
+   795.0
+  ],
+  "note": "O7 Gefangener in Zelle 3 West (Zelle mit Schachtgitter X3)"
+ },
+ {
+  "name": "A4_pickup1",
+  "alias": "bunker3_a4_pickup1",
+  "room": "A4",
+  "room_id": 59,
+  "role": "pickup",
+  "kind": "pad",
+  "pos": [
+   -180.0,
+   -1260.0,
+   670.0
+  ],
+  "note": "Schlüsselkarte"
+ },
+ {
+  "name": "B1_post1",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   205.0,
+   -1260.0,
+   395.0
+  ],
+  "note": "vor Alarm A04"
+ },
+ {
+  "name": "B1_post2",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   832.3,
+   -1260.0,
+   902.3
+  ],
+  "note": "vor Alarm A03"
+ },
+ {
+  "name": "B1_officer1",
+  "alias": "bunker3_b1_secret1",
+  "room": "B1",
+  "room_id": 62,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   380.0,
+   -1260.0,
+   620.0
+  ],
+  "note": "Offizier am Kartentisch (Schutzweste)"
+ },
+ {
+  "name": "B1_wp_east",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "path",
+  "kind": "wp",
+  "pos": [
+   800.0,
+   -1260.0,
+   450.0
+  ],
+  "note": "Wegnetz B1 Ost"
+ },
+ {
+  "name": "B1_wp_north",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "path",
+  "kind": "wp",
+  "pos": [
+   525.0,
+   -1260.0,
+   840.0
+  ],
+  "note": "Wegnetz B1 Nord"
+ },
+ {
+  "name": "Y2_secret1",
+  "alias": "bunker3_y2_secret1",
+  "room": "Y2",
+  "room_id": 63,
+  "role": "secret",
+  "kind": "pad",
+  "pos": [
+   -1805.0,
+   -1260.0,
+   770.0
+  ],
+  "note": "Granatenkiste hinter Geröll"
+ },
+ {
+  "name": "A5_secret1",
+  "alias": "",
+  "room": "A5",
+  "room_id": 60,
+  "role": "secret",
+  "kind": "pad",
+  "pos": [
+   -80.0,
+   -1260.0,
+   960.0
+  ],
+  "note": "Sonderarchiv hinter der versteckten Wand H01: KGB-Akten"
+ },
+ {
+  "name": "K6_west",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "patrol",
+  "kind": "wp",
+  "pos": [
+   -1690.0,
+   -420.0,
+   -60.0
+  ],
+  "note": "LD2: 2. Patrouille West im Regal-Labyrinth (gegenläufig zu K6_hub)"
+ },
+ {
+  "name": "D1_east",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   558.8,
+   -1260.0,
+   290.0
+  ],
+  "note": "LD4: Schwere Wache vor der B1-Tür (D1/B1), Ostseite"
+ },
+ {
+  "name": "Z3_A02",
+  "alias": "",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1677.0,
+   -1260.0,
+   280.0
+  ],
+  "note": "Meldeposten vor Alarm A02"
+ },
+ {
+  "name": "A1_A05",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   248.0,
+   -420.0,
+   560.0
+  ],
+  "note": "Meldeposten vor Alarm A05"
+ },
+ {
+  "name": "M7_A06",
+  "alias": "",
+  "room": "M7",
+  "room_id": 29,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -1255.0,
+   -420.0,
+   1998.0
+  ],
+  "note": "Meldeposten vor Alarm A06"
+ },
+ {
+  "name": "G2_A07",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   1050.0,
+   -840.0,
+   348.0
+  ],
+  "note": "Meldeposten vor Alarm A07"
+ },
+ {
+  "name": "Y1b_A09",
+  "alias": "",
+  "room": "Y1b",
+  "room_id": 55,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   100.0,
+   -1260.0,
+   -102.0
+  ],
+  "note": "Meldeposten vor Alarm A09"
+ },
+ {
+  "name": "G5_A10",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "post",
+  "kind": "wp",
+  "pos": [
+   -700.0,
+   -840.0,
+   1848.0
+  ],
+  "note": "Meldeposten vor Alarm A10"
+ },
+ {
+  "name": "W1_guard1",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1574.2,
+   93.0,
+   815.2
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W1_guard2",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1565.0,
+   93.0,
+   655.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W2_guard1",
+  "alias": "",
+  "room": "W2",
+  "room_id": 2,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2167.8,
+   93.0,
+   304.5
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "W2_guard2",
+  "alias": "",
+  "room": "W2",
+  "room_id": 2,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2185.0,
+   93.0,
+   661.1
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "W3_guard1",
+  "alias": "",
+  "room": "W3",
+  "room_id": 3,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2055.0,
+   93.0,
+   415.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W3_guard2",
+  "alias": "",
+  "room": "W3",
+  "room_id": 3,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1842.7,
+   93.0,
+   651.3
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W3_guard3",
+  "alias": "",
+  "room": "W3",
+  "room_id": 3,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1870.0,
+   93.0,
+   415.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W4_guard1",
+  "alias": "",
+  "room": "W4",
+  "room_id": 4,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1715.0,
+   93.0,
+   355.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W4_guard2",
+  "alias": "",
+  "room": "W4",
+  "room_id": 4,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1505.0,
+   93.0,
+   545.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "W4_guard3",
+  "alias": "",
+  "room": "W4",
+  "room_id": 4,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1505.0,
+   93.0,
+   355.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O1_guard1",
+  "alias": "",
+  "room": "O1",
+  "room_id": 6,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   937.1,
+   81.0,
+   890.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "O1_guard2",
+  "alias": "",
+  "room": "O1",
+  "room_id": 6,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1295.3,
+   81.0,
+   907.2
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "O2_guard1",
+  "alias": "",
+  "room": "O2",
+  "room_id": 7,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1455.0,
+   -420.0,
+   655.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O2_guard2",
+  "alias": "",
+  "room": "O2",
+  "room_id": 7,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1945.0,
+   -420.0,
+   1245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O2_guard3",
+  "alias": "",
+  "room": "O2",
+  "room_id": 7,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1945.0,
+   -420.0,
+   655.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O2_guard4",
+  "alias": "",
+  "room": "O2",
+  "room_id": 7,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1455.0,
+   -420.0,
+   1245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O4_guard1",
+  "alias": "",
+  "room": "O4",
+  "room_id": 8,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1060.0,
+   81.0,
+   1020.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O4_guard2",
+  "alias": "",
+  "room": "O4",
+  "room_id": 8,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1239.3,
+   81.0,
+   1196.1
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "O4_guard3",
+  "alias": "",
+  "room": "O4",
+  "room_id": 8,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1245.0,
+   81.0,
+   1020.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "U1_guard1",
+  "alias": "",
+  "room": "U1",
+  "room_id": 11,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2015.0,
+   -420.0,
+   380.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U1_guard2",
+  "alias": "",
+  "room": "U1",
+  "room_id": 11,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2011.2,
+   -420.0,
+   1019.2
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U1_guard3",
+  "alias": "",
+  "room": "U1",
+  "room_id": 11,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2015.0,
+   -420.0,
+   1640.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U1_guard4",
+  "alias": "",
+  "room": "U1",
+  "room_id": 11,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2015.0,
+   -420.0,
+   2270.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U2_guard1",
+  "alias": "",
+  "room": "U2",
+  "room_id": 12,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1744.8,
+   -420.0,
+   2375.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U2_guard2",
+  "alias": "",
+  "room": "U2",
+  "room_id": 12,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1061.6,
+   -420.0,
+   2375.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U2_guard3",
+  "alias": "",
+  "room": "U2",
+  "room_id": 12,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -378.4,
+   -420.0,
+   2375.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U2_guard4",
+  "alias": "",
+  "room": "U2",
+  "room_id": 12,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   304.8,
+   -420.0,
+   2375.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U3a_guard1",
+  "alias": "",
+  "room": "U3a",
+  "room_id": 13,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1821.0,
+   -420.0,
+   -502.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U3a_guard2",
+  "alias": "",
+  "room": "U3a",
+  "room_id": 13,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1315.4,
+   -420.0,
+   -500.1
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U3a_guard3",
+  "alias": "",
+  "room": "U3a",
+  "room_id": 13,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -824.0,
+   -420.0,
+   -502.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U3b_guard1",
+  "alias": "",
+  "room": "U3b",
+  "room_id": 14,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -578.0,
+   -420.0,
+   -502.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U3b_guard2",
+  "alias": "",
+  "room": "U3b",
+  "room_id": 14,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -90.0,
+   -420.0,
+   -472.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U3b_guard3",
+  "alias": "",
+  "room": "U3b",
+  "room_id": 14,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   388.8,
+   -420.0,
+   -498.2
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5a_guard1",
+  "alias": "",
+  "room": "U5a",
+  "room_id": 15,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   -308.8
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5a_guard2",
+  "alias": "",
+  "room": "U5a",
+  "room_id": 15,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   104.7
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5a_guard3",
+  "alias": "",
+  "room": "U5a",
+  "room_id": 15,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   518.3
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5a_guard4",
+  "alias": "",
+  "room": "U5a",
+  "room_id": 15,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   931.8
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5b_guard1",
+  "alias": "",
+  "room": "U5b",
+  "room_id": 16,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   1175.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5b_guard2",
+  "alias": "",
+  "room": "U5b",
+  "room_id": 16,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   1715.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U5b_guard3",
+  "alias": "",
+  "room": "U5b",
+  "room_id": 16,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   2175.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6a_guard1",
+  "alias": "",
+  "room": "U6a",
+  "room_id": 17,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1816.8,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6a_guard2",
+  "alias": "",
+  "room": "U6a",
+  "room_id": 17,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1385.6,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6a_guard3",
+  "alias": "",
+  "room": "U6a",
+  "room_id": 17,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -954.4,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6a_guard4",
+  "alias": "",
+  "room": "U6a",
+  "room_id": 17,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -523.2,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6b_guard1",
+  "alias": "",
+  "room": "U6b",
+  "room_id": 18,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -118.0,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6b_guard2",
+  "alias": "",
+  "room": "U6b",
+  "room_id": 18,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   344.0,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6b_guard3",
+  "alias": "",
+  "room": "U6b",
+  "room_id": 18,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   806.0,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "U6b_guard4",
+  "alias": "",
+  "room": "U6b",
+  "room_id": 18,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1268.0,
+   -420.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "K1_guard1",
+  "alias": "",
+  "room": "K1",
+  "room_id": 19,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1885.0,
+   -420.0,
+   455.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K1_guard2",
+  "alias": "",
+  "room": "K1",
+  "room_id": 19,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1245.0,
+   -420.0,
+   845.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K1_guard3",
+  "alias": "",
+  "room": "K1",
+  "room_id": 19,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1254.2,
+   -420.0,
+   458.8
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K2_guard1",
+  "alias": "",
+  "room": "K2",
+  "room_id": 20,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1120.0,
+   -420.0,
+   455.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K2_guard2",
+  "alias": "",
+  "room": "K2",
+  "room_id": 20,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -755.0,
+   -420.0,
+   505.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K2_guard3",
+  "alias": "",
+  "room": "K2",
+  "room_id": 20,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1124.7,
+   -420.0,
+   831.1
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K3_guard1",
+  "alias": "",
+  "room": "K3",
+  "room_id": 21,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1135.0,
+   -420.0,
+   155.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K3_guard2",
+  "alias": "",
+  "room": "K3",
+  "room_id": 21,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -905.0,
+   -420.0,
+   345.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K3_guard3",
+  "alias": "",
+  "room": "K3",
+  "room_id": 21,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -905.0,
+   -420.0,
+   155.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K4_guard1",
+  "alias": "",
+  "room": "K4",
+  "room_id": 22,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1731.2,
+   -420.0,
+   164.2
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K4_guard2",
+  "alias": "",
+  "room": "K4",
+  "room_id": 22,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1245.0,
+   -420.0,
+   340.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K4_guard3",
+  "alias": "",
+  "room": "K4",
+  "room_id": 22,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1245.0,
+   -420.0,
+   155.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K5_guard1",
+  "alias": "",
+  "room": "K5",
+  "room_id": 23,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -605.0,
+   -420.0,
+   345.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K5_guard2",
+  "alias": "",
+  "room": "K5",
+  "room_id": 23,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -795.0,
+   -420.0,
+   300.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K6_guard1",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1735.0,
+   -420.0,
+   -372.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K6_guard2",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -455.0,
+   -420.0,
+   45.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K6_guard3",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -455.0,
+   -420.0,
+   -372.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "K6_guard4",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1735.0,
+   -420.0,
+   45.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M1_guard1",
+  "alias": "",
+  "room": "M1",
+  "room_id": 25,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1885.0,
+   -420.0,
+   1105.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M1_guard2",
+  "alias": "",
+  "room": "M1",
+  "room_id": 25,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1255.0,
+   -420.0,
+   1695.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M1_guard3",
+  "alias": "",
+  "room": "M1",
+  "room_id": 25,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1885.0,
+   -420.0,
+   1695.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M2_guard1",
+  "alias": "",
+  "room": "M2",
+  "room_id": 26,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1152.7,
+   -420.0,
+   1323.5
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M2_guard2",
+  "alias": "",
+  "room": "M2",
+  "room_id": 26,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -805.0,
+   -420.0,
+   1660.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M2_guard3",
+  "alias": "",
+  "room": "M2",
+  "room_id": 26,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -805.0,
+   -420.0,
+   1305.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M3_guard1",
+  "alias": "",
+  "room": "M3",
+  "room_id": 27,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -695.0,
+   -420.0,
+   1505.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M3_guard2",
+  "alias": "",
+  "room": "M3",
+  "room_id": 27,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -455.0,
+   -420.0,
+   1680.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M3_guard3",
+  "alias": "",
+  "room": "M3",
+  "room_id": 27,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -695.0,
+   -420.0,
+   1680.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M6_guard1",
+  "alias": "",
+  "room": "M6",
+  "room_id": 28,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1883.1,
+   -420.0,
+   1959.6
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M6_guard2",
+  "alias": "",
+  "room": "M6",
+  "room_id": 28,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1362.1,
+   -420.0,
+   2252.1
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M6_guard3",
+  "alias": "",
+  "room": "M6",
+  "room_id": 28,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1370.0,
+   -420.0,
+   1955.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M6_guard4",
+  "alias": "",
+  "room": "M6",
+  "room_id": 28,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1885.0,
+   -420.0,
+   2245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M7_guard1",
+  "alias": "",
+  "room": "M7",
+  "room_id": 29,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1212.7,
+   -420.0,
+   2018.4
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M7_guard2",
+  "alias": "",
+  "room": "M7",
+  "room_id": 29,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1015.1,
+   -420.0,
+   2252.1
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "M7_guard3",
+  "alias": "",
+  "room": "M7",
+  "room_id": 29,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1012.1,
+   -420.0,
+   1997.9
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L1_guard1",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   355.0,
+   -420.0,
+   1355.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L1_guard2",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1245.0,
+   -420.0,
+   2045.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L1_guard3",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1245.0,
+   -420.0,
+   1355.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L1_guard4",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   355.0,
+   -420.0,
+   2045.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L2_guard1",
+  "alias": "",
+  "room": "L2",
+  "room_id": 31,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   355.0,
+   -420.0,
+   1105.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L2_guard2",
+  "alias": "",
+  "room": "L2",
+  "room_id": 31,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   750.0,
+   -420.0,
+   1245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L2_guard3",
+  "alias": "",
+  "room": "L2",
+  "room_id": 31,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   752.7,
+   -420.0,
+   1123.5
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L3_guard1",
+  "alias": "",
+  "room": "L3",
+  "room_id": 32,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   851.2,
+   -420.0,
+   1114.2
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L3_guard2",
+  "alias": "",
+  "room": "L3",
+  "room_id": 32,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1245.0,
+   -420.0,
+   1245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L3_guard3",
+  "alias": "",
+  "room": "L3",
+  "room_id": 32,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1245.0,
+   -420.0,
+   1105.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L5_guard1",
+  "alias": "",
+  "room": "L5",
+  "room_id": 34,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -195.0,
+   -420.0,
+   1655.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L5_guard2",
+  "alias": "",
+  "room": "L5",
+  "room_id": 34,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   245.0,
+   -420.0,
+   2030.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L5_guard3",
+  "alias": "",
+  "room": "L5",
+  "room_id": 34,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   245.0,
+   -420.0,
+   1655.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "L5_guard4",
+  "alias": "",
+  "room": "L5",
+  "room_id": 34,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -195.0,
+   -420.0,
+   2030.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A1_guard1",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   295.0,
+   -420.0,
+   555.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A1_guard2",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   645.0,
+   -420.0,
+   845.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A1_guard3",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   645.0,
+   -420.0,
+   555.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A2_guard1",
+  "alias": "",
+  "room": "A2",
+  "room_id": 36,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   755.0,
+   -420.0,
+   555.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A2_guard2",
+  "alias": "",
+  "room": "A2",
+  "room_id": 36,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1045.0,
+   -420.0,
+   680.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A2_guard3",
+  "alias": "",
+  "room": "A2",
+  "room_id": 36,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   755.0,
+   -420.0,
+   695.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A3_guard1",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -195.0,
+   -420.0,
+   -372.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A3_guard2",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1045.0,
+   -420.0,
+   415.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A3_guard3",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1045.0,
+   -420.0,
+   -372.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A3_guard4",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -195.0,
+   -420.0,
+   445.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "V1_guard1",
+  "alias": "",
+  "room": "V1",
+  "room_id": 40,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1939.7,
+   -840.0,
+   2363.5
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "V1_guard2",
+  "alias": "",
+  "room": "V1",
+  "room_id": 40,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1254.0,
+   -840.0,
+   2345.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "V1_guard3",
+  "alias": "",
+  "room": "V1",
+  "room_id": 40,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -596.0,
+   -840.0,
+   2375.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "V1_guard4",
+  "alias": "",
+  "room": "V1",
+  "room_id": 40,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   60.1,
+   -840.0,
+   2379.6
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "V2_guard1",
+  "alias": "",
+  "room": "V2",
+  "room_id": 41,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -215.0,
+   -840.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "V2_guard2",
+  "alias": "",
+  "room": "V2",
+  "room_id": 41,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   317.3,
+   -840.0,
+   993.5
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "V2_guard3",
+  "alias": "",
+  "room": "V2",
+  "room_id": 41,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   865.0,
+   -840.0,
+   975.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G1_guard1",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -195.0,
+   -840.0,
+   -40.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G1_guard2",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   945.0,
+   -840.0,
+   845.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G1_guard3",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   945.0,
+   -840.0,
+   -95.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G1_guard4",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -195.0,
+   -840.0,
+   845.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G2_guard1",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1095.0,
+   -840.0,
+   355.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G2_guard2",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1335.8,
+   -840.0,
+   351.2
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G2_guard3",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1055.0,
+   -840.0,
+   695.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G3_guard1",
+  "alias": "",
+  "room": "G3",
+  "room_id": 44,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1055.0,
+   -840.0,
+   -145.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G3_guard2",
+  "alias": "",
+  "room": "G3",
+  "room_id": 44,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1345.0,
+   -840.0,
+   245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G3_guard3",
+  "alias": "",
+  "room": "G3",
+  "room_id": 44,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1345.0,
+   -840.0,
+   -145.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G4_guard1",
+  "alias": "",
+  "room": "G4",
+  "room_id": 45,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1082.1,
+   -840.0,
+   1017.1
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G4_guard2",
+  "alias": "",
+  "room": "G4",
+  "room_id": 45,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1084.2,
+   -840.0,
+   1453.8
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G4_guard3",
+  "alias": "",
+  "room": "G4",
+  "room_id": 45,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   1075.0,
+   -840.0,
+   1890.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G5_guard1",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1145.0,
+   -840.0,
+   1855.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G5_guard2",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -555.0,
+   -840.0,
+   2245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G5_guard3",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -555.0,
+   -840.0,
+   1905.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G5_guard4",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1145.0,
+   -840.0,
+   2245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G6_guard1",
+  "alias": "",
+  "room": "G6",
+  "room_id": 47,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -445.0,
+   -840.0,
+   1855.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G6_guard2",
+  "alias": "",
+  "room": "G6",
+  "room_id": 47,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -55.0,
+   -840.0,
+   2245.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G6_guard3",
+  "alias": "",
+  "room": "G6",
+  "room_id": 47,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -55.0,
+   -840.0,
+   1855.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G6_guard4",
+  "alias": "",
+  "room": "G6",
+  "room_id": 47,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -445.0,
+   -840.0,
+   2230.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G9_guard1",
+  "alias": "",
+  "room": "G9",
+  "room_id": 48,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1145.0,
+   -840.0,
+   1555.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G9_guard2",
+  "alias": "",
+  "room": "G9",
+  "room_id": 48,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -555.0,
+   -840.0,
+   1745.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G9_guard3",
+  "alias": "",
+  "room": "G9",
+  "room_id": 48,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -555.0,
+   -840.0,
+   1600.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G10_guard1",
+  "alias": "",
+  "room": "G10",
+  "room_id": 49,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1775.0,
+   -840.0,
+   1605.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G10_guard2",
+  "alias": "",
+  "room": "G10",
+  "room_id": 49,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1775.0,
+   -840.0,
+   1925.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G10_guard3",
+  "alias": "",
+  "room": "G10",
+  "room_id": 49,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1775.0,
+   -840.0,
+   2195.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G7_guard1",
+  "alias": "",
+  "room": "G7",
+  "room_id": 50,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -2195.0,
+   -840.0,
+   2505.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G7_guard2",
+  "alias": "",
+  "room": "G7",
+  "room_id": 50,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1755.0,
+   -840.0,
+   2845.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G7_guard3",
+  "alias": "",
+  "room": "G7",
+  "room_id": 50,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1755.0,
+   -840.0,
+   2505.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "G8_guard1",
+  "alias": "",
+  "room": "G8",
+  "room_id": 51,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1796.6,
+   -840.0,
+   -39.6
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "G8_guard2",
+  "alias": "",
+  "room": "G8",
+  "room_id": 51,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1749.8,
+   -840.0,
+   -43.2
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "Y1a_guard1",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1848.5,
+   -1260.0,
+   -98.5
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Y1a_guard2",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -605.0,
+   -1260.0,
+   -55.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Y1a_guard3",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1789.6,
+   -1260.0,
+   -32.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Y1a_guard4",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1000.0,
+   -1260.0,
+   -300.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Y1b_guard1",
+  "alias": "",
+  "room": "Y1b",
+  "room_id": 55,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -385.0,
+   -1260.0,
+   -75.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "Y1b_guard2",
+  "alias": "",
+  "room": "Y1b",
+  "room_id": 55,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   67.9,
+   -1260.0,
+   -67.9
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "Y1b_guard3",
+  "alias": "",
+  "room": "Y1b",
+  "room_id": 55,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   535.0,
+   -1260.0,
+   -45.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "Z1_guard1",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1145.0,
+   -1260.0,
+   205.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z1_guard2",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1105.0,
+   -1260.0,
+   845.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z1_guard3",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1100.0,
+   -1260.0,
+   205.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z1_guard4",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1125.0,
+   -1260.0,
+   105.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z2_guard1",
+  "alias": "",
+  "room": "Z2",
+  "room_id": 57,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1245.0,
+   -1260.0,
+   1005.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z2_guard2",
+  "alias": "",
+  "room": "Z2",
+  "room_id": 57,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1005.0,
+   -1260.0,
+   1145.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z2_guard3",
+  "alias": "",
+  "room": "Z2",
+  "room_id": 57,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1005.0,
+   -1260.0,
+   1005.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z3_guard1",
+  "alias": "",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1687.9,
+   -1260.0,
+   47.9
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z3_guard2",
+  "alias": "",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1505.0,
+   -1260.0,
+   295.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Z3_guard3",
+  "alias": "",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1546.6,
+   -1260.0,
+   37.8
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A4_guard1",
+  "alias": "",
+  "room": "A4",
+  "room_id": 59,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -452.1,
+   -1260.0,
+   47.9
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A4_guard2",
+  "alias": "",
+  "room": "A4",
+  "room_id": 59,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   102.1,
+   -1260.0,
+   802.1
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A4_guard3",
+  "alias": "",
+  "room": "A4",
+  "room_id": 59,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   98.8,
+   -1260.0,
+   45.8
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "A4_guard4",
+  "alias": "",
+  "room": "A4",
+  "room_id": 59,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -452.1,
+   -1260.0,
+   802.1
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "D1_guard1",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   355.0,
+   -1260.0,
+   55.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "D1_guard2",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   619.9,
+   -1260.0,
+   264.6
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "D1_guard3",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   595.0,
+   -1260.0,
+   55.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "B1_guard1",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   233.3,
+   -1260.0,
+   433.3
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "B1_guard2",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   809.6,
+   -1260.0,
+   859.6
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "B1_guard3",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   845.0,
+   -1260.0,
+   405.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "B1_guard4",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   215.0,
+   -1260.0,
+   895.0
+  ],
+  "note": "Raumposten in der Ecke, Blick in den Raum"
+ },
+ {
+  "name": "Y2_guard1",
+  "alias": "",
+  "room": "Y2",
+  "room_id": 63,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1825.0,
+   -1260.0,
+   135.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "Y2_guard2",
+  "alias": "",
+  "room": "Y2",
+  "room_id": 63,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1842.7,
+   -1260.0,
+   657.3
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "Y2_guard3",
+  "alias": "",
+  "room": "Y2",
+  "room_id": 63,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   -1825.0,
+   -1260.0,
+   1215.0
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "S0_guard1",
+  "alias": "",
+  "room": "S0",
+  "room_id": 64,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   220.1,
+   81.0,
+   -472.3
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "S0_guard2",
+  "alias": "",
+  "room": "S0",
+  "room_id": 64,
+  "role": "guard",
+  "kind": "pad",
+  "pos": [
+   296.9,
+   81.0,
+   -485.5
+  ],
+  "note": "Gangposten, Blick den Gang entlang"
+ },
+ {
+  "name": "O2_gallery",
+  "alias": "",
+  "room": "O2",
+  "room_id": 7,
+  "role": "post",
+  "kind": "pad",
+  "pos": [
+   1500.0,
+   81.0,
+   950.0
+  ],
+  "note": "LD1: Wachposten erhöht auf der Galerie (+501 BG über dem Hallenboden), Blick in die Halle (kein Scharfschütze)"
+ },
+ {
+  "name": "L1_mg1",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   1055.0,
+   -420.0,
+   1570.0
+  ],
+  "note": "MG-Nest hinter zwei Kisten (1 m hoch) vor T41 (L3/L1)"
+ },
+ {
+  "name": "G1_mg1",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   636.8,
+   -840.0,
+   133.6
+  ],
+  "note": "MG-Nest hinter zwei Kisten (1 m hoch) vor T63 (T3/G1)"
+ },
+ {
+  "name": "B1_mg1",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   710.8,
+   -1260.0,
+   623.0
+  ],
+  "note": "MG-Nest hinter zwei Kisten (1 m hoch) vor T75 (D1/B1)"
+ },
+ {
+  "name": "G1_mg2",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -63.8,
+   -840.0,
+   785.3
+  ],
+  "note": "MG-Nest vor T51 (V2/G1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "G1_mg3",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   636.2,
+   -840.0,
+   785.3
+  ],
+  "note": "MG-Nest vor T52 (V2/G1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "A3_mg1",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -135.3,
+   -420.0,
+   -103.8
+  ],
+  "note": "MG-Nest vor T22 (U5a/A3), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "A3_mg2",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   223.8,
+   -420.0,
+   -312.3
+  ],
+  "note": "MG-Nest vor T20 (U3b/A3), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "O2_mg1",
+  "alias": "",
+  "room": "O2",
+  "room_id": 7,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   1514.7,
+   -420.0,
+   811.2
+  ],
+  "note": "MG-Nest vor T25 (U6b/O2), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "Y1a_mg1",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -697.0,
+   -1260.0,
+   -40.3
+  ],
+  "note": "MG-Nest vor P12 (Y1a/Y1b), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "Y1a_mg2",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1288.8,
+   -1260.0,
+   -114.7
+  ],
+  "note": "MG-Nest vor T67 (Y1a/Z1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "G5_mg1",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1003.8,
+   -840.0,
+   2185.3
+  ],
+  "note": "MG-Nest vor T57 (G5/V1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "G5_mg2",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -649.4,
+   -840.0,
+   1840.7
+  ],
+  "note": "MG-Nest vor T58 (G5/G6), Deckung hinter Einbau"
+ },
+ {
+  "name": "L1_mg2",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   713.8,
+   -420.0,
+   1414.7
+  ],
+  "note": "MG-Nest vor T40 (L2/L1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "A1_mg1",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   286.2,
+   -420.0,
+   785.3
+  ],
+  "note": "MG-Nest vor T43 (A1/U6b), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "A1_mg2",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   558.4,
+   -420.0,
+   631.9
+  ],
+  "note": "MG-Nest vor T45 (A3/A1), Deckung hinter Einbau"
+ },
+ {
+  "name": "M1_mg1",
+  "alias": "",
+  "room": "M1",
+  "room_id": 25,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1820.7,
+   -420.0,
+   1298.1
+  ],
+  "note": "MG-Nest vor T16 (U1/M1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "M1_mg2",
+  "alias": "",
+  "room": "M1",
+  "room_id": 25,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1341.6,
+   -420.0,
+   1181.9
+  ],
+  "note": "MG-Nest vor T24 (U6a/M1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "K6_mg1",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -514.7,
+   -420.0,
+   -26.2
+  ],
+  "note": "MG-Nest vor T34 (K6/U5a), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "K6_mg2",
+  "alias": "",
+  "room": "K6",
+  "room_id": 24,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1276.2,
+   -420.0,
+   -312.3
+  ],
+  "note": "MG-Nest vor T19 (U3a/K6), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "G2_mg1",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   1235.0,
+   -840.0,
+   560.0
+  ],
+  "note": "MG-Nest vor T54 (G1/G2), Deckung hinter Einbau"
+ },
+ {
+  "name": "G2_mg2",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   1328.6,
+   -840.0,
+   453.2
+  ],
+  "note": "MG-Nest vor T56 (G2/G3), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "L3_mg1",
+  "alias": "",
+  "room": "L3",
+  "room_id": 32,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   1214.7,
+   -420.0,
+   1247.0
+  ],
+  "note": "MG-Nest vor T27 (U6b/L3), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "L3_mg2",
+  "alias": "",
+  "room": "L3",
+  "room_id": 32,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   886.2,
+   -420.0,
+   1185.3
+  ],
+  "note": "MG-Nest vor T41 (L3/L1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "Z3_mg1",
+  "alias": "",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1515.5,
+   -1260.0,
+   181.3
+  ],
+  "note": "MG-Nest vor T68 (Y1a/Z3), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "Z3_mg2",
+  "alias": "",
+  "room": "Z3",
+  "room_id": 58,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -1564.7,
+   -1260.0,
+   238.8
+  ],
+  "note": "MG-Nest vor T73 (Z3/Z1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "D1_mg1",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   606.0,
+   -1260.0,
+   159.1
+  ],
+  "note": "MG-Nest vor T71 (Y1b/D1), Deckung hinter Einbau"
+ },
+ {
+  "name": "D1_mg2",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   542.8,
+   -1260.0,
+   160.0
+  ],
+  "note": "MG-Nest vor T74 (D1/Y1b), Deckung hinter Einbau"
+ },
+ {
+  "name": "L5_mg1",
+  "alias": "",
+  "room": "L5",
+  "room_id": 34,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   185.3,
+   -420.0,
+   2023.8
+  ],
+  "note": "MG-Nest vor T42 (L5/L1), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "L5_mg2",
+  "alias": "",
+  "room": "L5",
+  "room_id": 34,
+  "role": "mg",
+  "kind": "pad",
+  "pos": [
+   -93.0,
+   -420.0,
+   1640.7
+  ],
+  "note": "MG-Nest vor T23 (U5b/L5), ohne Deckung (freie Feuerlinie)"
+ },
+ {
+  "name": "B1_maptable",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "idle",
+  "kind": "pad",
+  "pos": [
+   581.5,
+   -1260.0,
+   552.3
+  ],
+  "note": "Kartentisch-Posten (vormals B1_sniper, umbenannt: keine Scharfschützen), Blick über die Karte"
+ },
+ {
+  "name": "Z1_alarm1",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "alarm_post",
+  "kind": "pad",
+  "pos": [
+   -1160.0,
+   -1260.0,
+   715.0
+  ],
+  "note": "Z1-Alarmtrupp ab SA: vor der Zellentür (Zelle 3 West), Blick auf die Zelle"
+ },
+ {
+  "name": "Z1_alarm2",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "alarm_post",
+  "kind": "pad",
+  "pos": [
+   -1160.0,
+   -1260.0,
+   38.0
+  ],
+  "note": "Z1-Alarmtrupp ab SA: in der Tür T67 (Y1a/Z1, Z1-Seite), Blick nach Y1a"
+ },
+ {
+  "name": "Z1_alarm3",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "alarm_post",
+  "kind": "pad",
+  "pos": [
+   -1360.0,
+   -1260.0,
+   75.0
+  ],
+  "note": "Z1-Alarmtrupp ab 00: an der Tür T73 (Z3/Z1, West), Blick den Gang nach Osten"
+ },
+ {
+  "name": "Z1_alarm4",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "alarm_post",
+  "kind": "pad",
+  "pos": [
+   -1097.2,
+   -1260.0,
+   876.2
+  ],
+  "note": "Z1-Alarmtrupp ab 007: nahe der Tür T72 (Z1/Z2, Nord), Blick den Zellengang hinunter"
+ },
+ {
+  "name": "Z1_cover1",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "cover_view",
+  "kind": "pad",
+  "pos": [
+   -1068.0,
+   -1260.0,
+   105.0
+  ],
+  "note": "Deckungspunkt hinter der Kiste an der Gangkreuzung (erreichbar über Y1a, Tür T67): LOS auf Z1_alarm1–4"
+ },
+ {
+  "name": "T4_spawn",
+  "alias": "",
+  "room": "T4",
+  "room_id": 53,
+  "role": "spawn",
+  "kind": "pad",
+  "pos": [
+   -1641.5,
+   -1260.0,
+   -272.3
+  ],
+  "note": "LD7: Spawn außer Sicht am unteren Ende von T4 (Ausgang T66 T4/Y1a)"
+ },
+ {
+  "name": "T3_spawn",
+  "alias": "",
+  "room": "T3",
+  "room_id": 52,
+  "role": "spawn",
+  "kind": "pad",
+  "pos": [
+   545.0,
+   -1260.0,
+   -182.0
+  ],
+  "note": "LD7: Spawn außer Sicht am unteren Ende von T3 (Ausgang T64 T3/Y1b)"
+ },
+ {
+  "name": "O7_route01",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -1320.0,
+   -1260.0,
+   765.0
+  ],
+  "note": "Start: Gefangener in Zelle 3 West (Z1)"
+ },
+ {
+  "name": "O7_route02",
+  "alias": "",
+  "room": "Z1",
+  "room_id": 56,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -1125.0,
+   -1260.0,
+   765.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route03",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -1125.0,
+   -1260.0,
+   -280.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route04",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -800.0,
+   -1260.0,
+   -280.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route05",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -800.0,
+   -1260.0,
+   -75.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route06",
+  "alias": "",
+  "room": "Y1b",
+  "room_id": 55,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   470.0,
+   -1260.0,
+   -75.0
+  ],
+  "note": "Fluchtroute, Knick 25°"
+ },
+ {
+  "name": "O7_route07",
+  "alias": "",
+  "room": "Y1b",
+  "room_id": 55,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   545.0,
+   -1260.0,
+   -110.0
+  ],
+  "note": "Fluchtroute, Knick 65°"
+ },
+ {
+  "name": "O7_route08",
+  "alias": "",
+  "room": "T3",
+  "room_id": 52,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   545.0,
+   -1250.9,
+   -205.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route09",
+  "alias": "",
+  "room": "T3",
+  "room_id": 52,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   545.0,
+   -1050.0,
+   -611.5
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route10",
+  "alias": "",
+  "room": "T3",
+  "room_id": 52,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   375.0,
+   -1050.0,
+   -611.5
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route11",
+  "alias": "",
+  "room": "T3",
+  "room_id": 52,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   375.0,
+   -848.4,
+   -205.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route12",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   375.0,
+   -840.0,
+   -100.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route13",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   375.0,
+   -840.0,
+   700.0
+  ],
+  "note": "Fluchtroute, Knick 63°"
+ },
+ {
+  "name": "O7_route14",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   100.0,
+   -840.0,
+   840.0
+  ],
+  "note": "Fluchtroute, Knick 63°"
+ },
+ {
+  "name": "O7_route15",
+  "alias": "",
+  "room": "V2",
+  "room_id": 41,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   100.0,
+   -840.0,
+   975.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route16",
+  "alias": "",
+  "room": "V2",
+  "room_id": 41,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -5.0,
+   -840.0,
+   975.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route17",
+  "alias": "",
+  "room": "T1",
+  "room_id": 38,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -5.0,
+   -830.9,
+   1105.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route18",
+  "alias": "",
+  "room": "T1",
+  "room_id": 38,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -5.0,
+   -630.0,
+   1511.5
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route19",
+  "alias": "",
+  "room": "T1",
+  "room_id": 38,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -175.0,
+   -630.0,
+   1511.5
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route20",
+  "alias": "",
+  "room": "T1",
+  "room_id": 38,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -175.0,
+   -429.1,
+   1105.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route21",
+  "alias": "",
+  "room": "U6b",
+  "room_id": 18,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -175.0,
+   -420.0,
+   990.0
+  ],
+  "note": "Fluchtroute, Knick 84°"
+ },
+ {
+  "name": "O7_route22",
+  "alias": "",
+  "room": "U5a",
+  "room_id": 15,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   975.0
+  ],
+  "note": "Fluchtroute, Knick 84°"
+ },
+ {
+  "name": "O7_route23",
+  "alias": "",
+  "room": "U5a",
+  "room_id": 15,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -325.0,
+   -420.0,
+   60.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route24",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   -150.0,
+   -420.0,
+   60.0
+  ],
+  "note": "Fluchtroute, Knick 37°"
+ },
+ {
+  "name": "O7_route25",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   60.0,
+   -420.0,
+   -100.0
+  ],
+  "note": "Fluchtroute, Knick 53°"
+ },
+ {
+  "name": "O7_route26",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   60.0,
+   -420.0,
+   -250.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route27",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   60.0,
+   -420.0,
+   -370.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route28",
+  "alias": "",
+  "room": "U3b",
+  "room_id": 14,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   60.0,
+   -420.0,
+   -502.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route29",
+  "alias": "",
+  "room": "U3b",
+  "room_id": 14,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   430.0,
+   -420.0,
+   -502.0
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route30",
+  "alias": "",
+  "room": "S1",
+  "room_id": 10,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   430.0,
+   -420.0,
+   -632.0
+  ],
+  "note": "Fluchtroute, Knick 0°"
+ },
+ {
+  "name": "O7_route31",
+  "alias": "",
+  "room": "S1",
+  "room_id": 10,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   430.0,
+   -170.0,
+   -1235.5
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route32",
+  "alias": "",
+  "room": "S1",
+  "room_id": 10,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   260.0,
+   -170.0,
+   -1235.5
+  ],
+  "note": "Fluchtroute, Knick 90°"
+ },
+ {
+  "name": "O7_route33",
+  "alias": "S1_exit",
+  "room": "S1",
+  "room_id": 10,
+  "role": "route",
+  "kind": "pad",
+  "pos": [
+   260.0,
+   81.0,
+   -650.0
+  ],
+  "note": "Ziel: oberer Treppenabsatz S1 an der Stock-Tür (Ausgang)"
+ },
+ {
+  "name": "O7_amb1_kneel",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "kneel",
+  "kind": "pad",
+  "pos": [
+   -1125.0,
+   -1260.0,
+   -280.0
+  ],
+  "note": "Kniepunkt des Gefangenen (SURRENDER_KNEEL, ID 48) = Umzingelungspunkt, Wachhalle vor dem Zellentrakt (E-3)"
+ },
+ {
+  "name": "O7_amb1_brake",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "brake",
+  "kind": "pad",
+  "pos": [
+   -1125.0,
+   -1260.0,
+   -204.5
+  ],
+  "note": "Brems-Ansatzpunkt: 140 cm (75,5 BG) vor dem Kniepunkt, gerade und eben"
+ },
+ {
+  "name": "O7_amb1_guard1",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   -1033.1,
+   -1260.0,
+   -188.1
+  ],
+  "note": "Umzingelung amb1, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb1_guard2",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   -1216.9,
+   -1260.0,
+   -188.1
+  ],
+  "note": "Umzingelung amb1, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb1_guard3",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   -1209.9,
+   -1260.0,
+   -364.9
+  ],
+  "note": "Umzingelung amb1, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb1_guard4",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   -1040.1,
+   -1260.0,
+   -364.9
+  ],
+  "note": "Umzingelung amb1, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb1_mine",
+  "alias": "",
+  "room": "Y1a",
+  "room_id": 54,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   -1055.0,
+   -1260.0,
+   -280.0
+  ],
+  "note": "Freie ebene Fläche (Radius 30 BG = 56 cm) für eine Timed Mine"
+ },
+ {
+  "name": "O7_amb1_view",
+  "alias": "",
+  "room": "D6",
+  "room_id": 99,
+  "role": "rescue_view",
+  "kind": "pad",
+  "pos": [
+   -1180.0,
+   -1095.0,
+   -478.0
+  ],
+  "note": "Rettungs-Sichtpunkt neben der Schachtöffnung O7_amb1_grate (D6 über Y1a)"
+ },
+ {
+  "name": "O7_amb2_kneel",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "kneel",
+  "kind": "pad",
+  "pos": [
+   375.0,
+   -840.0,
+   700.0
+  ],
+  "note": "Kniepunkt des Gefangenen (SURRENDER_KNEEL, ID 48) = Umzingelungspunkt, Kraftwerkshalle zwischen den Generatoren (E-2)"
+ },
+ {
+  "name": "O7_amb2_brake",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "brake",
+  "kind": "pad",
+  "pos": [
+   375.0,
+   -840.0,
+   624.5
+  ],
+  "note": "Brems-Ansatzpunkt: 140 cm (75,5 BG) vor dem Kniepunkt, gerade und eben"
+ },
+ {
+  "name": "O7_amb2_guard1",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   466.9,
+   -840.0,
+   791.9
+  ],
+  "note": "Umzingelung amb2, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb2_guard2",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   283.1,
+   -840.0,
+   791.9
+  ],
+  "note": "Umzingelung amb2, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb2_guard3",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   283.1,
+   -840.0,
+   608.1
+  ],
+  "note": "Umzingelung amb2, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb2_guard4",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   466.9,
+   -840.0,
+   608.1
+  ],
+  "note": "Umzingelung amb2, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb2_mine",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   445.0,
+   -840.0,
+   700.0
+  ],
+  "note": "Freie ebene Fläche (Radius 30 BG = 56 cm) für eine Timed Mine"
+ },
+ {
+  "name": "O7_amb2_view",
+  "alias": "",
+  "room": "D4a",
+  "room_id": 90,
+  "role": "rescue_view",
+  "kind": "pad",
+  "pos": [
+   -49.0,
+   -453.0,
+   780.0
+  ],
+  "note": "Rettungs-Sichtpunkt neben der Schachtöffnung O7_amb2_grate (D4a über G1)"
+ },
+ {
+  "name": "O7_amb3_kneel",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "kneel",
+  "kind": "pad",
+  "pos": [
+   60.0,
+   -420.0,
+   -250.0
+  ],
+  "note": "Kniepunkt des Gefangenen (SURRENDER_KNEEL, ID 48) = Umzingelungspunkt, Ladezone der Lagerhalle (E-1)"
+ },
+ {
+  "name": "O7_amb3_brake",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "brake",
+  "kind": "pad",
+  "pos": [
+   60.0,
+   -420.0,
+   -174.5
+  ],
+  "note": "Brems-Ansatzpunkt: 140 cm (75,5 BG) vor dem Kniepunkt, gerade und eben"
+ },
+ {
+  "name": "O7_amb3_guard1",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   151.9,
+   -420.0,
+   -158.1
+  ],
+  "note": "Umzingelung amb3, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb3_guard2",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   -31.9,
+   -420.0,
+   -158.1
+  ],
+  "note": "Umzingelung amb3, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb3_guard3",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   -31.9,
+   -420.0,
+   -341.9
+  ],
+  "note": "Umzingelung amb3, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb3_guard4",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "surround",
+  "kind": "pad",
+  "pos": [
+   151.9,
+   -420.0,
+   -341.9
+  ],
+  "note": "Umzingelung amb3, Blick auf den Kniepunkt"
+ },
+ {
+  "name": "O7_amb3_mine",
+  "alias": "",
+  "room": "A3",
+  "room_id": 37,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   130.0,
+   -420.0,
+   -250.0
+  ],
+  "note": "Freie ebene Fläche (Radius 30 BG = 56 cm) für eine Timed Mine"
+ },
+ {
+  "name": "O7_amb3_view",
+  "alias": "",
+  "room": "D2",
+  "room_id": 80,
+  "role": "rescue_view",
+  "kind": "pad",
+  "pos": [
+   -219.0,
+   -153.0,
+   -307.5
+  ],
+  "note": "Rettungs-Sichtpunkt neben der Schachtöffnung O7_amb3_grate (D2 über A3)"
+ },
+ {
+  "name": "S3_start",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "start",
+  "kind": "pad",
+  "pos": [
+   -1900.0,
+   340.0,
+   1035.0
+  ],
+  "note": "Bond-Start am Seilfuß, Blick zum Turmgitter"
+ },
+ {
+  "name": "S3_rope_foot",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "anchor",
+  "kind": "pad",
+  "pos": [
+   -1900.0,
+   340.0,
+   1055.0
+  ],
+  "note": "Seilfuß (Bodenkontakt, Seilring)"
+ },
+ {
+  "name": "S3_rope_top",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "pad",
+  "kind": "pad",
+  "pos": [
+   -1900.0,
+   692.0,
+   1131.0
+  ],
+  "note": "Seil-Anker auf der Felskrone (Rand)"
+ },
+ {
+  "name": "S3_smoker",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "post",
+  "kind": "pad",
+  "pos": [
+   -1790.0,
+   340.0,
+   740.0
+  ],
+  "note": "rauchende Wache (00/007), Blick weg vom Seil"
+ },
+ {
+  "name": "S3_tower_drop",
+  "alias": "",
+  "room": "S3T",
+  "room_id": 66,
+  "role": "pad",
+  "kind": "pad",
+  "pos": [
+   -1900.0,
+   258.0,
+   800.0
+  ],
+  "note": "Boden Turmschacht nach dem Fall (82 BG)"
+ },
+ {
+  "name": "S3_hub",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "search",
+  "kind": "pad",
+  "pos": [
+   -1900.0,
+   340.0,
+   950.0
+  ],
+  "note": "Kessel-Mitte (kein Wegnetz, nur Suchpunkt)"
+ },
+ {
+  "name": "B3_icam0",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1780.0,
+   430.0,
+   900.0
+  ],
+  "note": "Bond am Seil"
+ },
+ {
+  "name": "B3_icam0b",
+  "alias": "",
+  "room": "S3K",
+  "room_id": 65,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1900.0,
+   420.0,
+   920.0
+  ],
+  "note": "Turmgitter von außen"
+ },
+ {
+  "name": "B3_icam1",
+  "alias": "",
+  "room": "S3T",
+  "room_id": 66,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1890.0,
+   287.0,
+   780.0
+  ],
+  "note": "Turmschacht unten, Blick in den Kriechschacht"
+ },
+ {
+  "name": "B3_icam2",
+  "alias": "",
+  "room": "D0a",
+  "room_id": 67,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1838.0,
+   287.0,
+   780.0
+  ],
+  "note": "Schachtmund Ostwand Turm"
+ },
+ {
+  "name": "B3_icam4",
+  "alias": "",
+  "room": "D0k",
+  "room_id": 68,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1760.0,
+   287.0,
+   740.0
+  ],
+  "note": "Blick durch W1_grate_obs"
+ },
+ {
+  "name": "B3_icam5",
+  "alias": "",
+  "room": "D0b",
+  "room_id": 69,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1720.0,
+   287.0,
+   640.0
+  ],
+  "note": "Kurve Südast"
+ },
+ {
+  "name": "B3_icam6",
+  "alias": "",
+  "room": "D0b",
+  "room_id": 69,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1720.0,
+   287.0,
+   600.0
+  ],
+  "note": "über Wand W1/W4"
+ },
+ {
+  "name": "B3_icam7",
+  "alias": "",
+  "room": "D0b",
+  "room_id": 69,
+  "role": "intro_cam",
+  "kind": "pad",
+  "pos": [
+   -1720.0,
+   287.0,
+   550.0
+  ],
+  "note": "Blick auf W4_grate_exit"
+ },
+ {
+  "name": "W1_talk1",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "post",
+  "kind": "pad",
+  "pos": [
+   -1590.0,
+   93.0,
+   700.0
+  ],
+  "note": "Startgruppe W1"
+ },
+ {
+  "name": "W1_talk2",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "post",
+  "kind": "pad",
+  "pos": [
+   -1590.0,
+   93.0,
+   780.0
+  ],
+  "note": "Startgruppe W1"
+ },
+ {
+  "name": "W1_round1",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "patrol",
+  "kind": "pad",
+  "pos": [
+   -1560.0,
+   93.0,
+   650.0
+  ],
+  "note": "Startgruppe W1"
+ },
+ {
+  "name": "W1_round2",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "patrol",
+  "kind": "pad",
+  "pos": [
+   -1585.0,
+   93.0,
+   830.0
+  ],
+  "note": "Startgruppe W1"
+ },
+ {
+  "name": "W1_round3",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "patrol",
+  "kind": "pad",
+  "pos": [
+   -1650.0,
+   93.0,
+   830.0
+  ],
+  "note": "Startgruppe W1"
+ },
+ {
+  "name": "W1_round4",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "patrol",
+  "kind": "pad",
+  "pos": [
+   -1650.0,
+   93.0,
+   650.0
+  ],
+  "note": "Startgruppe W1"
+ },
+ {
+  "name": "W1_view",
+  "alias": "",
+  "room": "D0k",
+  "room_id": 68,
+  "role": "view",
+  "kind": "pad",
+  "pos": [
+   -1764.0,
+   258.0,
+   737.5
+  ],
+  "note": "Bond geduckt am Beobachtungsgitter"
+ },
+ {
+  "name": "W4_drop",
+  "alias": "",
+  "room": "W4",
+  "room_id": 4,
+  "role": "landing",
+  "kind": "pad",
+  "pos": [
+   -1720.0,
+   112.6,
+   504.0
+  ],
+  "note": "Landepunkt unter W4_grate_exit (Schneehaufen)"
+ },
+ {
+  "name": "W4_cover",
+  "alias": "",
+  "room": "W4",
+  "room_id": 4,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   -1660.0,
+   93.0,
+   560.0
+  ],
+  "note": "Deckung vor der W4-Tür"
+ },
+ {
+  "name": "Z1_view_a",
+  "alias": "",
+  "room": "D6c",
+  "room_id": 102,
+  "role": "view",
+  "kind": "pad",
+  "pos": [
+   -1016.0,
+   -1063.0,
+   55.0
+  ],
+  "note": "Bond geduckt neben der Öffnung Z1_grate_a"
+ },
+ {
+  "name": "Z1_view_b",
+  "alias": "",
+  "room": "D6d",
+  "room_id": 104,
+  "role": "view",
+  "kind": "pad",
+  "pos": [
+   -1150.0,
+   -1063.0,
+   571.0
+  ],
+  "note": "Bond geduckt neben der Öffnung Z1_grate_b"
+ },
+ {
+  "name": "Z1_mine_a",
+  "alias": "",
+  "room": "D6c",
+  "room_id": 102,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   -1002.0,
+   -1063.0,
+   107.0
+  ],
+  "note": "Mine-Landepunkt im Schacht"
+ },
+ {
+  "name": "Z1_mine_b",
+  "alias": "",
+  "room": "D6d",
+  "room_id": 104,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   -1098.0,
+   -1063.0,
+   560.0
+  ],
+  "note": "Mine-Landepunkt im Schacht"
+ },
+ {
+  "name": "O7_amb1_mine_up",
+  "alias": "",
+  "room": "D6",
+  "room_id": 99,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   -1128.0,
+   -1095.0,
+   -489.0
+  ],
+  "note": "Mine-Landepunkt im Schacht (amb1)"
+ },
+ {
+  "name": "O7_amb2_mine_up",
+  "alias": "",
+  "room": "D4a",
+  "room_id": 90,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   -49.0,
+   -453.0,
+   840.0
+  ],
+  "note": "Mine-Landepunkt im Schacht (amb2)"
+ },
+ {
+  "name": "O7_amb3_mine_up",
+  "alias": "",
+  "room": "D2",
+  "room_id": 80,
+  "role": "mine",
+  "kind": "pad",
+  "pos": [
+   -219.0,
+   -153.0,
+   -247.5
+  ],
+  "note": "Mine-Landepunkt im Schacht (amb3)"
+ },
+ {
+  "name": "G9_workbench",
+  "alias": "",
+  "room": "G9",
+  "room_id": 48,
+  "role": "idle",
+  "kind": "pad",
+  "pos": [
+   -837.5,
+   -840.0,
+   1726.0
+  ],
+  "note": "Werkbank (Werkstatt G9): Gewehr putzen/durchladen, Blick auf die Arbeitsfläche"
+ },
+ {
+  "name": "W1_locker",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "idle",
+  "kind": "pad",
+  "pos": [
+   -1559.8,
+   93.0,
+   831.8
+  ],
+  "note": "W1-Spind: kramen; Spindtür Scharnier links (Süd, -z), öffnet nach außen zur Wache hin, schwenkt nach Süden"
+ },
+ {
+  "name": "W2_coldcorner",
+  "alias": "",
+  "room": "W2",
+  "room_id": 2,
+  "role": "idle",
+  "kind": "pad",
+  "pos": [
+   -1903.5,
+   93.0,
+   844.5
+  ],
+  "note": "kalte Ecke unter dem Ansaugturm (Kessel-Eingang, W2 Nordwand): Händereiben, Blick zur W1-Tür"
+ },
+ {
+  "name": "K1_front",
+  "alias": "",
+  "room": "K4",
+  "room_id": 22,
+  "role": "idle",
+  "kind": "pad",
+  "pos": [
+   -1580.0,
+   -420.0,
+   340.0
+  ],
+  "note": "vor der Mannschaftsunterkunft K1 (Tür T33, K4-Seite), Blick zur Tür"
+ },
+ {
+  "name": "B3_cover_L1",
+  "alias": "",
+  "room": "L1",
+  "room_id": 30,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   1055.0,
+   -420.0,
+   1570.0
+  ],
+  "note": "Deckung hinter Einbau (56 BG hoch) mit Blick auf T41"
+ },
+ {
+  "name": "B3_cover_G1",
+  "alias": "",
+  "room": "G1",
+  "room_id": 42,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   636.8,
+   -840.0,
+   133.6
+  ],
+  "note": "Deckung hinter Einbau (56 BG hoch) mit Blick auf T63"
+ },
+ {
+  "name": "B3_cover_B1",
+  "alias": "",
+  "room": "B1",
+  "room_id": 62,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   710.8,
+   -1260.0,
+   623.0
+  ],
+  "note": "Deckung hinter Einbau (56 BG hoch) mit Blick auf T75"
+ },
+ {
+  "name": "B3_cover_G5",
+  "alias": "",
+  "room": "G5",
+  "room_id": 46,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   -649.4,
+   -840.0,
+   1840.7
+  ],
+  "note": "Deckung hinter Einbau (140 BG hoch) mit Blick auf T58"
+ },
+ {
+  "name": "B3_cover_A1",
+  "alias": "",
+  "room": "A1",
+  "room_id": 35,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   406.0,
+   -420.0,
+   645.0
+  ],
+  "note": "Deckung hinter dem Kistenstapel (56 BG hoch) mit Blick auf A1_grate_exit (v8.3.2: weg vom MG-Platz)"
+ },
+ {
+  "name": "B3_cover_G2",
+  "alias": "",
+  "room": "G2",
+  "room_id": 43,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   1235.0,
+   -840.0,
+   560.0
+  ],
+  "note": "Deckung hinter Einbau (50 BG hoch) mit Blick auf T54"
+ },
+ {
+  "name": "B3_cover_D1",
+  "alias": "",
+  "room": "D1",
+  "room_id": 61,
+  "role": "cover",
+  "kind": "pad",
+  "pos": [
+   606.0,
+   -1260.0,
+   159.1
+  ],
+  "note": "Deckung hinter Einbau (120 BG hoch) mit Blick auf T71"
+ },
+ {
+  "name": "W1_lightgive_taker",
+  "alias": "",
+  "room": "W1",
+  "room_id": 1,
+  "role": "idle",
+  "kind": "pad",
+  "pos": [
+   -1596.5,
+   93.0,
+   733.4
+  ],
+  "note": "Nehmer beim Feuer-Geben (Anim 68), Geber W1_talk1 (Anim 67), Offset (-6.47, 0, 33.44) im Geber-Rahmen, 180 Grad gedreht"
+ }
+]

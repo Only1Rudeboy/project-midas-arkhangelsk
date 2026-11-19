@@ -1,0 +1,109 @@
+{
+ "area": {
+  "stock_interior_stan": 4987140,
+  "stock_incl_exterior": 18703738,
+  "new_stan": 14870042,
+  "ratio_vs_interior": 2.98,
+  "new_floor_plan": 18328110,
+  "ratio_plan": 3.68,
+  "per_layer": {
+   "E0": 971724,
+   "Treppen": 979560,
+   "E-1": 6709236,
+   "E-2": 4185168,
+   "E-3": 2024354
+  }
+ },
+ "budget": {
+  "rooms_new": 67,
+  "room_ids": "70..136",
+  "tris_total": 28192,
+  "vtx_total": 55326,
+  "tris_max_room": [
+   "Z1",
+   {
+    "tris": 1406,
+    "vtx": 2788
+   }
+  ],
+  "stock_tris_max_room": 746,
+  "portals_stock": 75,
+  "portals_new": 102,
+  "portals_total": 177,
+  "portals_max_per_room": 7,
+  "dl_bytes_max": 5176
+ },
+ "reach": {
+  "rooms": 67,
+  "room_graph_edges": 96,
+  "independent_loops": 29,
+  "dead_end_rooms": [
+   "A4",
+   "G4",
+   "G7",
+   "K3",
+   "M3",
+   "M7",
+   "O3",
+   "O4",
+   "Z2"
+  ],
+  "stock_entries": [
+   7,
+   8,
+   60
+  ],
+  "all_tiles_reachable": true,
+  "layers": [
+   "E-1",
+   "E-2",
+   "E-3",
+   "E0",
+   "stair"
+  ]
+ },
+ "ceiling": {
+  "max_new_y": 251.0,
+  "wings": {
+   "W": {
+    "stock": "stock60",
+    "limit": 251.0,
+    "max": 251.0
+   },
+   "E": {
+    "stock": "stock7",
+    "limit": 278.0,
+    "max": 239.0
+   },
+   "S": {
+    "stock": "stock8",
+    "limit": 278.0,
+    "max": 239.0
+   }
+  }
+ },
+ "stan": {
+  "tiles": 1772,
+  "points": {
+   "3": 966,
+   "4": 384,
+   "5": 270,
+   "6": 113,
+   "7": 31,
+   "8": 8
+  },
+  "bridges": 6,
+  "bytes": 68120,
+  "stock_tiles_touched": [
+   327,
+   1032,
+   1046
+  ]
+ },
+ "overlap": {
+  "new_new": 0,
+  "new_in_stock_aabb": 0,
+  "terrain_hits": 0,
+  "min_gap_below_terrain": 170.0
+ }
+}

@@ -1,0 +1,110 @@
+{
+  "name": "guard_flinch_chest",
+  "symbol": "port_anim_guard_flinch_chest",
+  "init_fn": "portAnimGuardFlinchChestInit",
+  "comment": "Non-lethal chest flinch: a short torso recoil, then recovery to idle. Not a death anim.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 8,
+      "ddeg": {
+        "BASE": [
+          -5,
+          0,
+          3
+        ],
+        "BACK": [
+          -5,
+          0,
+          1
+        ],
+        "NECK": [
+          -6,
+          3,
+          1
+        ],
+        "RT_SHOULDER": [
+          12,
+          -10,
+          -6
+        ],
+        "LF_SHOULDER": [
+          12,
+          10,
+          6
+        ],
+        "RT_HIP": [
+          0,
+          -4,
+          0
+        ],
+        "LF_HIP": [
+          0,
+          4,
+          0
+        ]
+      },
+      "root_yaw_deg": 1,
+      "pin": "ankles",
+      "ease": "ease_out"
+    },
+    {
+      "f": 18,
+      "ddeg": {
+        "BASE": [
+          -3,
+          0,
+          1
+        ],
+        "BACK": [
+          -2,
+          0,
+          0
+        ],
+        "NECK": [
+          -2,
+          1,
+          0
+        ],
+        "RT_SHOULDER": [
+          5,
+          -4,
+          -3
+        ],
+        "LF_SHOULDER": [
+          5,
+          4,
+          3
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 32,
+      "ddeg": {
+        "BASE": [
+          -1,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in"
+    },
+    {
+      "f": 44,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    }
+  ]
+}

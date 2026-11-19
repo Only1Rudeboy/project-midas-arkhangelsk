@@ -1,0 +1,1214 @@
+{
+ "note": "Bunker 3 Türkürzung: Einträge in dieser Reihenfolge abschneiden (door_cut.py apply N | --props P). Rahmen-IDs = aktuelle Nummerierung (TUEREN.md).",
+ "leaves_uncut": 154,
+ "doors": 77,
+ "protected": 45,
+ "steps": [
+  {
+   "id": "T12",
+   "lidx": 10,
+   "a": "O3",
+   "b": "O2",
+   "kind": "remove",
+   "saves": 2,
+   "tier": 1,
+   "why": "obere Treppenhaustür O3 → Galerie O2: das Treppenhaus ist Durchgangsraum; die untere Tür T13 (Posten O2_post1) bleibt",
+   "impact": {
+    "text": "Sicht: Durchblick O3↔O2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten O2_gallery (358 BG); Helligkeit 0.66; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.66,
+    "nearest_post": "O2_gallery"
+   },
+   "n": 1,
+   "cum": 2
+  },
+  {
+   "id": "T23",
+   "lidx": 18,
+   "a": "U5a",
+   "b": "U5b",
+   "kind": "remove",
+   "saves": 2,
+   "tier": 1,
+   "why": "Mitteltür im Zentralstollen: U5a und U5b sind ein durchgehender Gang, die Tür teilt ihn nur optisch",
+   "impact": {
+    "text": "Sicht: Durchblick U5a↔U5b dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (); nächster Posten U5a_guard4 (137 BG); Helligkeit 0.32; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.32,
+    "nearest_post": "U5a_guard4"
+   },
+   "n": 2,
+   "cum": 4
+  },
+  {
+   "id": "T50",
+   "lidx": 57,
+   "a": "T2",
+   "b": "U2",
+   "kind": "remove",
+   "saves": 2,
+   "tier": 1,
+   "why": "Treppenhaus T2 → Nordstollen U2: Treppen-Durchgang; die zweite Treppentür T51 (T2/V1) bleibt",
+   "impact": {
+    "text": "Sicht: Durchblick T2↔U2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten U2_guard1 (336 BG); Helligkeit 0.59; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.59,
+    "nearest_post": "U2_guard1"
+   },
+   "n": 3,
+   "cum": 6
+  },
+  {
+   "id": "T64",
+   "lidx": 71,
+   "a": "G8",
+   "b": "G10",
+   "kind": "remove",
+   "saves": 2,
+   "tier": 1,
+   "why": "Labyrinth G8 → Verbindungsgang G10: Übergang zwischen zwei Durchgangsräumen, G10 bleibt über T63/G9 abgeschlossen",
+   "impact": {
+    "text": "Sicht: Durchblick G8↔G10 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten G10_guard1 (126 BG); Helligkeit 0.21; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.21,
+    "nearest_post": "G10_guard1"
+   },
+   "n": 4,
+   "cum": 8
+  },
+  {
+   "id": "T06",
+   "lidx": 2,
+   "a": "W2",
+   "b": "W3",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur W2–W3: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten W3_guard1 (104 BG); Helligkeit 0.75; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.75,
+    "nearest_post": "W3_guard1"
+   },
+   "n": 5,
+   "cum": 9
+  },
+  {
+   "id": "T08",
+   "lidx": 5,
+   "a": "W5",
+   "b": "W2",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur W5–W2: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten W2_guard1 (126 BG); Helligkeit 0.46; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.46,
+    "nearest_post": "W2_guard1"
+   },
+   "n": 6,
+   "cum": 10
+  },
+  {
+   "id": "T20",
+   "lidx": 30,
+   "a": "U3a",
+   "b": "K4",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur U3a–K4: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten K4_guard1 (132 BG); Helligkeit 0.62; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.62,
+    "nearest_post": "K4_guard1"
+   },
+   "n": 7,
+   "cum": 11
+  },
+  {
+   "id": "T25",
+   "lidx": 48,
+   "a": "U5b",
+   "b": "L5",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur U5b–L5: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten U5b_guard2 (111 BG); Helligkeit 0.67; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.67,
+    "nearest_post": "U5b_guard2"
+   },
+   "n": 8,
+   "cum": 12
+  },
+  {
+   "id": "T30",
+   "lidx": 25,
+   "a": "K1",
+   "b": "U6a",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur K1–U6a: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (); nächster Posten K1_guard2 (104 BG); Helligkeit 0.49; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.49,
+    "nearest_post": "K1_guard2"
+   },
+   "n": 9,
+   "cum": 13
+  },
+  {
+   "id": "T31",
+   "lidx": 26,
+   "a": "K1",
+   "b": "K2",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur K1–K2: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten K1_guard2 (123 BG); Helligkeit 0.66; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.66,
+    "nearest_post": "K1_guard2"
+   },
+   "n": 10,
+   "cum": 14
+  },
+  {
+   "id": "T32",
+   "lidx": 27,
+   "a": "K2",
+   "b": "U6a",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur K2–U6a: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (); nächster Posten K2_guard2 (109 BG); Helligkeit 0.58; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.58,
+    "nearest_post": "K2_guard2"
+   },
+   "n": 11,
+   "cum": 15
+  },
+  {
+   "id": "T39",
+   "lidx": 38,
+   "a": "M2",
+   "b": "M3",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur M2–M3: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten M2_guard2 (107 BG); Helligkeit 0.57; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.57,
+    "nearest_post": "M2_guard2"
+   },
+   "n": 12,
+   "cum": 16
+  },
+  {
+   "id": "T40",
+   "lidx": 39,
+   "a": "M6",
+   "b": "U2",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur M6–U2: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (); nächster Posten U2_guard1 (146 BG); Helligkeit 0.72; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.72,
+    "nearest_post": "U2_guard1"
+   },
+   "n": 13,
+   "cum": 17
+  },
+  {
+   "id": "T55",
+   "lidx": 73,
+   "a": "V2",
+   "b": "G8",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur V2–G8: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten V2_sniper1 (75 BG); Helligkeit 0.35; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.35,
+    "nearest_post": "V2_sniper1"
+   },
+   "n": 14,
+   "cum": 18
+  },
+  {
+   "id": "T63",
+   "lidx": 70,
+   "a": "G8",
+   "b": "G9",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur G8–G9: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten G9_guard1 (284 BG); Helligkeit 0.41; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.41,
+    "nearest_post": "G9_guard1"
+   },
+   "n": 15,
+   "cum": 19
+  },
+  {
+   "id": "T67",
+   "lidx": 77,
+   "a": "T4",
+   "b": "G8",
+   "kind": "single",
+   "saves": 1,
+   "tier": 1,
+   "why": "Nebenraum/Nebenflur T4–G8: Doppel → Einzeltür",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick; nächster Posten G8a_patrol2 (75 BG); Helligkeit 0.39; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.39,
+    "nearest_post": "G8a_patrol2"
+   },
+   "n": 16,
+   "cum": 20
+  },
+  {
+   "id": "T09",
+   "lidx": 6,
+   "a": "W5",
+   "b": "U1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C03); nächster Posten U1_sniper1 (75 BG); Helligkeit 0.42; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.42,
+    "nearest_post": "U1_sniper1"
+   },
+   "n": 17,
+   "cum": 21
+  },
+  {
+   "id": "T15",
+   "lidx": 15,
+   "a": "U1",
+   "b": "U3a",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C03); nächster Posten U1_sniper1 (111 BG); Helligkeit 0.64; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.64,
+    "nearest_post": "U1_sniper1"
+   },
+   "n": 18,
+   "cum": 22
+  },
+  {
+   "id": "T16",
+   "lidx": 20,
+   "a": "U1",
+   "b": "U6a",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C03); nächster Posten U6a_sniper1 (75 BG); Helligkeit 0.53; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.53,
+    "nearest_post": "U6a_sniper1"
+   },
+   "n": 19,
+   "cum": 23
+  },
+  {
+   "id": "T17",
+   "lidx": 24,
+   "a": "U1",
+   "b": "K1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C03); nächster Posten K1_guard1 (223 BG); Helligkeit 0.61; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.61,
+    "nearest_post": "K1_guard1"
+   },
+   "n": 20,
+   "cum": 24
+  },
+  {
+   "id": "T18",
+   "lidx": 36,
+   "a": "U1",
+   "b": "M1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C03, C07); nächster Posten M1_post1 (143 BG); Helligkeit 0.61; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03",
+     "C07"
+    ],
+    "lum": 0.61,
+    "nearest_post": "M1_post1"
+   },
+   "n": 21,
+   "cum": 25
+  },
+  {
+   "id": "T19",
+   "lidx": 40,
+   "a": "U1",
+   "b": "M6",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C03); nächster Posten M6_guard1 (134 BG); Helligkeit 0.63; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.63,
+    "nearest_post": "M6_guard1"
+   },
+   "n": 22,
+   "cum": 26
+  },
+  {
+   "id": "T21",
+   "lidx": 32,
+   "a": "U3a",
+   "b": "K6",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick (Kamera im Raum: C09); nächster Posten U3a_guard2 (160 BG); Helligkeit 0.66; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [
+     "C09"
+    ],
+    "lum": 0.66,
+    "nearest_post": "U3a_guard2"
+   },
+   "n": 23,
+   "cum": 27
+  },
+  {
+   "id": "T26",
+   "lidx": 35,
+   "a": "U6a",
+   "b": "M1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C07); nächster Posten U6a_guard2 (185 BG); Helligkeit 0.61; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C07"
+    ],
+    "lum": 0.61,
+    "nearest_post": "U6a_guard2"
+   },
+   "n": 24,
+   "cum": 28
+  },
+  {
+   "id": "T28",
+   "lidx": 42,
+   "a": "U6b",
+   "b": "L2",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C04); nächster Posten L2_guard1 (99 BG); Helligkeit 0.66; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C04"
+    ],
+    "lum": 0.66,
+    "nearest_post": "L2_guard1"
+   },
+   "n": 25,
+   "cum": 29
+  },
+  {
+   "id": "T36",
+   "lidx": 33,
+   "a": "K6",
+   "b": "U5a",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C09); nächster Posten U5a_guard1 (157 BG); Helligkeit 0.75; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C09"
+    ],
+    "lum": 0.75,
+    "nearest_post": "U5a_guard1"
+   },
+   "n": 26,
+   "cum": 30
+  },
+  {
+   "id": "T37",
+   "lidx": 34,
+   "a": "K6",
+   "b": "K4",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C09); nächster Posten K6_guard4 (170 BG); Helligkeit 0.51; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C09"
+    ],
+    "lum": 0.51,
+    "nearest_post": "K6_guard4"
+   },
+   "n": 27,
+   "cum": 31
+  },
+  {
+   "id": "T38",
+   "lidx": 37,
+   "a": "M1",
+   "b": "M2",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick (Kamera im Raum: C07); nächster Posten M1_guard2 (161 BG); Helligkeit 0.55; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [
+     "C07"
+    ],
+    "lum": 0.55,
+    "nearest_post": "M1_guard2"
+   },
+   "n": 28,
+   "cum": 32
+  },
+  {
+   "id": "T44",
+   "lidx": 49,
+   "a": "L5",
+   "b": "L1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C08); nächster Posten L5_guard2 (192 BG); Helligkeit 0.53; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C08"
+    ],
+    "lum": 0.53,
+    "nearest_post": "L5_guard2"
+   },
+   "n": 29,
+   "cum": 33
+  },
+  {
+   "id": "T52",
+   "lidx": 74,
+   "a": "V1",
+   "b": "G7",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C10); nächster Posten V1_guard1 (118 BG); Helligkeit 0.58; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C10"
+    ],
+    "lum": 0.58,
+    "nearest_post": "V1_guard1"
+   },
+   "n": 30,
+   "cum": 34
+  },
+  {
+   "id": "T54",
+   "lidx": 61,
+   "a": "V2",
+   "b": "G1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; nicht im Kamerablick (Kamera im Raum: C11); nächster Posten V2_guard3 (121 BG); Helligkeit 0.64; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": false,
+    "cams_in_rooms": [
+     "C11"
+    ],
+    "lum": 0.64,
+    "nearest_post": "V2_guard3"
+   },
+   "n": 31,
+   "cum": 35
+  },
+  {
+   "id": "T61",
+   "lidx": 68,
+   "a": "G6",
+   "b": "V1",
+   "kind": "single",
+   "saves": 1,
+   "tier": 2,
+   "why": "Kameraraum (kein Ziel/Alarm): Doppel → Einzeltür – nur mit Rudis Freigabe",
+   "impact": {
+    "text": "Sicht: Öffnung 60 statt 120 BG, offen 48 statt 96 BG Lücke – schmalerer Durchblick; geschlossen unverändert; Tür im Kamerablick (C10); nächster Posten G6_guard2 (130 BG); Helligkeit 0.62; Lärm: 1 Flügel statt 2 (gleicher Stock-Sound); Hören unverändert (chr.c:3944); Durchgang: Bond (Radius 30) und Wache (20) passen durch 48 BG = 89 cm, eine Figur zur Zeit",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C10"
+    ],
+    "lum": 0.62,
+    "nearest_post": "G6_guard2"
+   },
+   "n": 32,
+   "cum": 36
+  },
+  {
+   "id": "T06",
+   "lidx": 2,
+   "a": "W2",
+   "b": "W3",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick W2↔W3 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten W3_guard1 (104 BG); Helligkeit 0.75; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.75,
+    "nearest_post": "W3_guard1"
+   },
+   "n": 33,
+   "cum": 37
+  },
+  {
+   "id": "T08",
+   "lidx": 5,
+   "a": "W5",
+   "b": "W2",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick W5↔W2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten W2_guard1 (126 BG); Helligkeit 0.46; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.46,
+    "nearest_post": "W2_guard1"
+   },
+   "n": 34,
+   "cum": 38
+  },
+  {
+   "id": "T20",
+   "lidx": 30,
+   "a": "U3a",
+   "b": "K4",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U3a↔K4 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten K4_guard1 (132 BG); Helligkeit 0.62; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.62,
+    "nearest_post": "K4_guard1"
+   },
+   "n": 35,
+   "cum": 39
+  },
+  {
+   "id": "T25",
+   "lidx": 48,
+   "a": "U5b",
+   "b": "L5",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U5b↔L5 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten U5b_guard2 (111 BG); Helligkeit 0.67; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.67,
+    "nearest_post": "U5b_guard2"
+   },
+   "n": 36,
+   "cum": 40
+  },
+  {
+   "id": "T30",
+   "lidx": 25,
+   "a": "K1",
+   "b": "U6a",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick K1↔U6a dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (); nächster Posten K1_guard2 (104 BG); Helligkeit 0.49; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.49,
+    "nearest_post": "K1_guard2"
+   },
+   "n": 37,
+   "cum": 41
+  },
+  {
+   "id": "T31",
+   "lidx": 26,
+   "a": "K1",
+   "b": "K2",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick K1↔K2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten K1_guard2 (123 BG); Helligkeit 0.66; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.66,
+    "nearest_post": "K1_guard2"
+   },
+   "n": 38,
+   "cum": 42
+  },
+  {
+   "id": "T32",
+   "lidx": 27,
+   "a": "K2",
+   "b": "U6a",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick K2↔U6a dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (); nächster Posten K2_guard2 (109 BG); Helligkeit 0.58; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.58,
+    "nearest_post": "K2_guard2"
+   },
+   "n": 39,
+   "cum": 43
+  },
+  {
+   "id": "T39",
+   "lidx": 38,
+   "a": "M2",
+   "b": "M3",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick M2↔M3 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten M2_guard2 (107 BG); Helligkeit 0.57; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.57,
+    "nearest_post": "M2_guard2"
+   },
+   "n": 40,
+   "cum": 44
+  },
+  {
+   "id": "T40",
+   "lidx": 39,
+   "a": "M6",
+   "b": "U2",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick M6↔U2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (); nächster Posten U2_guard1 (146 BG); Helligkeit 0.72; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [],
+    "lum": 0.72,
+    "nearest_post": "U2_guard1"
+   },
+   "n": 41,
+   "cum": 45
+  },
+  {
+   "id": "T55",
+   "lidx": 73,
+   "a": "V2",
+   "b": "G8",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick V2↔G8 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten V2_sniper1 (75 BG); Helligkeit 0.35; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.35,
+    "nearest_post": "V2_sniper1"
+   },
+   "n": 42,
+   "cum": 46
+  },
+  {
+   "id": "T63",
+   "lidx": 70,
+   "a": "G8",
+   "b": "G9",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick G8↔G9 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten G9_guard1 (284 BG); Helligkeit 0.41; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.41,
+    "nearest_post": "G9_guard1"
+   },
+   "n": 43,
+   "cum": 47
+  },
+  {
+   "id": "T67",
+   "lidx": 77,
+   "a": "T4",
+   "b": "G8",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel der Einzeltür (Durchgang 60 BG) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick T4↔G8 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick; nächster Posten G8a_patrol2 (75 BG); Helligkeit 0.39; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [],
+    "lum": 0.39,
+    "nearest_post": "G8a_patrol2"
+   },
+   "n": 44,
+   "cum": 48
+  },
+  {
+   "id": "T09",
+   "lidx": 6,
+   "a": "W5",
+   "b": "U1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick W5↔U1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C03); nächster Posten U1_sniper1 (75 BG); Helligkeit 0.42; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.42,
+    "nearest_post": "U1_sniper1"
+   },
+   "n": 45,
+   "cum": 49
+  },
+  {
+   "id": "T15",
+   "lidx": 15,
+   "a": "U1",
+   "b": "U3a",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U1↔U3a dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C03); nächster Posten U1_sniper1 (111 BG); Helligkeit 0.64; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.64,
+    "nearest_post": "U1_sniper1"
+   },
+   "n": 46,
+   "cum": 50
+  },
+  {
+   "id": "T16",
+   "lidx": 20,
+   "a": "U1",
+   "b": "U6a",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U1↔U6a dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C03); nächster Posten U6a_sniper1 (75 BG); Helligkeit 0.53; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.53,
+    "nearest_post": "U6a_sniper1"
+   },
+   "n": 47,
+   "cum": 51
+  },
+  {
+   "id": "T17",
+   "lidx": 24,
+   "a": "U1",
+   "b": "K1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U1↔K1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C03); nächster Posten K1_guard1 (223 BG); Helligkeit 0.61; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.61,
+    "nearest_post": "K1_guard1"
+   },
+   "n": 48,
+   "cum": 52
+  },
+  {
+   "id": "T18",
+   "lidx": 36,
+   "a": "U1",
+   "b": "M1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U1↔M1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C03, C07); nächster Posten M1_post1 (143 BG); Helligkeit 0.61; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03",
+     "C07"
+    ],
+    "lum": 0.61,
+    "nearest_post": "M1_post1"
+   },
+   "n": 49,
+   "cum": 53
+  },
+  {
+   "id": "T19",
+   "lidx": 40,
+   "a": "U1",
+   "b": "M6",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U1↔M6 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C03); nächster Posten M6_guard1 (134 BG); Helligkeit 0.63; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C03"
+    ],
+    "lum": 0.63,
+    "nearest_post": "M6_guard1"
+   },
+   "n": 50,
+   "cum": 54
+  },
+  {
+   "id": "T21",
+   "lidx": 32,
+   "a": "U3a",
+   "b": "K6",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U3a↔K6 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick (Kamera im Raum: C09); nächster Posten U3a_guard2 (160 BG); Helligkeit 0.66; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [
+     "C09"
+    ],
+    "lum": 0.66,
+    "nearest_post": "U3a_guard2"
+   },
+   "n": 51,
+   "cum": 55
+  },
+  {
+   "id": "T26",
+   "lidx": 35,
+   "a": "U6a",
+   "b": "M1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U6a↔M1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C07); nächster Posten U6a_guard2 (185 BG); Helligkeit 0.61; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C07"
+    ],
+    "lum": 0.61,
+    "nearest_post": "U6a_guard2"
+   },
+   "n": 52,
+   "cum": 56
+  },
+  {
+   "id": "T28",
+   "lidx": 42,
+   "a": "U6b",
+   "b": "L2",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick U6b↔L2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C04); nächster Posten L2_guard1 (99 BG); Helligkeit 0.66; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C04"
+    ],
+    "lum": 0.66,
+    "nearest_post": "L2_guard1"
+   },
+   "n": 53,
+   "cum": 57
+  },
+  {
+   "id": "T36",
+   "lidx": 33,
+   "a": "K6",
+   "b": "U5a",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick K6↔U5a dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C09); nächster Posten U5a_guard1 (157 BG); Helligkeit 0.75; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C09"
+    ],
+    "lum": 0.75,
+    "nearest_post": "U5a_guard1"
+   },
+   "n": 54,
+   "cum": 58
+  },
+  {
+   "id": "T37",
+   "lidx": 34,
+   "a": "K6",
+   "b": "K4",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick K6↔K4 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C09); nächster Posten K6_guard4 (170 BG); Helligkeit 0.51; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C09"
+    ],
+    "lum": 0.51,
+    "nearest_post": "K6_guard4"
+   },
+   "n": 55,
+   "cum": 59
+  },
+  {
+   "id": "T38",
+   "lidx": 37,
+   "a": "M1",
+   "b": "M2",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick M1↔M2 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick (Kamera im Raum: C07); nächster Posten M1_guard2 (161 BG); Helligkeit 0.55; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [
+     "C07"
+    ],
+    "lum": 0.55,
+    "nearest_post": "M1_guard2"
+   },
+   "n": 56,
+   "cum": 60
+  },
+  {
+   "id": "T44",
+   "lidx": 49,
+   "a": "L5",
+   "b": "L1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick L5↔L1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C08); nächster Posten L5_guard2 (192 BG); Helligkeit 0.53; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C08"
+    ],
+    "lum": 0.53,
+    "nearest_post": "L5_guard2"
+   },
+   "n": 57,
+   "cum": 61
+  },
+  {
+   "id": "T52",
+   "lidx": 74,
+   "a": "V1",
+   "b": "G7",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick V1↔G7 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C10); nächster Posten V1_guard1 (118 BG); Helligkeit 0.58; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C10"
+    ],
+    "lum": 0.58,
+    "nearest_post": "V1_guard1"
+   },
+   "n": 58,
+   "cum": 62
+  },
+  {
+   "id": "T54",
+   "lidx": 61,
+   "a": "V2",
+   "b": "G1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick V2↔G1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); nicht im Kamerablick (Kamera im Raum: C11); nächster Posten V2_guard3 (121 BG); Helligkeit 0.64; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": false,
+    "cams_in_rooms": [
+     "C11"
+    ],
+    "lum": 0.64,
+    "nearest_post": "V2_guard3"
+   },
+   "n": 59,
+   "cum": 63
+  },
+  {
+   "id": "T61",
+   "lidx": 68,
+   "a": "G6",
+   "b": "V1",
+   "kind": "remove_rest",
+   "saves": 1,
+   "tier": 3,
+   "why": "letzter Flügel (Kameraraum) – Kahlschlag-Stufe, nur mit Freigabe",
+   "impact": {
+    "text": "Sicht: Durchblick G6↔V1 dauerhaft offen (geschlossene Türen blocken die Wachen-Sicht, chrCanSeeBond CDTYPE_DOORS – entfällt hier); Tür im Kamerablick (C10); nächster Posten G6_guard2 (130 BG); Helligkeit 0.62; Lärm: kein Türgeräusch mehr; Hören der Wachen unverändert (chr.c:3944, nur Abstand zum Schuss); Durchgang frei",
+    "cam_seen": true,
+    "cams_in_rooms": [
+     "C10"
+    ],
+    "lum": 0.62,
+    "nearest_post": "G6_guard2"
+   },
+   "n": 60,
+   "cum": 64
+  }
+ ]
+}

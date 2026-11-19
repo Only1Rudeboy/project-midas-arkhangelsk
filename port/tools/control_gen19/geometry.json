@@ -1,0 +1,461 @@
+{
+ "header": "port/src/port_gen19_geo.h",
+ "header_sha256": "fed96f0f195adf89aabe40dff5ad6386a8194808bea676d56584d99a77124b57",
+ "room19_origin": [
+  -1233.0,
+  180.0,
+  -1316.0
+ ],
+ "room19_stock": {
+  "vtx": 2210,
+  "pri_tris": 1155,
+  "sec_tris": 102,
+  "pri_dl_bytes": 4176,
+  "pri_end": 4160,
+  "stock_dl_fnv": "0xf669fc04"
+ },
+ "old_block": {
+  "tris": 390,
+  "vtx": 727,
+  "components": [
+   [
+    "base plate",
+    [
+     -1572,
+     -1498,
+     0,
+     11,
+     -1371,
+     -1296
+    ]
+   ],
+   [
+    "intake elbow",
+    [
+     -1550,
+     -1466,
+     11,
+     85,
+     -1349,
+     -1318
+    ]
+   ],
+   [
+    "casing",
+    [
+     -1466,
+     -1217,
+     0,
+     156,
+     -1450,
+     -1217
+    ]
+   ],
+   [
+    "coupling",
+    [
+     -1217,
+     -1195,
+     7,
+     70,
+     -1368,
+     -1305
+    ]
+   ],
+   [
+    "cabinet",
+    [
+     -1204,
+     -1002,
+     0,
+     188,
+     -1431,
+     -1231
+    ]
+   ],
+   [
+    "column",
+    [
+     -1111,
+     -1067,
+     181,
+     360,
+     -1335,
+     -1298
+    ]
+   ]
+  ]
+ },
+ "new": {
+  "tris": 11779,
+  "tail_tris": 11779,
+  "vtx": 21443,
+  "parts": 16,
+  "tail_bytes": 38760,
+  "tail_cap": 46960,
+  "vtx_bytes": 343088,
+  "per_part": {
+   "static": {
+    "tris": 9082,
+    "vtx": 16338
+   },
+   "fanE_rotor": {
+    "tris": 336,
+    "vtx": 670
+   },
+   "fanN1_rotor": {
+    "tris": 300,
+    "vtx": 593
+   },
+   "fanN2_rotor": {
+    "tris": 300,
+    "vtx": 593
+   },
+   "fanS1_rotor": {
+    "tris": 300,
+    "vtx": 596
+   },
+   "fanS2_rotor": {
+    "tris": 300,
+    "vtx": 596
+   },
+   "flywheel": {
+    "tris": 768,
+    "vtx": 1416
+   },
+   "lampA": {
+    "tris": 60,
+    "vtx": 85
+   },
+   "lampB": {
+    "tris": 60,
+    "vtx": 85
+   },
+   "lever": {
+    "tris": 92,
+    "vtx": 166
+   },
+   "needle1": {
+    "tris": 25,
+    "vtx": 39
+   },
+   "needle2": {
+    "tris": 25,
+    "vtx": 39
+   },
+   "needle3": {
+    "tris": 25,
+    "vtx": 39
+   },
+   "needle4": {
+    "tris": 25,
+    "vtx": 39
+   },
+   "needle5": {
+    "tris": 25,
+    "vtx": 39
+   },
+   "piston": {
+    "tris": 56,
+    "vtx": 110
+   }
+  },
+  "textures": {
+   "1168": 30,
+   "1009": 6088,
+   "1162": 750,
+   "1166": 2908,
+   "1163": 520,
+   "1164": 128,
+   "1158": 94,
+   "315": 557,
+   "1279": 700,
+   "857": 2,
+   "606": 2
+  },
+  "aabb": [
+   [
+    -1570.0,
+    0.0,
+    -1450.0
+   ],
+   [
+    -1002.05,
+    360.0,
+    -1214.0
+   ]
+  ]
+ },
+ "snapshot_bytes": 426432,
+ "moving": {
+  "piston": {
+   "kind": "translate",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "pivot": [
+    -1505.0,
+    39.0,
+    -1312.0
+   ],
+   "amp": 2.5,
+   "period": 4.0,
+   "what": "Regelventil-Stellzylinder: Kolbenstange hebt/senkt sich +-2.5 (4 s)"
+  },
+  "lever": {
+   "kind": "rotate_linked",
+   "axis": [
+    0,
+    0,
+    1
+   ],
+   "pivot": [
+    -1535.0,
+    39.0,
+    -1312.0
+   ],
+   "arm": 30.0,
+   "link": "piston",
+   "what": "Ventilhebel: dreht um die Spindel, folgt der Kolbenstange (asin(d/30))"
+  },
+  "flywheel": {
+   "kind": "rotate",
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "pivot": [
+    -1206.0,
+    42.0,
+    -1336.5
+   ],
+   "dps": 90.0,
+   "what": "Schwungrad + Welle + Kupplungsflansch, 90 Grad/s um die Wellenachse (X)"
+  },
+  "fanN1_rotor": {
+   "kind": "rotate",
+   "axis": [
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "pivot": [
+    -1145.0,
+    98.0,
+    -1242.6
+   ],
+   "dps": 240.0,
+   "what": "Kuehlluefter fanN1 (6 Fluegel, r 27)"
+  },
+  "fanN2_rotor": {
+   "kind": "rotate",
+   "axis": [
+    -0.0,
+    -0.0,
+    1.0
+   ],
+   "pivot": [
+    -1060.0,
+    98.0,
+    -1242.6
+   ],
+   "dps": 240.0,
+   "what": "Kuehlluefter fanN2 (6 Fluegel, r 27)"
+  },
+  "fanS1_rotor": {
+   "kind": "rotate",
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "pivot": [
+    -1145.0,
+    98.0,
+    -1430.4
+   ],
+   "dps": 240.0,
+   "what": "Kuehlluefter fanS1 (6 Fluegel, r 27)"
+  },
+  "fanS2_rotor": {
+   "kind": "rotate",
+   "axis": [
+    -0.0,
+    -0.0,
+    -1.0
+   ],
+   "pivot": [
+    -1060.0,
+    98.0,
+    -1430.4
+   ],
+   "dps": 240.0,
+   "what": "Kuehlluefter fanS2 (6 Fluegel, r 27)"
+  },
+  "fanE_rotor": {
+   "kind": "rotate",
+   "axis": [
+    1.0,
+    -0.0,
+    -0.0
+   ],
+   "pivot": [
+    -1010.6,
+    104.0,
+    -1336.5
+   ],
+   "dps": 180.0,
+   "what": "Kuehlluefter fanE (7 Fluegel, r 33)"
+  },
+  "needle1": {
+   "kind": "rotate_osc",
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "pivot": [
+    -1011.0,
+    52.0,
+    -1412.0
+   ],
+   "base": 35.0,
+   "amp": 4.0,
+   "freq": 0.7,
+   "what": "Zeiger needle1 (Druck), pendelt um +35 Grad"
+  },
+  "needle2": {
+   "kind": "rotate_osc",
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "pivot": [
+    -1011.0,
+    92.0,
+    -1412.0
+   ],
+   "base": -20.0,
+   "amp": 1.2,
+   "freq": 0.9299999999999999,
+   "what": "Zeiger needle2 (Drehzahl), pendelt um -20 Grad"
+  },
+  "needle3": {
+   "kind": "rotate_osc",
+   "axis": [
+    1,
+    0,
+    0
+   ],
+   "pivot": [
+    -1011.0,
+    132.0,
+    -1412.0
+   ],
+   "base": 10.0,
+   "amp": 4.0,
+   "freq": 1.16,
+   "what": "Zeiger needle3 (Druck), pendelt um +10 Grad"
+  },
+  "needle4": {
+   "kind": "rotate_osc",
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "pivot": [
+    -1372.4,
+    26.0,
+    -1448.5
+   ],
+   "base": -15.0,
+   "amp": 3.0,
+   "freq": 0.55,
+   "what": "Zeiger needle4 (Oeldruck Turbine), pendelt"
+  },
+  "needle5": {
+   "kind": "rotate_osc",
+   "axis": [
+    0,
+    0,
+    -1
+   ],
+   "pivot": [
+    -1283.6,
+    26.0,
+    -1448.5
+   ],
+   "base": 15.0,
+   "amp": 3.0,
+   "freq": 0.8500000000000001,
+   "what": "Zeiger needle5 (Oeldruck Turbine), pendelt"
+  },
+  "lampA": {
+   "kind": "blink",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "pivot": [
+    -1180.0,
+    181.0,
+    -1336.5
+   ],
+   "period": 1.0,
+   "phase": 0.0,
+   "what": "Warnleuchte rot, blinkt im Wechsel (1 Hz)"
+  },
+  "lampB": {
+   "kind": "blink",
+   "axis": [
+    0,
+    1,
+    0
+   ],
+   "pivot": [
+    -1030.0,
+    181.0,
+    -1336.5
+   ],
+   "period": 1.0,
+   "phase": 0.5,
+   "what": "Warnleuchte rot, blinkt im Wechsel (1 Hz)"
+  }
+ },
+ "sound": [
+  {
+   "name": "generator hum",
+   "id": 246,
+   "sym": "MAGNETIC_HUM_SFX",
+   "gain": 0.42,
+   "pitch": 1.0,
+   "near": 250.0,
+   "far": 1300.0,
+   "pos": [
+    -1102.0,
+    100.0,
+    -1336.5
+   ]
+  },
+  {
+   "name": "turbine run",
+   "id": 60,
+   "sym": "ENGINE_ROOM_SFX",
+   "gain": 0.3,
+   "pitch": 0.78,
+   "near": 180.0,
+   "far": 950.0,
+   "pos": [
+    -1340.0,
+    90.0,
+    -1333.5
+   ]
+  }
+ ]
+}

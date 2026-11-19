@@ -1,0 +1,163 @@
+{
+  "name": "guard_check_watch",
+  "symbol": "port_anim_guard_check_watch",
+  "init_fn": "portAnimGuardCheckWatchInit",
+  "comment": "Raises the right forearm and glances at a watch, then lowers the arm. Not a death anim.",
+  "keys": [
+    {
+      "f": 0,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles"
+    },
+    {
+      "f": 14,
+      "ddeg": {
+        "RT_SHOULDER": [
+          16,
+          -40,
+          8
+        ],
+        "RT_ELBOW": [
+          0,
+          50,
+          0
+        ],
+        "RT_WRIST": [
+          8,
+          10,
+          0
+        ],
+        "NECK": [
+          8,
+          12,
+          4
+        ],
+        "BACK": [
+          2,
+          2,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    },
+    {
+      "f": 32,
+      "ddeg": {
+        "RT_SHOULDER": [
+          20,
+          -70,
+          12
+        ],
+        "RT_ELBOW": [
+          0,
+          88,
+          0
+        ],
+        "RT_WRIST": [
+          12,
+          16,
+          0
+        ],
+        "NECK": [
+          14,
+          16,
+          6
+        ],
+        "BACK": [
+          4,
+          4,
+          0
+        ],
+        "BASE": [
+          2,
+          2,
+          0
+        ],
+        "LF_SHOULDER": [
+          0,
+          6,
+          -4
+        ]
+      },
+      "root_yaw_deg": 4,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 52,
+      "ddeg": {
+        "RT_SHOULDER": [
+          18,
+          -68,
+          12
+        ],
+        "RT_ELBOW": [
+          0,
+          90,
+          0
+        ],
+        "RT_WRIST": [
+          10,
+          14,
+          0
+        ],
+        "NECK": [
+          12,
+          18,
+          6
+        ],
+        "BACK": [
+          4,
+          4,
+          0
+        ],
+        "BASE": [
+          2,
+          2,
+          0
+        ]
+      },
+      "root_yaw_deg": 4,
+      "pin": "ankles",
+      "ease": "ease_in_out"
+    },
+    {
+      "f": 68,
+      "ddeg": {
+        "RT_SHOULDER": [
+          8,
+          -24,
+          4
+        ],
+        "RT_ELBOW": [
+          0,
+          30,
+          0
+        ],
+        "NECK": [
+          4,
+          6,
+          2
+        ],
+        "BACK": [
+          2,
+          0,
+          0
+        ]
+      },
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_in"
+    },
+    {
+      "f": 84,
+      "ddeg": {},
+      "root_yaw_deg": 0,
+      "pin": "ankles",
+      "ease": "ease_out"
+    }
+  ]
+}

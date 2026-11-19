@@ -1,0 +1,20 @@
+stan S tiles 2555 links 6802 unresolved/non-reciprocal 0
+stan B tiles 1066 links 2760 unresolved/non-reciprocal 0
+rooms: Surface kept 37 Bunker kept 25 -> ids 40 .. 64 generated from 65 limit 139
+Bunker kept extent (S auth): x 1735..3640 y -1017..-392 z -3522..-941
+max |local| after T 460 (s16 ok)
+seam stan edges S {(14, 34): 4}
+  seam portal S 95 33 - 34 [(2890, -391, -2689), (3311, -391, -2689), (3310, -391, -2268), (2890, -391, -2269)]
+seam stan edges B {(6, 1): 2}
+  seam portal B 4 1 - 6 [(-66, 0, -231), (66, 0, -231), (66, 135, -231), (-66, 135, -231)]
+Bunker shaft inner (S auth) x 3006..3195 z -2574..-2384; grate hole x 3052..3149 z -2535..-2410 inside: True
+fall: hatch 124 -> Bunker landing floor -870 = 994 auth = 2187 live
+C start (Bunker portal 4 moved): [(2525, -948, -1231), (2414, -948, -1231), (2414, -834, -1231), (2525, -834, -1231)]
+C end (Surface 36 inner end): z -1077, x -68..68, y -192..-60
+C span: dx 2470 auth (5434 live), rise 756 auth (1664 live), slope 17.0 deg if straight
+S pad: 300, no floor below 11, in dropped rooms 1: [(46, 34)]
+S pad3d: 137, no floor below 4, in dropped rooms 0: []
+B pad: 106, no floor below 0, in dropped rooms 9: [(18, 4), (19, 4), (96, 2), (97, 4), (99, 30), (100, 30), (101, 30), (103, 3), (104, 4)]
+B pad3d: 55, no floor below 0, in dropped rooms 8: [(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (5, 1), (6, 4), (23, 4)]
+counts: pads 406 pad3d 192 portals S101 B30
+ISSUES 0 []
