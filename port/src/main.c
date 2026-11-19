@@ -948,6 +948,7 @@ int main(int argc, char **argv)
         extern void portS1B1CheckInit(int argc, char **argv);   /* s1b1 self-check (--s1b1check / GE_S1B1CHECK) */
         portB3CheckInit(argc, argv);
         portS1B1CheckInit(argc, argv);
+        { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }   /* --ark-spawn-bungee */
         { extern void portArkCheckInit(int argc, char **argv); portArkCheckInit(argc, argv); }   /* Arkhangelsk walkthrough check (--arkcheck / GE_ARKCHECK) */
     }
 

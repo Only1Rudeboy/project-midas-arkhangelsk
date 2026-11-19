@@ -685,6 +685,10 @@ void bondviewLoadSetupIntroSection(void)
         extern void portSurbunkIntroSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look);
         portSurbunkIntroSpawn(&start_pos, &start_stan, &stan_height, &start_look_angle);
     }
+    { /* Arkhangelsk v0.2.4c: --ark-spawn-bungee, off unless that flag is set */
+        extern void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look);
+        portArkBungeeSpawn(&start_pos, &start_stan, &stan_height, &start_look_angle);
+    }
 #endif
     g_CurrentPlayer->vv_theta = (start_look_angle * 360.0f) / M_TAU_F;
     g_CurrentPlayer->stanHeight = stan_height;

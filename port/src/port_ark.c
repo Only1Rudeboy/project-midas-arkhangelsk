@@ -69,7 +69,26 @@ s32 portArkLevel(void) { return N.level; }
 
 /* ------------------------------------------------------------------ gating */
 static s32 s_menuPicked;
+static s32 s_spawnBungee;
 void portArkMenuPicked(s32 on) { s_menuPicked = on; }
+s32 portArkSpawnBungee(void) { return s_spawnBungee; }
+/* --ark-spawn-bungee (or GE_ARK_SPAWN_BUNGEE=1): start Arkhangelsk directly and
+ * spawn on the dam walkway a few steps before pad 330, facing the jump. Default off. */
+void portArkSpawnInit(int argc, char **argv)
+{
+    extern void b3sSetEnv(const char *name, const char *value);
+    const char *e = getenv("GE_ARK_SPAWN_BUNGEE");
+    s32 on = (e && e[0] && e[0] != '0'), i;
+    for (i = 1; argv && i < argc; i++) {
+        if (!strcmp(argv[i], "--ark-spawn-bungee") || !strcmp(argv[i], "--ark-spawn-test"))
+            on = 1;
+    }
+    if (!on) return;
+    s_spawnBungee = 1;
+    b3sSetEnv("GE_ARK", "1");
+    b3sSetEnv("GE_STAGE", "dam");
+    printf(ARK ": --ark-spawn-bungee: spawn on the dam walkway before the jump platform, Arkhangelsk starts directly\n");
+}
 s32 portArkSelected(void)
 {
     const char *e = getenv("GE_ARK");

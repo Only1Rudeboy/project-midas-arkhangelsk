@@ -63,7 +63,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_DONE };
 static struct {
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
@@ -71,7 +71,7 @@ static struct {
     s32 shotWait, shotsOk, shotsBlank, midShot, bolt, nBolts, walkT, laserShots, laserFail;
     s32 dsPick[3], dsN, dsK, dsSub, dsT, dsShots, dsPass; f32 dsA[3], dsB[3];
     s32 aimLogged, lspot;
-    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry;
+    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest;
     char issueText[40][200];
     f32 tgt[3];
 } K;
@@ -115,7 +115,11 @@ void portArkCheckInit(int argc, char **argv)
     { char p[700]; snprintf(p, sizeof p, "%sarkcheck.log", K.dir); K.log = fopen(p, "w"); }
     K.phase = P_WAIT;
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
-    lg("Arkhangelsk walkthrough check ON, build %s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "");
+    { const char *s = getenv("GE_ARK_SPAWNTEST"); K.spawnTest = (s && s[0] && s[0] != '0'); }
+    for (int i = 1; i < argc; i++) if (argv[i] && !strcmp(argv[i], "--ark-spawn-test")) K.spawnTest = 1;
+    if (K.spawnTest) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
+    lg("Arkhangelsk walkthrough check ON, build %s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
+       K.spawnTest ? " (bungee spawn test)" : "");
     b3sStartWatchdog(900, 30, wdSoft, wdHard);
 }
 s32 portArkCheckEnabled(void) { return K.enabled; }
@@ -445,6 +449,7 @@ void portArkCheckTick(void)
         if (getenv("GE_ARK_LASERONLY")) { placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z - 40, NULL); lg("laser-only test"); next(P_LASER); return; }
         if (getenv("GE_ARK_SHAFTSHOTS")) { g_PlayerInvincible = 1; lg("shaft option shots"); next(P_SOPT); return; }
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
+        if (K.spawnTest) { lg("bungee spawn test: already at the crest walkway"); next(P_BSPAWN); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_DAM:
         if (shotBusy()) return;
@@ -493,6 +498,7 @@ void portArkCheckTick(void)
         }
         if (K.sub == 1 && K.t > 20 && !shotBusy()) { shot("jump_landing"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) {
+            if (K.spawnTest) { finish("bungee spawn test complete"); return; }
             if (!placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z - 5.0f, NULL);
             g_CurrentPlayer->vv_verta = -10.0f;
@@ -869,6 +875,40 @@ void portArkCheckTick(void)
         if (w > 0 && !K.sub) { lg("aircraft: reached after %d ticks of walking", K.walkT); K.sub = 1; K.t = 0; return; }
         if (K.sub == 1 && K.t > 30) { face(x, y + 10, z); stopCheck("aircraft", 3); shot("airplane"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) finish("route complete");
+        return; }
+    case P_BSPAWN: {
+        PadRecord *pd = &g_CurrentSetup.pads[330]; f32 s = SC(), x = pd->pos.x / s, y = pd->pos.y / s, z = pd->pos.z / s;
+        f32 p[3]; bondAuth(p);
+        if (K.sub == 0) {
+            f32 dz = p[2] - z, dx = p[0] - x;
+            if (dx * dx + dz * dz > 120.0f * 120.0f)
+                issue("bungee spawn: Bond is %.0f auth from pad 330 (expected on the walkway just before it)", sqrtf(dx * dx + dz * dz));
+            if (bondRoom() == 64) issue("bungee spawn: already on the platform (room 64) - wanted the walkway before it");
+            if (fabsf(p[1] - y) > 40.0f) issue("bungee spawn: feet y %.1f, pad y %.1f - not on the crest floor", p[1], y);
+            face(x, y + 20.0f, z);
+            g_CurrentPlayer->speedverta = 0.0f;
+            g_CurrentPlayer->vv_verta = -8.0f;
+            if (K.t < 50) return;
+            stopCheck("bungee spawn", 1);
+            shot("bungee_spawn"); K.sub = 1; K.t = 0; return;
+        }
+        if (shotBusy()) return;
+        if (K.sub == 1) {
+            /* walk to the platform edge (pad 330), look in the jump direction */
+            s32 w = walk(x, z, 3.0f, 8 * TPS);
+            face(x + pd->look.x * 200.0f, y + 20.0f, z + pd->look.z * 200.0f);
+            g_CurrentPlayer->speedverta = 0.0f;
+            g_CurrentPlayer->vv_verta = -8.0f;
+            if (w == 0 && K.t < 8 * TPS) return;
+            stopCheck("bungee platform edge", 1);
+            shot("bungee_edge"); K.sub = 2; K.t = 0; return;
+        }
+        if (K.sub == 2) {
+            if (st == 1) { lg("jump started after %d ticks of walking from the spawn", K.walkT); next(P_FALL); return; }
+            if (walk(x, z, 3.0f, 8 * TPS) < 0) { issue("bungee spawn test: Bond did not enter room 64; placing on pad 330"); placeAt(x, y + 40, z, NULL); }
+            if (K.t > 16 * TPS) { issue("jump did not start from the bungee spawn"); finish("jump"); }
+            return;
+        }
         return; }
     case P_SOPT: {   /* in-game shaft design views (GE_ARK_SHAFTSHOTS): down, mid, up, top-fix */
         extern s32 portArkHatchFallState(f32 *y);

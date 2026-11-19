@@ -19141,9 +19141,10 @@ static void portDirectLaunchTick(void)
                 printf("ge: direct launch: SurBunk (briefing entry %d)\n", briefingpage);
             }
         }
-        {   /* Arkhangelsk check: the walkthrough entry, as if picked in Mission Select */
+        {   /* Arkhangelsk check or --ark-spawn-bungee: the walkthrough entry, as if picked in Mission Select */
             extern s32 portArkCheckEnabled(void);
-            if (stage == LEVELID_DAM && portArkCheckEnabled() && portArkMenuEntry() >= 0)
+            extern s32 portArkSpawnBungee(void);
+            if (stage == LEVELID_DAM && (portArkCheckEnabled() || portArkSpawnBungee()) && portArkMenuEntry() >= 0)
             {
                 briefingpage = portArkMenuEntry();
                 portArkMenuPicked(1);

@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifndef M_TAU_F
+#define M_TAU_F 6.283185307179586f
+#endif
 #include <ultra64.h>
 #include "joy.h"
 #include "bondtypes.h"
@@ -44,6 +47,8 @@ extern void musicTrack2ApplySeqpVol(u16);
 extern vec3d g_ForceBondMoveOffset;
 extern CurrentEnvironmentRecord g_CurrentEnvironment;
 extern float fabsf(float);
+extern float atan2f(float, float);
+extern s32 portArkSelected(void);
 extern u16 joyGetButtonsPressedThisFrame(s8 contpadnum, u16 mask);
 extern s32 lvlGetControlsLockedFlag(void);
 extern void doorActivatePortal(DoorRecord *door);
@@ -717,4 +722,51 @@ Gfx *portArkWorldDraw(Gfx *gdl)
 {   /* v0.2: no ropes / cage any more (plain fall, plain drop) */
     g_PortArkQuads = 0;
     return gdl;
+}
+
+/* --ark-spawn-bungee: place Bond on the walkway a few steps behind stock pad 330, on the floor, facing the jump. */
+void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look)
+{
+    extern stagesetup g_CurrentSetup;
+    extern f32 bondviewYPositionRelated(StandTile *tile, f32 x, f32 z);
+    extern s32 portArkSpawnBungee(void);
+    PadRecord *pd;
+    f32 sc, lx, lz, len, ax, ay, az, feet;
+    StandTile *t = NULL;
+    s32 d;
+    if (!portArkSpawnBungee() || !portArkSelected() || !pos || !stan) return;
+    if (!g_CurrentSetup.pads || 330 >= ARKS_NP_D) return;
+    pd = &g_CurrentSetup.pads[330];
+    sc = get_room_data_float2();
+    if (sc < 0.01f) return;
+    lx = pd->look.x; lz = pd->look.z;
+    len = sqrtf(lx * lx + lz * lz);
+    if (len < 0.001f) { lx = 0.0f; lz = 1.0f; len = 1.0f; }
+    lx /= len; lz /= len;
+    /* farthest solid floor behind the pad that is not already room 64 (the platform) */
+    for (d = 80; d >= 20 && !t; d -= 10) {
+        f32 x = (pd->pos.x - lx * (f32)d * sc) / sc, z = (pd->pos.z - lz * (f32)d * sc) / sc;
+        f32 y = pd->pos.y / sc + 30.0f;
+        StandTile *c = tileBelow(x, y, z, NULL);
+        f32 fl;
+        if (!c) continue;
+        fl = bondviewYPositionRelated(c, x * sc, z * sc) / sc;
+        if (!(fl == fl) || fabsf(fl - pd->pos.y / sc) > 40.0f) continue;
+        if ((s32)c->room == 64) continue;
+        t = c; ax = x; ay = fl; az = z; feet = fl;
+    }
+    if (!t) {
+        printf(ARK ": bungee spawn: no floor behind pad 330; keeping the normal Dam start\n");
+        return;
+    }
+    pos->x = ax * sc; pos->z = az * sc;
+    *stan = t;
+    *stanh = feet * sc;
+    pos->y = g_CurrentPlayer->eyeheight + *stanh;
+    g_CurrentPlayer->field_70 = *stanh;
+    *look = M_TAU_F - atan2f(lx, lz);
+    if (*look >= M_TAU_F) *look -= M_TAU_F;
+    g_CurrentPlayer->vv_verta = -8.0f;
+    printf(ARK ": bungee spawn: Bond at %.1f %.1f %.1f (room %d), facing the jump, %.0f auth before pad 330\n",
+           ax, feet, az, (s32)t->room, sqrtf((ax - pd->pos.x / sc) * (ax - pd->pos.x / sc) + (az - pd->pos.z / sc) * (az - pd->pos.z / sc)));
 }
