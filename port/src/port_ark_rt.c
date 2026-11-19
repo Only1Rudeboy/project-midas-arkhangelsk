@@ -96,7 +96,7 @@ static struct {
 
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
-static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y, x1, z1; StandTile *floor; } HF;   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
+static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; } HF;   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
@@ -298,9 +298,12 @@ static void hatchStartSlide(const char *why)
     if (!h || !h->prop || HF.state != 0) return;
     sc = get_room_data_float2();
     for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = h->mtx.m[i][j];
-    HF.x0 = h->runtime_pos.x; HF.y = h->runtime_pos.y; HF.z0 = h->runtime_pos.z;
-    /* +X, fully off the hole (plate is 20 auth wide), still on the ledge (x .. 50) and clear of pad 366 at x -25 */
+    HF.x0 = h->runtime_pos.x; HF.y0 = h->runtime_pos.y; HF.z0 = h->runtime_pos.z;
+    /* +X, fully off the hole (plate is 20 auth wide), still on the ledge (x .. 50) and clear of pad 366 at x -25.
+     * Lift onto the moss: in the hole the origin sits ~4.5 below PT (flush with the recess); the same y on the
+     * solid ledge buries the plate in the floor, so it must rise to rest flat on top. */
     HF.x1 = (ARK_PLAT_X + 24.0f) * sc; HF.z1 = ARK_PLAT_Z * sc;
+    HF.y1 = (ARK_PT + 1.5f) * sc;
     HF.ticks = 0; HF.cleared = 0; HF.state = 1;
     printf(ARK ": laser plate: push (%s) - slides aside onto the ledge\n", why);
 }
@@ -314,14 +317,14 @@ static void hatchSlideTick(s32 dt)
     u = u * u * (3.0f - 2.0f * u);   /* smoothstep */
     x = HF.x0 + (HF.x1 - HF.x0) * u;
     z = HF.z0 + (HF.z1 - HF.z0) * u;
-    hatchPlace(h, x, HF.y, z);
+    { f32 y = HF.y0 + (HF.y1 - HF.y0) * u; hatchPlace(h, x, y, z); }
     sc = get_room_data_float2();
     if (!HF.cleared && fabsf((x / sc) - ARK_PLAT_X) > 12.0f) hatchClearHole(h);
     if (HF.ticks >= 80) {
-        hatchPlace(h, HF.x1, HF.y, HF.z1);
+        hatchPlace(h, HF.x1, HF.y1, HF.z1);
         if (!HF.cleared) hatchClearHole(h);
         HF.state = 2;
-        printf(ARK ": laser plate: at rest on the ledge (%.1f %.1f %.1f)\n", HF.x1 / sc, HF.y / sc, HF.z1 / sc);
+        printf(ARK ": laser plate: at rest on the ledge (%.1f %.1f %.1f)\n", HF.x1 / sc, HF.y1 / sc, HF.z1 / sc);
     }
 }
 static s32 hatchOpen(void) { return HF.state == 2; }
@@ -392,10 +395,52 @@ static void gasTick(s32 room, s32 dt)
     }
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
+static void snapEye(StandTile *tt)
+{
+    /* hold() sets feet/prop, but the rendered eye lags on field_3B8 / 3C4-3CC */
+    if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !tt) return;
+    {
+        coord3d eye = g_CurrentPlayer->prop->pos;
+        change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, tt);
+        g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
+        g_CurrentPlayer->bondprevpos = eye;
+        g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f;
+        g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f;
+        g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
+        g_CurrentPlayer->field_3C4 = eye.x;
+        g_CurrentPlayer->field_3C8 = eye.y;
+        g_CurrentPlayer->field_3CC = eye.z;
+    }
+}
 void portArkDebugHold(s32 on, f32 x, f32 y, f32 z)
 {
     s_dbgHold = on;
     s_dbgH[0] = x; s_dbgH[1] = y; s_dbgH[2] = z;
+}
+/* Re-apply the scripted eye after bondviewMovePlayerUpdateViewport, which otherwise
+ * rebuilds field_3B8/3C4 from collision and can leave the render camera on the ledge
+ * (or at the last photo pose) while stan already says shaft 1. */
+void portArkAfterViewport(void)
+{
+    StandTile *tt;
+    if (!portArkLive() || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    if (s_dbgHold) {
+        if (s_dbgH[1] > ARK_VENT_FLOOR + 6.0f)
+            tt = portArkTile(4, ARK_T_S1);
+        else {
+            static const u8 kVentHold[] = { ARK_F_BASE + 13, 0xff };
+            tt = tileBelow(s_dbgH[0], ARK_VENT_FLOOR + 30.0f, s_dbgH[2], kVentHold);
+        }
+        if (!tt) tt = R.last;
+        if (!tt) return;
+        hold(s_dbgH[0], s_dbgH[1], s_dbgH[2], tt);
+        snapEye(tt);
+        return;
+    }
+    if (R.st == RT_DROP && R.last) {
+        hold(R.cur[0], R.cur[1], R.cur[2], R.last);
+        snapEye(R.last);
+    }
 }
 void portArkRtTick(void)
 {
@@ -503,9 +548,11 @@ void portArkRtTick(void)
         static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };
         static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
         f32 u = (R.t += dt) / (f32)DROP_T, y = R.a[1] + (R.b[1] - R.a[1]) * u * u;
-        StandTile *t = y > ARK_RECESS_Y ? tileBelow(R.a[0], ARK_PT + 5.0f, R.a[2], kRooms) : y > ARK_CAPY ? portArkTile(4, ARK_T_S1) : tileBelow(R.a[0], ARK_CAPY - 1.0f, R.a[2], kVent);
+        /* v0.2.4: no recess - shaft 1 starts at the plate */
+        StandTile *t = y > ARK_PT - 4.0f ? tileBelow(R.a[0], ARK_PT + 5.0f, R.a[2], kRooms) : y > ARK_CAPY ? portArkTile(4, ARK_T_S1) : tileBelow(R.a[0], ARK_CAPY - 1.0f, R.a[2], kVent);
         if (u >= 1.0f) { land(R.b[0], R.b[1], R.b[2], kVent, "shaft drop"); R.done[2] = 1; break; }
         hold(R.a[0], y, R.a[2], t);
+        snapEye(t);
         break; }
     }
     if (s_dbgHold) {
@@ -518,20 +565,7 @@ void portArkRtTick(void)
         }
         if (!tt) tt = R.last;
         hold(s_dbgH[0], s_dbgH[1], s_dbgH[2], tt);
-        /* hold() sets feet/prop, but the rendered eye lags on field_3B8 / 3C4-3CC; snap it or
-         * mid-shaft cameras stay up in the hole looking at the sky cap. */
-        if (g_CurrentPlayer->prop && tt) {
-            coord3d eye = g_CurrentPlayer->prop->pos;
-            change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, tt);
-            g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
-            g_CurrentPlayer->bondprevpos = eye;
-            g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f;
-            g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f;
-            g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
-            g_CurrentPlayer->field_3C4 = eye.x;
-            g_CurrentPlayer->field_3C8 = eye.y;
-            g_CurrentPlayer->field_3CC = eye.z;
-        }
+        snapEye(tt);
     }
     gasTick(room, dt);
 }
@@ -635,7 +669,13 @@ s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)
     for (k = 0; k < n; k++) {
         s32 r = rooms[k], rs = sideOf(r), ok;
         if (cs == 0) ok = rs == 0 || (open && via && (r == ARK_R_SHAFT1 || r == vent));
-        else if (cs == 2 || cam == vent) ok = rs != 0 || open;
+        else if (cs == 2 || cam == vent) {
+            ok = rs != 0 || open;
+            /* looking down the well: Dam rooms through the plate portal (slack) would
+             * composite the ledge into a void-like exterior view. Looking up still shows Dam sky. */
+            if (ok && g_CurrentPlayer && g_CurrentPlayer->vv_verta < -20.0f)
+                ok = (r == ARK_R_SHAFT1 || r == vent);
+        }
         else ok = rs == 1;
         if (cs == 1 && cam != vent && r == ARK_R_SHAFT1) ok = 0;
         keep[k] = (u8)ok;

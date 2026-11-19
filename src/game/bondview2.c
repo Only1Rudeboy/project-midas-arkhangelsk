@@ -11438,6 +11438,10 @@ void bondviewMovePlayerUpdateViewport(s8 stick_x, s8 stick_y, u16 buttons)
         bossRunTitleStage();
     }
 
+#ifndef TARGET_N64
+    { extern void portArkAfterViewport(void); portArkAfterViewport(); }
+#endif
+
     g_CurrentPlayer->buttons_pressed = buttons;
 }
 
