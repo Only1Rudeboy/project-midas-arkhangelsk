@@ -81,8 +81,8 @@ static struct {
     ALSoundState *gasHiss;
     f32 a[3], b[3];            /* ride start / end (auth, feet) */
     f32 cur[3];                /* Bond's feet now (auth) */
-    f32 jvy;                   /* jump vertical velocity (auth / tick @60) */
-    s32 jphase;                /* 0 free-fall, 1 spring bob */
+    f32 jvy;                   /* unused (kept for struct layout); was spring vy */
+    s32 jphase;                /* unused (kept for struct layout) */
     s32 envFrom, envTo, envT;  /* soft fog blend between layers */
     s32 musFrom, musTo, musT;  /* music crossfade ticks remaining */
     s32 musDoor;               /* Facility bleed under the open door from Runway */
@@ -244,11 +244,6 @@ static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
     printf(ARK ": %s: %.0f %.0f %.0f -> %.0f %.0f %.0f\n", what, a[0], a[1], a[2], b[0], b[1], b[2]);
 }
 
-#define FALL_G 0.0649f      /* stock Bond gravity in auth/tick^2 (= 0.27777779 live / room_data_float2) */
-#define FALL_Z 0.935f       /* stock ai_24 locked Z vel 4 live/tick -> auth */
-#define FALL_SPRING_H 380.0f /* start soft brake this far above the ledge (auth) */
-#define FALL_K 0.0028f      /* spring */
-#define FALL_C 0.085f       /* damping: underdamped -> 1-2 small bobs */
 #define DROP_T 72           /* the drop down shaft 1 */
 static s32 layerOf(s32 room)
 {
