@@ -19032,9 +19032,10 @@ static void portDirectLaunchTick(void)
         }
         {   /* Arkhangelsk walkthrough check (--arkcheck, port_arkcheck.c): its Mission Select entry (Dam stage) */
             extern s32 portArkCheckEnabled(void);
+            extern s32 portArkCheckStage(void);
             if (portArkCheckEnabled())
             {
-                stage = LEVELID_DAM;
+                stage = portArkCheckStage();   /* Dam, or the stock level of a GE_ARK_STOCKVIEW comparison */
                 state = 1;
                 return;
             }

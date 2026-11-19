@@ -160,9 +160,33 @@ DROPS = set()                                  # (lv, stock tile index) left out
 PORTAL_REMAP = [('F', 96, 69, None), ('F', 97, 70, A.R_F70CAP)]   # Facility portal 66|69 -> 66|Runway 4 (the shared door), 70|66 -> panel|66
 wall_tex = collections.Counter(t['tex'] for t in stock_tris('F', 66) if all(abs(v[2] + 6234) < 2 for v in t['v'])).most_common(1)[0][0]
 M_F66W = material('F', 66, wall_tex)
-C = Room(A.R_F70CAP, 'F70 opening panel'); ROOMS.append(C)
-c0, c1 = Ti('F', (8141, -497, -6234)), Ti('F', (8301, -272, -6234))
-C.wall_z(c0[2], c0[0], c1[0], c0[1], c1[1], M_F66W, 1)            # seen from room 66 (+z side)
+# v0.2 (Rudi): the conveyor belt runs on. F70 is the belt tunnel behind 66's south wall; Runway room 2 (the hut's
+# belt room) holds the same belt coming out of its back wall (z -812, inner opening z -817.2). In the variant-N transform
+# both tunnels have the same cross-section and floor height but sit BELT_DX apart in x (Facility belt centre x 1565.7,
+# Runway 1577.6; heights -7910.9 / -7912.2). Room 233 is F70's own triangles (stock textures) re-shaped into a short
+# loft: at the hall wall exactly the stock Facility section, at z -817.2 exactly the Runway section, linear in between
+# (an ~8 deg jog over 83 units); F70's black end cap (z -830) is left out - the tunnel opens into Runway room 2.
+C = Room(A.R_F70CAP, 'F70 belt tunnel (loft to Runway room 2)'); ROOMS.append(C)
+F70_Z0, F70_Z1, R2_Z = -733.762, -830.0, -817.2
+FKX = [1550.2, 1553.3, 1578.1, 1581.2]; RKX = [1561.9, 1564.5, 1590.6, 1593.2]          # tunnel wall, rail, rail, wall
+FKY = [-7920.1, -7910.9, -7907.8, -7876.6]; RKY = [-7920.0, -7912.2, -7909.6, -7878.3]  # floor, belt, rail top, roof
+BELT_DX = (sum(RKX) - sum(FKX)) / 4
+def pl(v, A_, B_, t):   # piecewise-linear map of v from keys A_ to keys lerp(A_, B_, t)
+    K_ = [a + (b - a) * t for a, b in zip(A_, B_)]
+    if v <= A_[0]: return K_[0] + (v - A_[0])
+    for i in range(len(A_) - 1):
+        if v <= A_[i + 1] + 1e-6: return K_[i] + (K_[i + 1] - K_[i]) * (v - A_[i]) / (A_[i + 1] - A_[i])
+    return K_[-1] + (v - A_[-1])
+def loft(p):
+    t = min(1.0, max(0.0, (F70_Z0 - p[2]) / (F70_Z0 - F70_Z1)))
+    return [pl(p[0], FKX, RKX, t), pl(p[1], FKY, RKY, t), F70_Z0 + (R2_Z - F70_Z0) * t]
+NLOFT = 0
+for ln in dec('F', 70)['lists']:
+    for t_ in dec('F', 70)['lists'][ln]['tris']:
+        V = [list(T('F', v[:3])) + [v[3] / 32.0, v[4] / 32.0] + list(v[5:9]) for v in t_['v']]
+        if all(abs(v[2] - F70_Z1) < 0.5 for v in V): continue              # the end cap
+        C.raw(K.compress(t_['st']), [loft(v[:3]) + v[3:] for v in V]); NLOFT += 1
+print('F70 loft: %d tris, belt offset dx %.2f (Facility -> Runway), belt height dy %.2f' % (NLOFT, BELT_DX, RKY[1] - FKY[1]))
 # ---- the shared door: Facility doors 57 / 58 (portal 66|69 opening) == Runway room 4's back-wall hole
 DHW, DH = A.F_DOOR_HW, A.F_DOOR_H
 d0 = (rnd(A.DX - DHW), rnd(A.DY), rnd(A.DZ)); d1 = (rnd(A.DX + DHW), rnd(A.DY + DH), rnd(A.DZ))
@@ -292,6 +316,7 @@ PORTALS += [dict(a=A.R_PLAT, b=17, pts=q, what='platform box') for q in (
     [(bx0, by0, bz0), (bx0, by0, bz1), (bx0, by1, bz1), (bx0, by1, bz0)],
     [(bx1, by0, bz0), (bx1, by0, bz1), (bx1, by1, bz1), (bx1, by1, bz0)])]
 def hrect(x0, x1, z0, z1, y): return [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
+PORTALS.append(dict(a=A.R_F70CAP, b=A.rroom(2), pts=[(RKX[3], RKY[0], R2_Z), (RKX[0], RKY[0], R2_Z), (RKX[0], RKY[3], R2_Z), (RKX[3], RKY[3], R2_Z)], what='belt: F70 tunnel | Runway 2'))
 PORTALS.append(dict(a=A.R_PLAT, b=A.R_SHAFT1, pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, A.PT - A.SLAB), what='plate hole'))
 PORTALS.append(dict(a=A.R_SHAFT1, b=A.froom(13), pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, A.CAPY), what='vent cap'))
 NROCKP = 0

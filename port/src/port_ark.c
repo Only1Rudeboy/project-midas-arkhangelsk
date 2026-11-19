@@ -421,6 +421,7 @@ void portArkBgReady(void)
         for (k = 0; k < ARK_NPORTALS; k++) {
             const ArkPortal *P = &kArkPortals[k];
             if (P->trim && portArkNoTrim()) continue;
+            if (P->r1 == ARK_R_F70CAP && getenv("GE_ARK_NOBELTP")) continue;   /* diagnostics: belt portal off */
             s_portal[m].n = 4; memcpy(s_portal[m].p, P->p, sizeof P->p);
             s_portals[n].offset_portal = (bg_portal_entry *)&s_portal[m];
             s_portals[n].connectedRoom1 = P->r1; s_portals[n].connectedRoom2 = P->r2;

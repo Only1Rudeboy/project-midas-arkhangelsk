@@ -61,14 +61,14 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_DONE };
 static struct {
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
     volatile s32 shotReq, shotDone, shotOk, shotBlank;
     s32 shotWait, shotsOk, shotsBlank, midShot, bolt, nBolts, walkT, laserShots, laserFail;
     s32 dsPick[3], dsN, dsK, dsSub, dsT, dsShots, dsPass; f32 dsA[3], dsB[3];
-    s32 aimLogged;
+    s32 aimLogged, lspot;
     s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry;
     char issueText[40][200];
     f32 tgt[3];
@@ -100,7 +100,10 @@ void portArkCheckInit(int argc, char **argv)
     memset((void *)&K, 0, sizeof K); K.quit = -1;
     if (!m || m[0] != '1') return;
     K.enabled = 1;
-    b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+    /* GE_ARK_STOCKVIEW="name:x,feetY,z,lookX,lookY,lookZ;..." (+ GE_ARK_STOCKSTAGE, default facility): comparison
+     * renders in the STOCK level (Arkhangelsk off), same camera as a v0.2 shot mapped back to the level's own units */
+    if (getenv("GE_ARK_STOCKVIEW")) { const char *st = getenv("GE_ARK_STOCKSTAGE"); b3sSetEnv("GE_STAGE", st ? st : "facility"); }
+    else { b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); }
     if (!getenv("GE_WINDOW")) b3sSetEnv("GE_WINDOW", "1280x720");
     b3sSetEnv("GE_NOINISAVE", "1"); b3sSetEnv("GE_NOMSGBOX", "1");
     b3sTimestamp(ts, sizeof ts);
@@ -114,6 +117,14 @@ void portArkCheckInit(int argc, char **argv)
     b3sStartWatchdog(900, 30, wdSoft, wdHard);
 }
 s32 portArkCheckEnabled(void) { return K.enabled; }
+s32 portArkCheckStage(void)
+{
+    const char *st = getenv("GE_ARK_STOCKSTAGE");
+    if (!getenv("GE_ARK_STOCKVIEW")) return LEVELID_DAM;
+    if (st && !strcmp(st, "runway")) return LEVELID_RUNWAY;
+    if (st && !strcmp(st, "dam")) return LEVELID_DAM;
+    return LEVELID_FACILITY;
+}
 s32 portArkCheckQuitCode(void) { return K.enabled ? K.quit : -1; }
 const char *portArkCheckShotPending(s32 *maxW, s32 *seq)
 {
@@ -286,7 +297,7 @@ static void finish(const char *why)
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
 }
-static void next(s32 ph) { K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; K.wp = 0; }
+static void next(s32 ph) { g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; K.wp = 0; }
 /* v0.1.1 former door spots: the widest removed doors of a layer (gates / blast doors first); Bond is put on one side,
  * the doorway is shot, then he walks straight through to the other side (no prop, no invisible collision) */
 static s32 doorLayerPd(s32 pd) { return pd >= 0 && pd < ARKS_NPD ? (kArksPd[pd].src == 1 ? 2 : kArksPd[pd].src == 2 ? 3 : 1) : 0; }
@@ -362,6 +373,9 @@ void portArkCheckTick(void)
     switch (K.phase) {
     case P_WAIT:
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
+        if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
+            { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
+                g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
         if (!portArkLive()) { issue("Arkhangelsk not live (stock Dam loaded)"); finish("not live"); return; }
         { s32 n = 0; for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
           lg("start: %d guard records in the setup (want 0), watch laser %d", n, bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
@@ -417,13 +431,19 @@ void portArkCheckTick(void)
             ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * K.bolt);
             s32 t0 = K.t - g_ClockTimer;
             if (!o || o->type != PROPDEF_PROP || !o->prop) { issue("laser: bolt %d record missing", K.bolt); K.bolt++; return; }
-            if (!objIsHealthy(o)) { lg("laser: bolt %d cut after %d ticks", K.bolt, K.t); K.aimLogged = 0; K.nBolts++; K.bolt++; K.t = 0; K.sub = 2; g_PortTrainFire = 0; return; }
+            if (!objIsHealthy(o)) { lg("laser: bolt %d cut after %d ticks (spot %d)", K.bolt, K.t, K.lspot); K.aimLogged = 0; K.lspot = 0; K.nBolts++; K.bolt++; K.t = 0; K.sub = 2; g_PortTrainFire = 0; return; }
             if (K.sub == 2) {   /* stand beside the bolt, outside the plate, like a player would */
                 f32 s = SC(), bx = o->prop->pos.x / s, bz = o->prop->pos.z / s, dx = bx - ARK_PLAT_X, dz = bz - ARK_PLAT_Z, n = sqrtf(dx * dx + dz * dz);
                 if (n < 1) { dx = 0; dz = -1; n = 1; }
                 /* across the plate: the bolts sit 3 below the platform top just inside the hole's edge, so from their
                  * own side the lip hides them - stand on the far side, just off the hole, like a player looking over it */
-                placeAt(ARK_PLAT_X - dx / n * (ARK_HOLE_X + 6.0f), ARK_PT + 20, ARK_PLAT_Z - dz / n * (ARK_HOLE_Z + 6.0f), NULL); K.sub = 3; K.t = 0; return;
+                {   /* spot 0/1: across at two distances, 2/3: the two sides at right angles */
+                    static const f32 kSp[4][2] = { { -1, 6 }, { -1, 14 }, { 0, 8 }, { 0, -8 } };
+                    f32 ux = kSp[K.lspot][0] ? -dx / n : -dz / n, uz = kSp[K.lspot][0] ? -dz / n : dx / n, d = kSp[K.lspot][1];
+                    if (!kSp[K.lspot][0] && d < 0) { ux = -ux; uz = -uz; d = -d; }
+                    placeAt(ARK_PLAT_X + ux * (ARK_HOLE_X + d), ARK_PT + 20, ARK_PLAT_Z + uz * (ARK_HOLE_Z + d), NULL);
+                }
+                K.sub = 3; K.t = 0; return;
             }
             {   /* aim at the drawn bolt once a shot has seen it (its prop pos is the bound pad; the model root
                  * carries the offset), before that at the prop pos */
@@ -437,11 +457,13 @@ void portArkCheckTick(void)
             if (t0 < 3 * TPS && K.t >= 3 * TPS) {
                 DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD); f32 s = SC(), p[3]; bondAuth(p);
                 f32 dx = o->prop->pos.x / s - p[0], dy = o->prop->pos.y / s - (g_CurrentPlayer->prop->pos.y / s), dz = o->prop->pos.z / s - p[2];
-                lg("laser: bolt %d diag: weapon %d (laser %d), bolt at %.1f %.1f %.1f (room %d), eye dist %.1f auth, bolt damage %.2f/%.2f flags %08x, hatch damage %.2f/%.2f, hatch y %.1f",
-                   K.bolt, getCurrentPlayerWeaponId(GUNRIGHT), ITEM_WATCHLASER, o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s, o->prop->rooms[0], sqrtf(dx * dx + dy * dy + dz * dz),
+                lg("laser: bolt %d diag: weapon %d (laser %d), bolt at %.1f %.1f %.1f (room %d), eye dist %.1f auth (eye %.1f above feet), bolt damage %.2f/%.2f flags %08x, hatch damage %.2f/%.2f, hatch y %.1f",
+                   K.bolt, getCurrentPlayerWeaponId(GUNRIGHT), ITEM_WATCHLASER, o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s, o->prop->rooms[0], sqrtf(dx * dx + dy * dy + dz * dz), (g_CurrentPlayer->prop->pos.y - g_CurrentPlayer->field_70) / s,
                    o->damage, o->maxdamage, o->flags, h ? h->damage : -1.0f, h ? h->maxdamage : -1.0f, h && h->prop ? h->prop->pos.y / s : 0.0f);
                 lg("laser: object hits so far: hatch %d, bolts %d (penetrating %d), other %d; bolt state %08x flags2 %08x", s_hitHatch, s_hitBolt, s_hitBoltPen, s_hitOther, o->state, o->flags2);
             }
+            if (K.t > 3 * TPS && o->maxdamage <= 0.0f && K.lspot < 3) {   /* no hit from here: next spot */
+                K.lspot++; g_PortTrainFire = 0; K.sub = 2; lg("laser: bolt %d not hit from spot %d - trying spot %d", K.bolt, K.lspot - 1, K.lspot); return; }
             if (K.t > 8 * TPS) {
                 lg("KNOWN: laser plate: bolt %d not cut within 8 s - skipping the rest, waiting for the runtime hatch fallback", K.bolt);
                 K.laserFail = 1; g_PortTrainFire = 0; K.bolt = boltCount(); K.t = 0; }
@@ -644,6 +666,23 @@ void portArkCheckTick(void)
         if (K.sub == 1 && K.t > 30) { face(x, y + 10, z); stopCheck("aircraft", 3); shot("airplane"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) finish("route complete");
         return; }
+    case P_SV: {   /* stock comparison views */
+        static char name[64]; static f32 v[6]; const char *s = getenv("GE_ARK_STOCKVIEW") ? getenv("GE_ARK_STOCKVIEW") : getenv("GE_ARK_V02VIEW"); s32 i = K.p3 / 3, ph = K.p3 % 3, k = 0;
+        while (*s && k < i) { if (*s == ';') k++; s++; }
+        if (!*s) { if (!shotBusy()) finish("stock views done"); return; }
+        if (ph == 0) {
+            const char *colon = strchr(s, ':'); s32 n = colon ? (s32)(colon - s) : 0; if (n > 63) n = 63;
+            memcpy(name, s, n); name[n] = 0;
+            if (!colon || sscanf(colon + 1, "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) { issue("stock view %d: bad spec", i); K.p3 += 3; return; }
+            if (shotBusy()) return;
+            if (!placeAt(v[0], v[1] + 40.0f, v[2], NULL)) { issue("stock view %s: no floor", name); K.p3 += 3; return; }
+            K.t = 0; K.p3++; return; }
+        if (ph == 1) { f32 p[3]; face(v[3], v[4], v[5]); if (K.t < 240) return; bondAuth(p);
+            lg("stock view %s: feet %.1f %.1f %.1f room %d, eye %.1f above feet", name, p[0], p[1], p[2], bondRoom(), (g_CurrentPlayer->prop->pos.y - g_CurrentPlayer->field_70) / SC());
+            if (name[0] == '-') { K.p3 += 2; return; }
+            shot(name); K.p3++; return; }
+        if (!shotBusy()) K.p3++;
+        return; }
     case P_P3: {   /* point-3 renders: Runway rock vs the Facility hall, from the same spots with / without the trim */
         static const struct { f32 at[3], look[3]; const char *name; s32 want; } S[] = {   /* Facility first: the real route enters the Runway from the hall */
             { { 1650, 0, -600 }, { 1789, 268, -560 }, "-warmup_hall", 2 },      /* '-': no shot (the first layer switch after a teleport from the Dam start renders late) */
@@ -662,7 +701,7 @@ void portArkCheckTick(void)
         s32 i = K.p3 / 3, ph = K.p3 % 3; f32 fl = ARK_DOOR_Y0;
         if (i >= (s32)(sizeof S / sizeof S[0])) { if (!shotBusy()) finish("point 3 renders done"); return; }
         if (ph == 0) { if (shotBusy()) return; if (!placeAt(S[i].at[0], fl + 40, S[i].at[2], NULL)) { issue("point 3: no floor at spot %s", S[i].name); K.p3 += 3; return; } K.t = 0; K.p3++; return; }
-        if (ph == 1) { face(S[i].look[0], fl + S[i].look[1], S[i].look[2]); if (K.t < (getenv("GE_ARK_P3WAIT") ? 240 : 45)) return; if (S[i].name[0] == '-') { K.p3++; return; } stopCheck(S[i].name, S[i].want); logDrawn(S[i].name); shot(S[i].name); K.p3++; return; }
+        if (ph == 1) { face(S[i].look[0], fl + S[i].look[1], S[i].look[2]); if (K.t < (getenv("GE_ARK_P3WAIT") ? 240 : 45)) return; if (S[i].name[0] == '-') { K.p3++; return; } stopCheck(S[i].name, S[i].want); logDrawn(S[i].name); lg("%s: eye %.1f above feet, yaw %.2f pitch %.2f", S[i].name, (g_CurrentPlayer->prop->pos.y - g_CurrentPlayer->field_70) / SC(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); shot(S[i].name); K.p3++; return; }
         if (!shotBusy()) K.p3++;
         return; }
     }
