@@ -654,27 +654,64 @@ void portArkCheckTick(void)
             shot("runway_back_through_door"); K.sub = 8; return;
         case 8:
             if (shotBusy()) return;
-            /* belt crouch-through both ways (Facility hall <-> Runway hut via F70 loft) */
+            /* belt crouch-through both ways (Facility hall <-> Runway hut via F70 loft) + interior views */
             if (!placeAt(1566.0f, -6701.0f + 20.0f, -1220.0f, NULL)) { issue("belt: no floor at hall mouth"); next(P_BACK); return; }
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);  /* CROUCH_SQUAT */
-            K.walkT = 0; K.wp = 0; K.sub = 20; K.t = 0; lg("belt: crouched at hall mouth, room %d", bondRoom()); return;
-        case 20: {
-            static const f32 kBeltOut[][2] = { {1566,-1280}, {1570,-1320}, {1577,-1345}, {1605,-1370}, {1640,-1392} };
-            s32 w = walkPath(kBeltOut, 5, 25 * TPS);
-            if (w < 0) { issue("belt: crouch-through Facility->hut failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1640, fl+40, -1392, NULL); }
-            if (w) { lg("belt: Facility->hut OK room %d (%d ticks)", bondRoom(), K.walkT); shot("belt_from_hall"); K.sub = 21; K.t = 0; K.walkT = 0; K.wp = 0; }
-            return; }
-        case 21:
+            K.walkT = 0; K.wp = 0; K.sub = 19; K.t = 0; lg("belt: crouched at hall mouth, room %d", bondRoom()); return;
+        case 19:   /* hall mouth, looking into the tunnel */
+            face(1572.0f, -6668.0f, -1330.0f);
+            if (K.t < 40) return;
+            shot("belt_hall_mouth"); K.sub = 20; K.t = 0; return;
+        case 20: { /* walk to mid-tunnel */
+            static const f32 kMid[][2] = { {1566,-1280}, {1570,-1311} };
+            s32 w;
             if (shotBusy()) return;
-            face(1566, -6680, -1269); if (K.t < 30) return;
-            shot("belt_hut_lookback"); K.sub = 22; K.t = 0; K.walkT = 0; K.wp = 0; return;
-        case 22: {
+            w = walkPath(kMid, 2, 15 * TPS);
+            if (w < 0) { issue("belt: did not reach mid-tunnel (room %d, wp %d)", bondRoom(), K.wp); placeAt(1570, -6701+20, -1311, NULL); w = 1; }
+            if (!w) return;
+            while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
+            K.sub = 21; K.t = 0; K.wp = 0; return; }
+        case 21:   /* mid-tunnel, looking toward the hut */
+            face(1578.0f, -6678.0f, -1345.0f);
+            if (K.t < 40) return;
+            shot("belt_mid_to_hut"); K.sub = 22; K.t = 0; return;
+        case 22:   /* mid-tunnel, looking toward the hall */
+            if (shotBusy()) return;
+            face(1566.0f, -6678.0f, -1278.0f);
+            if (K.t < 40) return;
+            shot("belt_mid_to_hall"); K.sub = 23; K.t = 0; K.walkT = 0; K.wp = 0; return;
+        case 23: { /* through to the hut mouth, look back into the tunnel */
+            static const f32 kOut[][2] = { {1574,-1335}, {1578,-1348} };
+            s32 w;
+            if (shotBusy()) return;
+            w = walkPath(kOut, 2, 15 * TPS);
+            if (w < 0) { issue("belt: did not reach hut mouth (room %d, wp %d)", bondRoom(), K.wp); placeAt(1578, -6702+20, -1348, NULL); w = 1; }
+            if (!w) return;
+            while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
+            K.sub = 24; K.t = 0; return; }
+        case 24:
+            face(1566.0f, -6678.0f, -1278.0f);
+            if (K.t < 40) return;
+            shot("belt_hut_mouth"); K.sub = 25; K.t = 0; K.walkT = 0; K.wp = 0; return;
+        case 25: { /* finish Facility->hut */
+            static const f32 kBeltOut[][2] = { {1605,-1370}, {1640,-1392} };
+            s32 w;
+            if (shotBusy()) return;
+            w = walkPath(kBeltOut, 2, 15 * TPS);
+            if (w < 0) { issue("belt: crouch-through Facility->hut failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1640, fl+40, -1392, NULL); w = 1; }
+            if (!w) return;
+            lg("belt: Facility->hut OK room %d (%d ticks)", bondRoom(), K.walkT);
+            K.sub = 26; K.t = 0; K.walkT = 0; K.wp = 0; return; }
+        case 26: {
             static const f32 kBeltIn[][2] = { {1605,-1370}, {1577,-1345}, {1570,-1320}, {1566,-1280}, {1566,-1220} };
-            s32 w = walkPath(kBeltIn, 5, 25 * TPS);
+            s32 w;
+            if (shotBusy()) return;
+            while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
+            w = walkPath(kBeltIn, 5, 25 * TPS);
             if (w < 0) { issue("belt: crouch-through hut->Facility failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1566, -6701+20, -1220, NULL); }
-            if (w) { lg("belt: hut->Facility OK room %d (%d ticks)", bondRoom(), K.walkT); shot("belt_from_hut"); K.sub = 23; K.t = 0; }
+            if (w) { lg("belt: hut->Facility OK room %d (%d ticks)", bondRoom(), K.walkT); K.sub = 27; K.t = 0; }
             return; }
-        case 23:
+        case 27:
             if (shotBusy()) return;
             while (g_CurrentPlayer->crouchpos < 2) currentPlayerAdjustCrouchPos(1);  /* stand */
             placeAt(kHutIn[0][0], fl + 40, kHutIn[0][1], NULL); next(P_BACK); return;
