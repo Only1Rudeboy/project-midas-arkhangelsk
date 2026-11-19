@@ -683,6 +683,9 @@ Gfx *sub_GAME_7F0B3C8C(Gfx *gdl)
                 }
  
                 gSPMatrix(gdl++, osVirtualToPhysical((void*)get_BONDdata_field_10E0()), (G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION));
+#ifndef TARGET_N64
+                { extern void portArkRoomFogApply(s32 room); portArkRoomFogApply(dword_CODE_bss_8007FFA0[j].roomid); }
+#endif
                 gdl = fogSetRenderFogColor(
                     bgScissorCurrentPlayerViewF(
                         gdl++,
@@ -842,6 +845,9 @@ Gfx *sub_GAME_7F0B3C8C(Gfx *gdl)
             {
 #endif
                 gSPMatrix(gdl++, osVirtualToPhysical((void*)get_BONDdata_field_10E0()), (G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION));
+#ifndef TARGET_N64
+                { extern void portArkRoomFogApply(s32 room); portArkRoomFogApply(dword_CODE_bss_8007FFA0[j].roomid); }
+#endif
                 gdl = fogSetRenderFogColor(
                     bgScissorCurrentPlayerViewF(
                         gdl++,

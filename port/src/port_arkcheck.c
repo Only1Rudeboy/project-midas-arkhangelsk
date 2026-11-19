@@ -44,6 +44,7 @@ extern int b3sStartWatchdog(int seconds, int grace, void (*soft)(void), void (*h
 extern const char *portBuildString(void);
 extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY, g_PortTrainFire;
 extern s32 g_ClockTimer;
+extern void currentPlayerAdjustCrouchPos(s32 value);
 extern EnvironmentRecord *g_EnvironmentFoundp;
 extern f32 bgGetLevelVisibilityScale(void);
 extern s32 portArkLive(void);
@@ -446,7 +447,16 @@ void portArkCheckTick(void)
         if (K.t > 20 * TPS) { issue("jump did not start"); finish("jump"); }
         return; }
     case P_FALL:
-        if (!K.midShot && K.t > 150 && !shotBusy()) { g_CurrentPlayer->vv_verta = -50; shot("jump_fall"); K.midShot = 1; }
+        if (st == 1 && !shotBusy()) {
+            /* ~10 frames from crest to soft landing */
+            static const s32 kJumpAt[] = { 40, 100, 160, 220, 280, 340, 400, 450, 500, 540 };
+            for (s32 i = 0; i < 10; i++) {
+                if (K.t >= kJumpAt[i] && !(K.midShot & (1 << i))) {
+                    char nm[24]; g_CurrentPlayer->vv_verta = i < 6 ? -55.0f : (i < 8 ? -25.0f : -8.0f);
+                    sprintf(nm, "jump_%02d", i + 1); shot(nm); K.midShot |= (1 << i); break;
+                }
+            }
+        }
         if (st == 1) { if (K.t > 15 * TPS) { issue("jump: still falling after 15 s"); finish("jump"); } return; }
         if (!done[1]) { issue("jump: fall ended without landing"); finish("jump"); return; }
         if (K.sub == 0) {
@@ -606,6 +616,29 @@ void portArkCheckTick(void)
             shot("runway_back_through_door"); K.sub = 8; return;
         case 8:
             if (shotBusy()) return;
+            /* belt crouch-through both ways (Facility hall <-> Runway hut via F70 loft) */
+            if (!placeAt(1566.0f, -6701.0f + 20.0f, -1220.0f, NULL)) { issue("belt: no floor at hall mouth"); next(P_BACK); return; }
+            while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);  /* CROUCH_SQUAT */
+            K.walkT = 0; K.wp = 0; K.sub = 20; K.t = 0; lg("belt: crouched at hall mouth, room %d", bondRoom()); return;
+        case 20: {
+            static const f32 kBeltOut[][2] = { {1566,-1280}, {1570,-1320}, {1577,-1345}, {1605,-1370}, {1640,-1392} };
+            s32 w = walkPath(kBeltOut, 5, 25 * TPS);
+            if (w < 0) { issue("belt: crouch-through Facility->hut failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1640, fl+40, -1392, NULL); }
+            if (w) { lg("belt: Facility->hut OK room %d (%d ticks)", bondRoom(), K.walkT); shot("belt_from_hall"); K.sub = 21; K.t = 0; K.walkT = 0; K.wp = 0; }
+            return; }
+        case 21:
+            if (shotBusy()) return;
+            face(1566, -6680, -1269); if (K.t < 30) return;
+            shot("belt_hut_lookback"); K.sub = 22; K.t = 0; K.walkT = 0; K.wp = 0; return;
+        case 22: {
+            static const f32 kBeltIn[][2] = { {1605,-1370}, {1577,-1345}, {1570,-1320}, {1566,-1280}, {1566,-1220} };
+            s32 w = walkPath(kBeltIn, 5, 25 * TPS);
+            if (w < 0) { issue("belt: crouch-through hut->Facility failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1566, -6701+20, -1220, NULL); }
+            if (w) { lg("belt: hut->Facility OK room %d (%d ticks)", bondRoom(), K.walkT); shot("belt_from_hut"); K.sub = 23; K.t = 0; }
+            return; }
+        case 23:
+            if (shotBusy()) return;
+            while (g_CurrentPlayer->crouchpos < 2) currentPlayerAdjustCrouchPos(1);  /* stand */
             placeAt(kHutIn[0][0], fl + 40, kHutIn[0][1], NULL); next(P_BACK); return;
         }
         return; }

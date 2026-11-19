@@ -1,4 +1,4 @@
-"""Arkhangelsk v0.2 generator (variant N, shared door): the new rooms (platform + laser plate seat, shaft 1, the F70
+"""Arkhangelsk v0.2 generator (variant N, shared door): the new rooms (shaft 1, the F70
 opening panel, the trimmed Runway rock + rock cap), the masks on stock display lists (terrain under the platform, vent
 cap, Runway rock inside the Facility hall) with the stock triangles' remains re-emitted, dropped tiles / portals, the new tiles / stan edits / portals, and the combined stan's FNV.
 Writes build/arkgen.json and port/src/port_ark_geo.h. Stock data is read from the ROM (surbunk/sbrom) - no ROM bytes
@@ -159,7 +159,7 @@ F70_Z0, F70_Z1, R2_Z = -733.762 + SH_Z, -830.0 + SH_Z, -817.2 + SH_Z
 FKX = [1550.2, 1553.3, 1578.1, 1581.2]; RKX = [1561.9, 1564.5, 1590.6, 1593.2]          # tunnel wall, rail, rail, wall
 FKY = [v + SH_Y for v in (-7920.1, -7910.9, -7907.8, -7876.6)]; RKY = [v + SH_Y for v in (-7920.0, -7912.2, -7909.6, -7878.3)]  # floor, belt, rail top, roof
 BELT_DX = (sum(RKX) - sum(FKX)) / 4
-def pl(v, A_, B_, t):   # piecewise-linear map of v from keys A_ to keys lerp(A_, B_, t)
+def plmap(v, A_, B_, t):   # piecewise-linear map of v from keys A_ to keys lerp(A_, B_, t)
     K_ = [a + (b - a) * t for a, b in zip(A_, B_)]
     if v <= A_[0]: return K_[0] + (v - A_[0])
     for i in range(len(A_) - 1):
@@ -167,13 +167,21 @@ def pl(v, A_, B_, t):   # piecewise-linear map of v from keys A_ to keys lerp(A_
     return K_[-1] + (v - A_[-1])
 def loft(p):
     t = min(1.0, max(0.0, (F70_Z0 - p[2]) / (F70_Z0 - F70_Z1)))
-    return [pl(p[0], FKX, RKX, t), pl(p[1], FKY, RKY, t), F70_Z0 + (R2_Z - F70_Z0) * t]
+    return [plmap(p[0], FKX, RKX, t), plmap(p[1], FKY, RKY, t), F70_Z0 + (R2_Z - F70_Z0) * t]
 NLOFT = 0
 for ln in dec('F', 70)['lists']:
     for t_ in dec('F', 70)['lists'][ln]['tris']:
         V = [list(T('F', v[:3])) + [v[3] / 32.0, v[4] / 32.0] + list(v[5:9]) for v in t_['v']]
         if all(abs(v[2] - F70_Z1) < 0.5 for v in V): continue              # the end cap
-        C.raw(K.compress(t_['st']), [loft(v[:3]) + v[3:] for v in V]); NLOFT += 1
+        P = [loft(v[:3]) + v[3:] for v in V]
+        # red fill light on the inner walls (stock textures kept; vertex colour warmed)
+        nrm = __import__('numpy').cross(__import__('numpy').subtract(P[1][:3], P[0][:3]), __import__('numpy').subtract(P[2][:3], P[0][:3]))
+        if abs(nrm[1]) < max(abs(nrm[0]), abs(nrm[2])) * 0.85:   # not a floor/roof
+            for q in P:
+                q[5] = float(min(255, int(q[5] * 0.45 + 200)))
+                q[6] = float(min(255, int(q[6] * 0.30 + 35)))
+                q[7] = float(min(255, int(q[7] * 0.30 + 25)))
+        C.raw(K.compress(t_['st']), P); NLOFT += 1
 print('F70 loft: %d tris, belt offset dx %.2f (Facility -> Runway), belt height dy %.2f' % (NLOFT, BELT_DX, RKY[1] - FKY[1]))
 # ---- the shared door: Facility doors 57 / 58 (portal 66|69 opening) == Runway room 4's back-wall hole
 DHW, DH = A.F_DOOR_HW, A.F_DOOR_H
@@ -320,11 +328,15 @@ tile(A.rroom(4), [Pb, P1, Q0], [None, ('R', 429), ('G', g + 1)], ('R', 425), 'do
 f677 = [Ti('F', (9744, -577, -6235)), Ti('F', (9487, -577, -6234))]
 EDITS.append(('F', 677, 0, ('G', g + 1), (f677[0][0], f677[0][2]), (f677[1][0], f677[1][2])))
 EDITS.append(('R', 429, 2, ('G', g + 2), (Q0[0], Q0[2]), (P1[0], P1[2])))
+# belt tunnel crouch-through: lofted F70 tile 176's deep edge (pts 2->0 at R2_Z) <-> Runway room 2 tile 439 opening (edge 1)
+# (asserted after assemble against the lofted coordinates)
+EDITS.append(('F', 176, 2, ('R', 439), (1591, -1353), (1564, -1353)))
+EDITS.append(('R', 439, 1, ('F', 176), (1564, -1353), (1591, -1353)))
 # ================================================================ stock data, stan assembly
 stock = {lv: sbrom.stan_tiles(STF[lv]) for lv in 'DFR'}
 bgs = {lv: sbrom.bg(BGF[lv]) for lv in 'DFR'}
 for i, t in enumerate(stock['F']):
-    if t['room'] in (69, 70): DROPS.add(('F', i))
+    if t['room'] == 69: DROPS.add(('F', i))   # room 70 belt tiles are lofted into R_F70CAP (crouch-through)
 DROPS.add(('R', 425))
 NEWID = {'D': lambda i: i, 'F': lambda i: i | 0x8000, 'R': lambda i: (i + 0x4000) | 0x8000}   # id >> 8 (pq bit, number)
 def assemble():
@@ -333,7 +345,17 @@ def assemble():
         off = {t['off']: i for i, t in enumerate(stock[lv])}
         for i, t in enumerate(stock[lv]):
             if (lv, i) in DROPS: continue
-            tiles[(lv, i)] = dict(room=croom(lv, t['room']), pts=[list(Ti(lv, p)) for p in t['pts']],
+            if lv == 'F' and t['room'] == 70:
+                pts = [[rnd(c) for c in loft(list(T('F', p)))] for p in t['pts']]
+                for q in pts:   # snap the Runway end onto room 2 tile 439's opening edge
+                    if abs(q[2] + 1353) <= 1:
+                        if abs(q[0] - 1565) <= 1: q[0] = 1564
+                        if abs(q[0] - 1591) <= 1: q[0] = 1591
+                        q[1], q[2] = -6702, -1353
+                room = A.R_F70CAP
+            else:
+                pts = [list(Ti(lv, p)) for p in t['pts']]; room = croom(lv, t['room'])
+            tiles[(lv, i)] = dict(room=room, pts=pts,
                                   links=[(lv, off[l * 8 - 0x80]) if l else None for l in t['links']])
     for t in tiles.values(): t['links'] = [l if l not in DROPS else None for l in t['links']]
     for k, t in enumerate(TILES):
@@ -404,7 +426,7 @@ def carr(name, b):
     s.append('};'); return '\n'.join(s)
 D = lambda v: '%.17g' % v
 o = ['/* port_ark_geo.h - GENERATED by port/tools/arkhangelsk/arkgen.py; do not edit.',
-     ' * Arkhangelsk v0.2.1 (walkthrough, shared door, jump onto the stock ledge): placement, new rooms, tiles, stan edits, portals, DL masks. Stock data is read',
+     ' * Arkhangelsk v0.2.2 (walkthrough, soft jump, belt crouch-through, per-room fog): placement, new rooms, tiles, stan edits, portals, DL masks. Stock data is read',
      ' * from the ROM at runtime (Dam = host, Facility / Runway moved in). */',
      '#ifndef PORT_ARK_GEO_H', '#define PORT_ARK_GEO_H',
      '#define ARK_FA %s' % D(A.fa), '#define ARK_FR %s' % D(A.fr),
@@ -436,7 +458,7 @@ for p in PORTALS: o.append('  {%d,%d,%d,{%s}},   /* %s */' % (p['a'], p['b'], p.
 o.append('};')
 dr = sorted(DROPS)
 o.append('#define ARK_NDROPS %d' % len(dr))
-o.append('static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {%s};   /* stock stan tiles left out (Facility 69 / 70, Runway hut tile 425) */' % ','.join('{%d,%d}' % (SRC[l], i) for l, i in dr))
+o.append('static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {%s};   /* stock stan tiles left out (Facility 69, Runway hut tile 425; F70 lofted into belt tunnel) */' % ','.join('{%d,%d}' % (SRC[l], i) for l, i in dr))
 o.append('#define ARK_NPREMAP %d' % len(PORTAL_REMAP))
 o.append('static const struct { u8 lv; u16 idx; u8 from, to; } kArkPortalRemap[ARK_NPREMAP] = {%s};   /* stock portals re-connected (stock room -> combined room) */' % ','.join('{%d,%d,%d,%d}' % (SRC[l], i, f, t if t else A.rroom(4)) for l, i, f, t in PORTAL_REMAP))
 o.append('#define ARK_NVFIX %d' % len(VFIX))

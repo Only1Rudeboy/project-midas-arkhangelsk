@@ -1,7 +1,7 @@
-/* Arkhangelsk v0.2 (walkthrough, ground level): the runtime - layer (Dam / Facility / Runway) from the room Bond
- * stands in (fog, sky, visibility scale, music), the two scripted drops, the shared door and the Facility gas:
- *   jump     Bond enters Dam room 64 (stock bungee pad 330's room) -> a plain free fall (no rope, no cutscene, no
- *            fade, no damage) onto the stock ledge of Dam room 59 (v0.2.1; pad 366), beside the laser plate (Train's floor hatch)
+/* Arkhangelsk v0.2.2 (walkthrough): the runtime - layer (Dam / Facility / Runway), soft bungee jump, per-room fog,
+ * the two scripted drops, the shared door and the Facility gas:
+ *   jump     Bond enters Dam room 64 (stock bungee pad 330) -> stock gravity fall + Z-drift (ai_24 locked vel), then a
+ *            soft spring-damped bob (1-2) onto the stock ledge (room 59, pad 366); no rope, no cutscene, no fade, no damage
  *   drop     the hatch has fallen away and Bond stands over the hole -> ~1.2 s drop down shaft 1 (the stock vent
  *            length) into Facility's vent
  *   door     Facility exit doors 57 / 58 ARE the Runway hut door (one portal); held open for good (KEEPOPEN, a
@@ -30,6 +30,8 @@
 #include "music.h"
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
+#include "bgfog.h"
+extern CurrentEnvironmentRecord g_CurrentEnvironment;
 extern float fabsf(float);
 extern void *memset(void *, int, size_t); extern void *memcpy(void *, const void *, size_t);
 extern float sinf(float);
@@ -69,6 +71,9 @@ static struct {
     ALSoundState *gasHiss;
     f32 a[3], b[3];            /* ride start / end (auth, feet) */
     f32 cur[3];                /* Bond's feet now (auth) */
+    f32 jvy;                   /* jump vertical velocity (auth / tick @60) */
+    s32 jphase;                /* 0 free-fall, 1 spring bob */
+    s32 envFrom, envTo, envT;  /* soft fog blend between layers */
     StandTile *last;
     s32 done[4];               /* 1 jump done, 2 shaft drop done, 3 Runway reached */
 } R;
@@ -126,27 +131,67 @@ static s32 land(f32 x, f32 y, f32 z, const u8 *rooms, const char *what)
     printf(ARK ": %s: Bond set down at %.1f %.1f %.1f (room %d)\n", what, x, R.cur[1], z, (s32)t->room);
     return 1;
 }
+#define ARK_ENV_BLEND 90    /* ~1.5 s soft fog / visibility blend at door and ledge transitions */
+static EnvironmentRecord *envRec(s32 id)
+{
+    extern EnvironmentRecord fog_tables[];
+    for (EnvironmentRecord *e = fog_tables; e->Id != 0; e++) if ((s32)e->Id == id) return e;
+    return NULL;
+}
+static void envApplyLerp(s32 fromL, s32 toL, f32 u)
+{
+    EnvironmentRecord *A = envRec(kLayerLevel[fromL > 0 ? fromL : toL]);
+    EnvironmentRecord *B = envRec(kLayerLevel[toL]);
+    static EnvironmentRecord E;
+    if (!A || !B) { fogLoadLevelEnvironment(LEVELID_DAM, 0); return; }
+    if (u < 0) u = 0; if (u > 1) u = 1;
+    E = *B;
+    E.Visibility.BlendMultiplier = A->Visibility.BlendMultiplier + u * (B->Visibility.BlendMultiplier - A->Visibility.BlendMultiplier);
+    E.Visibility.FarFog = A->Visibility.FarFog + u * (B->Visibility.FarFog - A->Visibility.FarFog);
+    E.Fog.DifferenceFromFarIntensity = (s32)(A->Fog.DifferenceFromFarIntensity + u * (B->Fog.DifferenceFromFarIntensity - A->Fog.DifferenceFromFarIntensity));
+    E.Fog.FarIntensity = (s32)(A->Fog.FarIntensity + u * (B->Fog.FarIntensity - A->Fog.FarIntensity));
+    E.Sky.Red = (u8)(A->Sky.Red + u * (B->Sky.Red - A->Sky.Red)) & 0xf8;
+    E.Sky.Green = (u8)(A->Sky.Green + u * (B->Sky.Green - A->Sky.Green)) & 0xf8;
+    E.Sky.Blue = (u8)(A->Sky.Blue + u * (B->Sky.Blue - A->Sky.Blue)) & 0xf8;
+    { extern void fogLoadCurrentEnvironment(EnvironmentRecord *e); fogLoadCurrentEnvironment(&E); }
+    portBgSetVisibilityForLevel(kLayerLevel[toL]);   /* scale snaps with the target; fog colour lerps */
+}
 static void setLayer(s32 L)
 {
-    if (L == R.layer) return;
-    printf(ARK ": layer %d -> %d (%s)\n", R.layer, L, L == 1 ? "Dam" : L == 2 ? "Facility" : "Runway");
-    R.layer = L;
-    portBgSetVisibilityForLevel(kLayerLevel[L]);
-    fogLoadLevelEnvironment(LEVELID_DAM, 0);   /* portArkEnvLevel maps it to the layer's record */
-    if (R.started) { musicTrack1Stop(); musicTrack1Play(kLayerMusic[L]); }
-    R.started = 1;
+    if (L == R.layer && R.envT <= 0) return;
+    if (L != R.layer) {
+        printf(ARK ": layer %d -> %d (%s)\n", R.layer, L, L == 1 ? "Dam" : L == 2 ? "Facility" : "Runway");
+        R.envFrom = R.layer >= 1 ? R.layer : L;
+        R.envTo = L;
+        R.envT = ARK_ENV_BLEND;
+        R.layer = L;
+        if (R.started) { musicTrack1Stop(); musicTrack1Play(kLayerMusic[L]); }
+        R.started = 1;
+    }
+    if (R.envT > 0) {
+        f32 u = 1.0f - (f32)R.envT / (f32)ARK_ENV_BLEND;
+        envApplyLerp(R.envFrom, R.envTo, u);
+    } else {
+        portBgSetVisibilityForLevel(kLayerLevel[L]);
+        fogLoadLevelEnvironment(LEVELID_DAM, 0);
+    }
 }
 static DoorRecord *door(s32 pd) { return pd >= 0 ? (DoorRecord *)setupGetPtrToCommandByIndex(pd) : NULL; }
 static s32 hatchOpen(void) { DoorRecord *d = door(ARKS_HATCH_PD); return d && d->prop && !doorIsClosed(d); }
 
 static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
 {
-    R.st = st; R.t = 0; memcpy(R.a, a, sizeof R.a); memcpy(R.b, b, sizeof R.b);
+    R.st = st; R.t = 0; R.jvy = 0; R.jphase = 0;
+    memcpy(R.a, a, sizeof R.a); memcpy(R.b, b, sizeof R.b); memcpy(R.cur, a, sizeof R.cur);
     /* no lvlSetControlsLockedFlag: it zeroes g_ClockTimer and would freeze the ride; hold() overrides Bond every tick */
     printf(ARK ": %s: %.0f %.0f %.0f -> %.0f %.0f %.0f\n", what, a[0], a[1], a[2], b[0], b[1], b[2]);
 }
 
-#define FALL_T 275          /* ticks @60: the free fall from the dam crown onto the stock ledge (6255 auth, same g as v0.2) */
+#define FALL_G 0.0649f      /* stock Bond gravity in auth/tick^2 (= 0.27777779 live / room_data_float2) */
+#define FALL_Z 0.935f       /* stock ai_24 locked Z vel 4 live/tick -> auth */
+#define FALL_SPRING_H 380.0f /* start soft brake this far above the ledge (auth) */
+#define FALL_K 0.0028f      /* spring */
+#define FALL_C 0.085f       /* damping: underdamped -> 1-2 small bobs */
 #define DROP_T 72           /* the drop down shaft 1 */
 static s32 layerOf(s32 room)
 {
@@ -203,6 +248,7 @@ void portArkRtTick(void)
     if (R.st != RT_WALK) fy = R.cur[1];   /* riding: the scripted feet, not the stan floor the engine re-snaps to */
     room = bp->stan->room;
     setLayer(R.st == RT_FALL ? 1 : layerOf(room));
+    if (R.envT > 0) { R.envT -= dt; if (R.envT < 0) R.envT = 0; if (R.envT == 0) envApplyLerp(R.envTo, R.envTo, 1.0f); }
     if (R.layer == 3 && !R.done[3]) { R.done[3] = 1; printf(ARK ": Runway reached through the shared door\n"); }
     {   /* the shared door: Facility exit doors 57 / 58 stay open for good */
         for (s32 k = 0; k < 2; k++) {
@@ -234,13 +280,37 @@ void portArkRtTick(void)
             startRide(RT_DROP, a, b, "shaft drop");
         }
         break;
-    case RT_FALL: {   /* free fall: y = a + (b - a) u^2 (constant acceleration), drifting out over the dam foot */
-        static const u8 kRooms[] = { 64, 51, ARK_LEDGE_ROOM, 0xff };   /* the stock bungee ramp (64 -> 51) and the ledge; stanFindTileBelowPos reads at most 4 rooms */
+    case RT_FALL: {   /* stock gravity + Z-drift (ai_24), then a soft spring bob onto the ledge */
+        static const u8 kRooms[] = { 64, 51, ARK_LEDGE_ROOM, 0xff };
         static const u8 kPlat[] = { ARK_LEDGE_ROOM, 0xff };
-        f32 u = (R.t += dt) / (f32)FALL_T, x, y, z;
-        if (u >= 1.0f) { land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; break; }
-        x = R.a[0] + (R.b[0] - R.a[0]) * sm(u * 1.15f); z = R.a[2] + (R.b[2] - R.a[2]) * sm(u * 1.15f); y = R.a[1] + (R.b[1] - R.a[1]) * u * u;
+        f32 x, y, z, tgt = R.b[1];
+        s32 i;
+        R.t += dt;
+        if (R.t == dt) { R.jvy = 0; R.jphase = 0; }   /* first tick of the ride */
+        x = R.cur[0]; y = R.cur[1]; z = R.cur[2];
+        if (R.t == dt) { x = R.a[0]; y = R.a[1]; z = R.a[2]; }
+        for (i = 0; i < dt; i++) {
+            if (R.jphase == 0) {
+                R.jvy -= FALL_G;
+                y += R.jvy;
+                z += FALL_Z;                                          /* stock locked +Z */
+                x += (R.b[0] - x) * 0.012f;                           /* ease toward pad 366 x */
+                if (y <= tgt + FALL_SPRING_H && R.jvy < 0) R.jphase = 1;
+            } else {
+                f32 a = -FALL_K * (y - tgt) - FALL_C * R.jvy;
+                R.jvy += a;
+                y += R.jvy;
+                x += (R.b[0] - x) * 0.04f;
+                z += (R.b[2] - z) * 0.04f;
+                if (fabsf(y - tgt) < 1.2f && fabsf(R.jvy) < 0.35f && fabsf(x - R.b[0]) < 2.0f && fabsf(z - R.b[2]) < 2.0f) {
+                    land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; break;
+                }
+            }
+            if (y < tgt - 80.0f) y = tgt - 80.0f;                    /* never shoot far below the ledge */
+        }
+        if (R.done[1]) break;
         { StandTile *tt = tileBelow(x, y + 5.0f, z, kRooms); hold(x, y, z, tt); }
+        if (R.t > 20 * 60) { land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; }  /* safety */
         break; }
     case RT_DROP: {
         static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };
@@ -328,6 +398,30 @@ static s32 sideOf(s32 room)
     if (room == ARK_R_SHAFT1) return 2;                         /* the shaft (between) */
     return 1;                                                   /* Facility, Runway, loft, rock */
 }
+
+/* ------------------------------------------------------------------ per-room fog (v0.2.2)
+ * The global environment follows Bond (with a soft blend at layer changes). Each drawn room also gets its own
+ * layer's fog colour / intensity so Facility stays green when seen from the Runway (and vice versa). Hooked from
+ * bg.c just before fogSetRenderFogColor. Shaft / loft use Facility's record; Dam rooms use Dam's. With gas on,
+ * Facility rooms use the ALT (toxic) green. */
+void portArkRoomFogApply(s32 room)
+{
+    EnvironmentRecord *e;
+    s32 L, id;
+    if (!portArkLive() || room <= 0) return;
+    L = sideOf(room) == 0 ? 1 : (room == ARK_R_SHAFT1 ? 2 : layerOf(room));
+    if (L < 1 || L > 3) L = 2;
+    id = kLayerLevel[L];
+    if (L == 2 && R.gasReleased && R.gasOn) id = LEVELID_FACILITY + ENVIRONMENTDATA_ALT;
+    e = envRec(id);
+    if (!e) return;
+    g_CurrentEnvironment.Red = e->Sky.Red;
+    g_CurrentEnvironment.Green = e->Sky.Green;
+    g_CurrentEnvironment.Blue = e->Sky.Blue;
+    g_CurrentEnvironment.DifferenceFromFarIntensity = e->Fog.DifferenceFromFarIntensity;
+    g_CurrentEnvironment.FarIntensity = e->Fog.FarIntensity;
+}
+
 s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)
 {
     s32 open, cs, k, via = 0, anyDrop = 0;
