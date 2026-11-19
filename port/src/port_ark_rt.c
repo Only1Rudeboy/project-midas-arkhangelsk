@@ -109,16 +109,19 @@ static void hold(f32 x, f32 feet, f32 z, StandTile *t)
 {
     f32 sc = get_room_data_float2();
     PropRecord *bp = g_CurrentPlayer->prop;
+    f32 ex, ey, ez;
     if (!t) t = R.last;
     if (!t) return;
     R.last = t; R.cur[0] = x; R.cur[1] = feet; R.cur[2] = z;
-    bp->pos.x = x * sc; bp->pos.y = feet * sc + g_CurrentPlayer->eyeheight; bp->pos.z = z * sc;
-    bp->stan = t;
-    g_CurrentPlayer->field_488.collision_position.x = bp->pos.x;
-    g_CurrentPlayer->field_488.collision_position.y = bp->pos.y;
-    g_CurrentPlayer->field_488.collision_position.z = bp->pos.z;
+    ex = x * sc; ey = feet * sc + g_CurrentPlayer->eyeheight; ez = z * sc;
+    bp->pos.x = ex; bp->pos.y = ey; bp->pos.z = ez; bp->stan = t;
+    /* keep collision434.pos/pos3/collision_position and bondprevpos in lockstep during the scripted ride */
+    g_CurrentPlayer->field_488.collision_position.x = g_CurrentPlayer->field_488.pos.x = g_CurrentPlayer->field_488.pos3.x = ex;
+    g_CurrentPlayer->field_488.collision_position.y = g_CurrentPlayer->field_488.pos.y = g_CurrentPlayer->field_488.pos3.y = ey;
+    g_CurrentPlayer->field_488.collision_position.z = g_CurrentPlayer->field_488.pos.z = g_CurrentPlayer->field_488.pos3.z = ez;
     g_CurrentPlayer->field_488.current_tile_ptr = t;
     g_CurrentPlayer->field_488.current_tile_ptr_for_portals = t;
+    g_CurrentPlayer->bondprevpos.x = ex; g_CurrentPlayer->bondprevpos.y = ey; g_CurrentPlayer->bondprevpos.z = ez;
     g_CurrentPlayer->field_70 = feet * sc;
     g_CurrentPlayer->field_7C = 0.0f;
 }
@@ -140,12 +143,32 @@ static s32 land(f32 x, f32 y, f32 z, const u8 *rooms, const char *what)
         return 0; }
     hold(x, bondviewYPositionRelated(t, x * sc, z * sc) / sc, z, t);
     R.st = RT_WALK; R.rides++; R.jvy = 0; R.jphase = 0;
+    { coord3d eye = g_CurrentPlayer->prop->pos;
+      change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
+      g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
+      g_CurrentPlayer->bondprevpos = eye;
+      /* spawn-style reset of the lag-smoothed eye (field_3B8); a NaN here after the spring
+       * re-infects prop xz every tick via field_3C4/3CC and survives ordinary placeAt */
+      g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f;
+      g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f;
+      g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
+      g_CurrentPlayer->field_3C4 = eye.x;
+      g_CurrentPlayer->field_3C8 = eye.y;
+      g_CurrentPlayer->field_3CC = eye.z;
+    }
     g_CurrentPlayer->field_7C = 0.0f;
     g_CurrentPlayer->speedforwards = 0.0f;
     g_CurrentPlayer->speedsideways = 0.0f;
+    g_CurrentPlayer->speedstrafe = 0.0f;
+    g_CurrentPlayer->speedtheta = 0.0f;
+    g_CurrentPlayer->speedverta = 0.0f;
+    g_CurrentPlayer->speedboost = 0.0f;
+    g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
     g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
     if (g_CurrentPlayer->vv_verta != g_CurrentPlayer->vv_verta || g_CurrentPlayer->vv_verta > 89.0f || g_CurrentPlayer->vv_verta < -89.0f)
         g_CurrentPlayer->vv_verta = -10.0f;
+    if (g_CurrentPlayer->vv_theta != g_CurrentPlayer->vv_theta)
+        g_CurrentPlayer->vv_theta = 0.0f;
     printf(ARK ": %s: Bond set down at %.1f %.1f %.1f (room %d)\n", what, x, R.cur[1], z, (s32)t->room);
     return 1;
 }
@@ -171,7 +194,8 @@ static void envApplyLerp(s32 fromL, s32 toL, f32 u)
     E.Sky.Red = (u8)(A->Sky.Red + u * (B->Sky.Red - A->Sky.Red)) & 0xf8;
     E.Sky.Green = (u8)(A->Sky.Green + u * (B->Sky.Green - A->Sky.Green)) & 0xf8;
     E.Sky.Blue = (u8)(A->Sky.Blue + u * (B->Sky.Blue - A->Sky.Blue)) & 0xf8;
-    { extern void fogLoadCurrentEnvironment(EnvironmentRecord *e); fogLoadCurrentEnvironment(&E); }
+    { extern void fogLoadCurrentEnvironment(EnvironmentRecord *e); extern EnvironmentRecord *g_EnvironmentFoundp;
+      fogLoadCurrentEnvironment(&E); g_EnvironmentFoundp = B; }
     portBgSetVisibilityForLevel(kLayerLevel[toL]);   /* scale snaps with the target; fog colour lerps */
 }
 static void setLayer(s32 L)
@@ -189,7 +213,8 @@ static void setLayer(s32 L)
             musicTrack2Stop();
             musicTrack2Play(kLayerMusic[L]);
             musicTrack2ApplySeqpVol(0);
-            musicTrack2FadeIn(2.5f, 0xffff);
+            /* 0xffff = "use PreFadeSavedVolume" which is unset here; pass VOLUME_MAX explicitly */
+            musicTrack2FadeIn(2.5f, VOLUME_MAX);
             R.musFrom = R.musTo; R.musTo = L; R.musT = (s32)(2.5f * 60.0f);
             printf(ARK ": music crossfade %s -> %s (2.5 s)\n",
                    R.musFrom==1?"Dam":R.musFrom==2?"Facility":R.musFrom==3?"Runway":"?",
@@ -283,10 +308,10 @@ void portArkRtTick(void)
     if (R.envT > 0) { R.envT -= dt; if (R.envT < 0) R.envT = 0; if (R.envT == 0) envApplyLerp(R.envTo, R.envTo, 1.0f); }
     if (R.musT > 0) {
         R.musT -= dt;
-        if ((R.musT % 30) < dt) printf(ARK ": music vol track1=%u track2=%u (xfade %d left)\n",
+        if (R.musT < 0) R.musT = 0;
+        if ((R.musT % 30) == 0 || R.musT == 0) printf(ARK ": music vol track1=%u track2=%u (xfade %d left)\n",
             (unsigned)musicTrack1GetVolume(), (unsigned)musicTrack2GetVolume(), R.musT);
-        if (R.musT <= 0) {
-            R.musT = 0;
+        if (R.musT == 0) {
             musicTrack1Stop();
             /* Track2 holds the new area; fold it onto Track1 so the next crossfade has a clean source */
             musicTrack1Play(kLayerMusic[R.musTo]);
@@ -341,38 +366,29 @@ void portArkRtTick(void)
             startRide(RT_DROP, a, b, "shaft drop");
         }
         break;
-    case RT_FALL: {   /* stock gravity + Z-drift (ai_24), then a soft spring bob onto the ledge */
+    case RT_FALL: {   /* free-fall with stock g + Z-drift, then an analytic soft land (1-2 bobs, no feedback spring) */
         static const u8 kRooms[] = { 64, 51, ARK_LEDGE_ROOM, 0xff };
         static const u8 kPlat[] = { ARK_LEDGE_ROOM, 0xff };
-        f32 x, y, z, tgt = R.b[1];
-        s32 i;
+        /* total ~ stock FALL_T; last SOFT_T ticks: ease onto the ledge with a decaying sin bob */
+        enum { FALL_TOTAL = 320, SOFT_T = 70 };
+        f32 u, x, y, z, soft;
         R.t += dt;
-        if (R.t == dt) { R.jvy = 0; R.jphase = 0; }   /* first tick of the ride */
-        x = R.cur[0]; y = R.cur[1]; z = R.cur[2];
-        if (R.t == dt) { x = R.a[0]; y = R.a[1]; z = R.a[2]; }
-        for (i = 0; i < dt; i++) {
-            if (R.jphase == 0) {
-                R.jvy -= FALL_G;
-                y += R.jvy;
-                z += FALL_Z;                                          /* stock locked +Z */
-                if (z > R.b[2]) z = R.b[2];                           /* don't overshoot the ledge in +Z */
-                x += (R.b[0] - x) * 0.012f;                           /* ease toward pad 366 x */
-                if (y <= tgt + FALL_SPRING_H && R.jvy < 0) R.jphase = 1;
-            } else {
-                f32 a = -FALL_K * (y - tgt) - FALL_C * R.jvy;
-                R.jvy += a;
-                y += R.jvy;
-                x += (R.b[0] - x) * 0.04f;
-                z += (R.b[2] - z) * 0.04f;
-                if (fabsf(y - tgt) < 1.2f && fabsf(R.jvy) < 0.35f && fabsf(x - R.b[0]) < 2.0f && fabsf(z - R.b[2]) < 2.0f) {
-                    land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; break;
-                }
-            }
-            if (y < tgt - 80.0f) y = tgt - 80.0f;                    /* never shoot far below the ledge */
+        if (R.t >= FALL_TOTAL) { land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; break; }
+        u = R.t / (f32)FALL_TOTAL;
+        x = R.a[0] + (R.b[0] - R.a[0]) * sm(u * 1.12f);
+        z = R.a[2] + (R.b[2] - R.a[2]) * sm(u * 1.12f);
+        /* quadratic free-fall until the soft window, then settle with 2 small bobs (~amp 18 auth, decays) */
+        if (R.t < FALL_TOTAL - SOFT_T) {
+            f32 uf = R.t / (f32)(FALL_TOTAL - SOFT_T);
+            y = R.a[1] + (R.b[1] + 22.0f - R.a[1]) * uf * uf;   /* arrive a little above the ledge */
+        } else {
+            soft = (R.t - (FALL_TOTAL - SOFT_T)) / (f32)SOFT_T;   /* 0..1 */
+            { f32 e = 1.0f - soft; f32 bob = 18.0f * e * e * sinf(soft * 6.2831853f * 2.0f); /* 2 bobs, amp→0 */
+              y = R.b[1] + 22.0f * (1.0f - sm(soft)) + bob; }
+            x = x + (R.b[0] - x) * sm(soft);
+            z = z + (R.b[2] - z) * sm(soft);
         }
-        if (R.done[1]) break;
         { StandTile *tt = tileBelow(x, y + 5.0f, z, kRooms); hold(x, y, z, tt); }
-        if (R.t > 20 * 60) { land(R.b[0], R.b[1], R.b[2], kPlat, "jump"); R.done[1] = 1; }  /* safety */
         break; }
     case RT_DROP: {
         static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };

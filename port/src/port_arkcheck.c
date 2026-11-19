@@ -36,6 +36,7 @@ extern int strcmp(const char *, const char *); extern void *memset(void *, int, 
 #include "game/bondinv.h"
 extern float atan2f(float, float); extern float sqrtf(float); extern float fabsf(float);
 extern f32 get_room_data_float2(void);
+extern vec3d g_ForceBondMoveOffset;
 extern const char *portRootPath(const char *name);
 extern void b3sMkdir(const char *path);
 extern void b3sTimestamp(char *dst, int cap);
@@ -201,11 +202,20 @@ static s32 bondRoom(void) { PropRecord *p = g_CurrentPlayer->prop; return p && p
 static void bondAuth(f32 o[3]) { PropRecord *p = g_CurrentPlayer->prop; f32 s = SC(); o[0] = p->pos.x / s; o[1] = g_CurrentPlayer->field_70 / s; o[2] = p->pos.z / s; }
 static void place(f32 x, f32 feet, f32 z, StandTile *t)
 {
-    PropRecord *bp = g_CurrentPlayer->prop; f32 s = SC();
-    bp->pos.x = x * s; bp->pos.y = feet * s + g_CurrentPlayer->eyeheight; bp->pos.z = z * s; bp->stan = t;
-    g_CurrentPlayer->field_488.collision_position.x = bp->pos.x; g_CurrentPlayer->field_488.collision_position.y = bp->pos.y; g_CurrentPlayer->field_488.collision_position.z = bp->pos.z;
-    g_CurrentPlayer->field_488.current_tile_ptr = t; g_CurrentPlayer->field_488.current_tile_ptr_for_portals = t;
+    PropRecord *bp = g_CurrentPlayer->prop; f32 s = SC(); coord3d eye;
+    eye.x = x * s; eye.y = feet * s + g_CurrentPlayer->eyeheight; eye.z = z * s;
+    change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
+    g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
+    bp->pos = eye; bp->stan = t;
+    g_CurrentPlayer->bondprevpos = eye;
+    g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f;
+    g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f;
+    g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
+    g_CurrentPlayer->field_3C4 = eye.x;
+    g_CurrentPlayer->field_3C8 = eye.y;
+    g_CurrentPlayer->field_3CC = eye.z;
     g_CurrentPlayer->field_70 = feet * s; g_CurrentPlayer->field_7C = 0.0f;
+    g_CurrentPlayer->speedforwards = 0.0f; g_CurrentPlayer->speedsideways = 0.0f;
 }
 /* Bond onto the floor found under (x, y, z) authored; 0 = no floor (a hole) */
 static s32 placeAt(f32 x, f32 y, f32 z, f32 *floor)
@@ -220,11 +230,11 @@ static s32 placeAt(f32 x, f32 y, f32 z, f32 *floor)
 static void face(f32 x, f32 y, f32 z)
 {
     f32 a[3], b[3] = { x, 0, z }, d; bondAuth(a); a[1] = 0;
-    if (!(x == x) || !(z == z) || !(a[0] == a[0])) return;
+    if (!(x == x) || !(z == z) || !(a[0] == a[0]) || !(a[2] == a[2])) return;
     g_CurrentPlayer->vv_theta = b3cYawTo(a, b);
     d = sqrtf((x - a[0]) * (x - a[0]) + (z - a[2]) * (z - a[2]));
     { f32 eye = g_CurrentPlayer->prop->pos.y / SC();
-      if (eye == eye) g_CurrentPlayer->vv_verta = atan2f(y - eye, d > 1 ? d : 1) * 57.29578f; }
+      if (eye == eye && d == d) g_CurrentPlayer->vv_verta = atan2f(y - eye, d > 1 ? d : 1) * 57.29578f; }
 }
 static s32 layerNow(void) { s32 L = 0; portArkRtState(&L, NULL); return L; }
 /* the stop check: room's layer, the runtime layer, fog record, visibility scale */
@@ -449,16 +459,12 @@ void portArkCheckTick(void)
         if (K.t > 20 * TPS) { issue("jump did not start"); finish("jump"); }
         return; }
     case P_FALL:
-        if (st == 1 && !shotBusy()) {
-            /* main route: 3 frames; GE_ARK_JUMPSEQ=1: ~10 frames crest -> soft land */
+        if (st == 1 && !shotBusy() && getenv("GE_ARK_JUMPSEQ")) {
             static const s32 kJumpAtFull[] = { 40, 100, 160, 220, 280, 340, 400, 450, 500, 540 };
-            static const s32 kJumpAtShort[] = { 80, 250, 450 };
-            const s32 *at = getenv("GE_ARK_JUMPSEQ") ? kJumpAtFull : kJumpAtShort;
-            s32 n = getenv("GE_ARK_JUMPSEQ") ? 10 : 3;
-            for (s32 i = 0; i < n; i++) {
-                if (K.t >= at[i] && !(K.midShot & (1 << i))) {
+            for (s32 i = 0; i < 10; i++) {
+                if (K.t >= kJumpAtFull[i] && !(K.midShot & (1 << i))) {
                     char nm[24];
-                    g_CurrentPlayer->vv_verta = (i == 0) ? -35.0f : (i >= n - 1 ? -5.0f : -20.0f);
+                    g_CurrentPlayer->vv_verta = (i == 0) ? -35.0f : (i >= 9 ? -5.0f : -20.0f);
                     sprintf(nm, "jump_%02d", i + 1); shot(nm); K.midShot |= (1 << i); break;
                 }
             }
@@ -513,6 +519,21 @@ void portArkCheckTick(void)
                 }
                 K.sub = 3; K.t = 0; return;
             }
+            {   /* if the soft-jump left collision state that NaN's xz, re-seat Bond on the spot before aiming */
+                f32 s = SC(), px = g_CurrentPlayer->prop->pos.x / s, pz = g_CurrentPlayer->prop->pos.z / s;
+                if (!(px == px) || !(pz == pz)) {
+                    static const f32 kSp[4][2] = { { -1, 6 }, { -1, 14 }, { 0, 8 }, { 0, -8 } };
+                    f32 bx = o->prop->pos.x / s, bz = o->prop->pos.z / s, dx = bx - ARK_PLAT_X, dz = bz - ARK_PLAT_Z, n = sqrtf(dx * dx + dz * dz);
+                    if (n < 1) { dx = 0; dz = -1; n = 1; }
+                    f32 ux = kSp[K.lspot][0] ? -dx / n : -dz / n, uz = kSp[K.lspot][0] ? -dz / n : dx / n, d = kSp[K.lspot][1];
+                    if (!kSp[K.lspot][0] && d < 0) { ux = -ux; uz = -uz; d = -d; }
+                    if ((K.t % 30) < g_ClockTimer) lg("laser: Bond xz NaN at bolt %d t=%d - re-seat", K.bolt, K.t);
+                    placeAt(ARK_PLAT_X + ux * (ARK_HOLE_X + d), ARK_PT + 20, ARK_PLAT_Z + uz * (ARK_HOLE_Z + d), NULL);
+                    g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
+                    g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = 0.0f;
+                    g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
+                }
+            }
             {   /* aim at the drawn bolt once a shot has seen it (its prop pos is the bound pad; the model root
                  * carries the offset), before that at the prop pos */
                 f32 s = SC(), w[3], up = getenv("GE_ARK_AIMUP") ? (f32)atof(getenv("GE_ARK_AIMUP")) : 0.3f;
@@ -525,9 +546,13 @@ void portArkCheckTick(void)
             if (t0 < 3 * TPS && K.t >= 3 * TPS) {
                 DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD); f32 s = SC(), p[3]; bondAuth(p);
                 f32 dx = o->prop->pos.x / s - p[0], dy = o->prop->pos.y / s - (g_CurrentPlayer->prop->pos.y / s), dz = o->prop->pos.z / s - p[2];
+                f32 edist = sqrtf(dx * dx + dy * dy + dz * dz);
                 lg("laser: bolt %d diag: weapon %d (laser %d), bolt at %.1f %.1f %.1f (room %d), eye dist %.1f auth (eye %.1f above feet), bolt damage %.2f/%.2f flags %08x, hatch damage %.2f/%.2f, hatch y %.1f",
-                   K.bolt, getCurrentPlayerWeaponId(GUNRIGHT), ITEM_WATCHLASER, o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s, o->prop->rooms[0], sqrtf(dx * dx + dy * dy + dz * dz), (g_CurrentPlayer->prop->pos.y - g_CurrentPlayer->field_70) / s,
+                   K.bolt, getCurrentPlayerWeaponId(GUNRIGHT), ITEM_WATCHLASER, o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s, o->prop->rooms[0], edist, (g_CurrentPlayer->prop->pos.y - g_CurrentPlayer->field_70) / s,
                    o->damage, o->maxdamage, o->flags, h ? h->damage : -1.0f, h ? h->maxdamage : -1.0f, h && h->prop ? h->prop->pos.y / s : 0.0f);
+                if (!(edist == edist)) lg("laser: NaN eye dist - Bond auth %.3f %.3f %.3f prop %.3f %.3f %.3f theta %.3f verta %.3f",
+                    p[0], p[1], p[2], g_CurrentPlayer->prop->pos.x / s, g_CurrentPlayer->prop->pos.y / s, g_CurrentPlayer->prop->pos.z / s,
+                    g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta);
                 lg("laser: object hits so far: hatch %d, bolts %d (penetrating %d), other %d; bolt state %08x flags2 %08x", s_hitHatch, s_hitBolt, s_hitBoltPen, s_hitOther, o->state, o->flags2);
             }
             if (K.t > 3 * TPS && o->maxdamage <= 0.0f && K.lspot < 3) {   /* no hit from here: next spot */
