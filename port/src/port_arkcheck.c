@@ -220,9 +220,11 @@ static s32 placeAt(f32 x, f32 y, f32 z, f32 *floor)
 static void face(f32 x, f32 y, f32 z)
 {
     f32 a[3], b[3] = { x, 0, z }, d; bondAuth(a); a[1] = 0;
+    if (!(x == x) || !(z == z) || !(a[0] == a[0])) return;
     g_CurrentPlayer->vv_theta = b3cYawTo(a, b);
     d = sqrtf((x - a[0]) * (x - a[0]) + (z - a[2]) * (z - a[2]));
-    { f32 eye = g_CurrentPlayer->prop->pos.y / SC(); g_CurrentPlayer->vv_verta = atan2f(y - eye, d > 1 ? d : 1) * 57.29578f; }
+    { f32 eye = g_CurrentPlayer->prop->pos.y / SC();
+      if (eye == eye) g_CurrentPlayer->vv_verta = atan2f(y - eye, d > 1 ? d : 1) * 57.29578f; }
 }
 static s32 layerNow(void) { s32 L = 0; portArkRtState(&L, NULL); return L; }
 /* the stop check: room's layer, the runtime layer, fog record, visibility scale */
@@ -448,11 +450,15 @@ void portArkCheckTick(void)
         return; }
     case P_FALL:
         if (st == 1 && !shotBusy()) {
-            /* ~10 frames from crest to soft landing */
-            static const s32 kJumpAt[] = { 40, 100, 160, 220, 280, 340, 400, 450, 500, 540 };
-            for (s32 i = 0; i < 10; i++) {
-                if (K.t >= kJumpAt[i] && !(K.midShot & (1 << i))) {
-                    char nm[24]; g_CurrentPlayer->vv_verta = i < 6 ? -55.0f : (i < 8 ? -25.0f : -8.0f);
+            /* main route: 3 frames; GE_ARK_JUMPSEQ=1: ~10 frames crest -> soft land */
+            static const s32 kJumpAtFull[] = { 40, 100, 160, 220, 280, 340, 400, 450, 500, 540 };
+            static const s32 kJumpAtShort[] = { 80, 250, 450 };
+            const s32 *at = getenv("GE_ARK_JUMPSEQ") ? kJumpAtFull : kJumpAtShort;
+            s32 n = getenv("GE_ARK_JUMPSEQ") ? 10 : 3;
+            for (s32 i = 0; i < n; i++) {
+                if (K.t >= at[i] && !(K.midShot & (1 << i))) {
+                    char nm[24];
+                    g_CurrentPlayer->vv_verta = (i == 0) ? -35.0f : (i >= n - 1 ? -5.0f : -20.0f);
                     sprintf(nm, "jump_%02d", i + 1); shot(nm); K.midShot |= (1 << i); break;
                 }
             }
@@ -472,7 +478,14 @@ void portArkCheckTick(void)
             g_CurrentPlayer->vv_verta = -10; K.sub = 1; K.t = 0; return;
         }
         if (K.sub == 1 && K.t > 20 && !shotBusy()) { shot("jump_landing"); K.sub = 2; return; }
-        if (K.sub == 2 && !shotBusy()) next(P_LASER);
+        if (K.sub == 2 && !shotBusy()) {
+            if (!placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL))
+                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z - 5.0f, NULL);
+            g_CurrentPlayer->vv_verta = -10.0f;
+            g_CurrentPlayer->vv_theta = 0.0f;
+            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
+            next(P_LASER);
+        }
         return;
     case P_LASER: {
         if (K.sub == 0) {

@@ -28,9 +28,19 @@
 #include "game/lv.h"
 #include "game/bondview.h"
 #include "music.h"
+extern void musicTrack1FadeOut(f32);
+extern void musicTrack1FadeIn(f32, u16);
+extern void musicTrack2Play(s32);
+extern void musicTrack2Stop(void);
+extern void musicTrack2FadeOut(f32);
+extern void musicTrack2FadeIn(f32, u16);
+extern u16 musicTrack1GetVolume(void);
+extern u16 musicTrack2GetVolume(void);
+extern void musicTrack2ApplySeqpVol(u16);
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
 #include "bgfog.h"
+extern vec3d g_ForceBondMoveOffset;
 extern CurrentEnvironmentRecord g_CurrentEnvironment;
 extern float fabsf(float);
 extern void *memset(void *, int, size_t); extern void *memcpy(void *, const void *, size_t);
@@ -74,6 +84,8 @@ static struct {
     f32 jvy;                   /* jump vertical velocity (auth / tick @60) */
     s32 jphase;                /* 0 free-fall, 1 spring bob */
     s32 envFrom, envTo, envT;  /* soft fog blend between layers */
+    s32 musFrom, musTo, musT;  /* music crossfade ticks remaining */
+    s32 musDoor;               /* Facility bleed under the open door from Runway */
     StandTile *last;
     s32 done[4];               /* 1 jump done, 2 shaft drop done, 3 Runway reached */
 } R;
@@ -127,7 +139,13 @@ static s32 land(f32 x, f32 y, f32 z, const u8 *rooms, const char *what)
                             any ? (s32)any->room : -1, any ? any->id : 0, any ? bondviewYPositionRelated(any, x * get_room_data_float2(), z * get_room_data_float2()) / get_room_data_float2() : 0.0f);
         return 0; }
     hold(x, bondviewYPositionRelated(t, x * sc, z * sc) / sc, z, t);
-    R.st = RT_WALK; R.rides++;
+    R.st = RT_WALK; R.rides++; R.jvy = 0; R.jphase = 0;
+    g_CurrentPlayer->field_7C = 0.0f;
+    g_CurrentPlayer->speedforwards = 0.0f;
+    g_CurrentPlayer->speedsideways = 0.0f;
+    g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
+    if (g_CurrentPlayer->vv_verta != g_CurrentPlayer->vv_verta || g_CurrentPlayer->vv_verta > 89.0f || g_CurrentPlayer->vv_verta < -89.0f)
+        g_CurrentPlayer->vv_verta = -10.0f;
     printf(ARK ": %s: Bond set down at %.1f %.1f %.1f (room %d)\n", what, x, R.cur[1], z, (s32)t->room);
     return 1;
 }
@@ -165,7 +183,21 @@ static void setLayer(s32 L)
         R.envTo = L;
         R.envT = ARK_ENV_BLEND;
         R.layer = L;
-        if (R.started) { musicTrack1Stop(); musicTrack1Play(kLayerMusic[L]); }
+        if (R.started) {
+            /* crossfade ~2.5 s: Track1 fades out, Track2 brings in the new area's stock track */
+            musicTrack1FadeOut(2.5f);
+            musicTrack2Stop();
+            musicTrack2Play(kLayerMusic[L]);
+            musicTrack2ApplySeqpVol(0);
+            musicTrack2FadeIn(2.5f, 0xffff);
+            R.musFrom = R.musTo; R.musTo = L; R.musT = (s32)(2.5f * 60.0f);
+            printf(ARK ": music crossfade %s -> %s (2.5 s)\n",
+                   R.musFrom==1?"Dam":R.musFrom==2?"Facility":R.musFrom==3?"Runway":"?",
+                   L==1?"Dam":L==2?"Facility":"Runway");
+        } else {
+            musicTrack1Play(kLayerMusic[L]);
+            R.musTo = L; R.musFrom = L;
+        }
         R.started = 1;
     }
     if (R.envT > 0) {
@@ -249,6 +281,35 @@ void portArkRtTick(void)
     room = bp->stan->room;
     setLayer(R.st == RT_FALL ? 1 : layerOf(room));
     if (R.envT > 0) { R.envT -= dt; if (R.envT < 0) R.envT = 0; if (R.envT == 0) envApplyLerp(R.envTo, R.envTo, 1.0f); }
+    if (R.musT > 0) {
+        R.musT -= dt;
+        if ((R.musT % 30) < dt) printf(ARK ": music vol track1=%u track2=%u (xfade %d left)\n",
+            (unsigned)musicTrack1GetVolume(), (unsigned)musicTrack2GetVolume(), R.musT);
+        if (R.musT <= 0) {
+            R.musT = 0;
+            musicTrack1Stop();
+            /* Track2 holds the new area; fold it onto Track1 so the next crossfade has a clean source */
+            musicTrack1Play(kLayerMusic[R.musTo]);
+            musicTrack2Stop();
+            printf(ARK ": music crossfade done -> %s (vol1=%u)\n",
+                   R.musTo==1?"Dam":R.musTo==2?"Facility":"Runway", (unsigned)musicTrack1GetVolume());
+        }
+    }
+    /* Facility ambience faintly audible from the Runway side near the open shared door */
+    {
+        f32 dx = fx - (ARK_DOOR_X0 + ARK_DOOR_X1) * 0.5f, dz = fz - ARK_DOOR_Z;
+        s32 near = (R.layer == 3 && dx * dx + dz * dz < 120.0f * 120.0f);
+        if (near && !R.musDoor && R.musT <= 0) {
+            musicTrack2Play(M_FACILITY);
+            musicTrack2ApplySeqpVol(musicTrack1GetVolume() / 5);   /* ~20 % */
+            R.musDoor = 1;
+            printf(ARK ": music door-bleed: Facility at 20%% under Runway\n");
+        } else if (!near && R.musDoor && R.musT <= 0) {
+            musicTrack2FadeOut(1.0f);
+            R.musDoor = 0;
+            printf(ARK ": music door-bleed: off\n");
+        }
+    }
     if (R.layer == 3 && !R.done[3]) { R.done[3] = 1; printf(ARK ": Runway reached through the shared door\n"); }
     {   /* the shared door: Facility exit doors 57 / 58 stay open for good */
         for (s32 k = 0; k < 2; k++) {
@@ -294,6 +355,7 @@ void portArkRtTick(void)
                 R.jvy -= FALL_G;
                 y += R.jvy;
                 z += FALL_Z;                                          /* stock locked +Z */
+                if (z > R.b[2]) z = R.b[2];                           /* don't overshoot the ledge in +Z */
                 x += (R.b[0] - x) * 0.012f;                           /* ease toward pad 366 x */
                 if (y <= tgt + FALL_SPRING_H && R.jvy < 0) R.jphase = 1;
             } else {
