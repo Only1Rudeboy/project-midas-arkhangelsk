@@ -48,6 +48,7 @@ extern void fogSwitchToSolosky2(f32 arg0);
 extern void record_damage_kills(f32, f32, f32, s32, s32);
 #include "snd.h"
 extern bool g_PlayerInvincible;
+extern bool objIsHealthy(struct ObjectRecord *obj);
 extern f32 toxic_gas_sound_timer;
 extern s32 activate_gas_sound_timer;
 extern coord3d gasLeakSource;
@@ -63,7 +64,7 @@ enum { RT_WALK, RT_FALL, RT_DROP };
 static const s32 kLayerLevel[4] = { 0, LEVELID_DAM, LEVELID_FACILITY, LEVELID_RUNWAY };
 static const s32 kLayerMusic[4] = { 0, M_DAM, M_FACILITY, M_RUNWAY };
 static struct {
-    s32 on, st, layer, t, rides, started, plateT, plateFallback;
+    s32 on, st, layer, t, rides, started, plateT, plateFallback, boltsCut;
     s32 gasOn, gasT, gasDmgT, gasCoughs, gasEntries, gasReleased, gasLeakT; f32 gasDamage;
     ALSoundState *gasHiss;
     f32 a[3], b[3];            /* ride start / end (auth, feet) */
@@ -215,9 +216,12 @@ void portArkRtTick(void)
      * so the route never dead-ends at the plate */
     if (R.done[1] && !R.plateFallback && room == ARK_R_PLAT) {
         DoorRecord *h = door(ARKS_HATCH_PD);
+        s32 cut = 0;   /* a bolt cut restarts the clock: the fallback never cuts in on a player who is lasering */
+        for (s32 b = 0; b < 20; b++) { struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b); if (o && ((PropDefHeaderRecord *)o)->type == PROPDEF_PROP && !objIsHealthy(o)) cut++; }
+        if (cut != R.boltsCut) { R.boltsCut = cut; R.plateT = 0; }
         if (h && h->prop && doorIsClosed(h) && (R.plateT += dt) > 20 * 60) {
             doorActivate(h, DOORSTATE_OPENING); R.plateFallback = 1;
-            printf(ARK ": laser plate: hatch opened by the walkthrough fallback (bolts not cut)\n");
+            printf(ARK ": laser plate: hatch opened by the walkthrough fallback (%d of 20 bolts cut, none for 20 s)\n", R.boltsCut);
         }
     }
     switch (R.st) {

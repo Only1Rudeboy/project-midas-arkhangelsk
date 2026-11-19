@@ -326,12 +326,19 @@ static s32 doorSpotsTick(const char *layerName)
     case 0: {
         s32 ok = 0;
         static const f32 kOff[4] = { 70, 150, 260, 400 };   /* the Dam gates are wide and deep */
+        for (s32 ax = 0; ax < 2 && !ok; ax++)   /* the pad's look, then across it (some Dam gates' look lies in the door plane) */
         for (s32 o = 0; o < 4 && !ok; o++)
             for (s32 side = 1; side >= -1 && !ok; side -= 2) {
-                f32 fa_, fb_;
-                K.dsA[0] = x - side * lx * kOff[o]; K.dsA[2] = z - side * lz * kOff[o]; K.dsB[0] = x + side * lx * kOff[o]; K.dsB[2] = z + side * lz * kOff[o];
+                f32 fa_, fb_, ux = ax ? lz : lx, uz = ax ? -lx : lz;
+                K.dsA[0] = x - side * ux * kOff[o]; K.dsA[2] = z - side * uz * kOff[o]; K.dsB[0] = x + side * ux * kOff[o]; K.dsB[2] = z + side * uz * kOff[o];
                 ok = placeAt(K.dsB[0], y + 40 + kOff[o], K.dsB[2], &fb_) && placeAt(K.dsA[0], y + 40 + kOff[o], K.dsA[2], &fa_);
             }
+        if (!ok) {   /* floor on one side only = a gate at the playable edge (stock: it never opens onto anything) */
+            s32 one = 0; f32 f_;
+            for (s32 ax = 0; ax < 2 && !one; ax++) for (s32 o = 0; o < 4 && !one; o++) for (s32 side = 1; side >= -1 && !one; side -= 2)
+                one = placeAt(x + side * (ax ? lz : lx) * kOff[o], y + 40 + kOff[o], z + side * (ax ? -lx : lz) * kOff[o], &f_);
+            if (one) { lg("KNOWN: %s door spot %d (propdef %d at %.0f %.0f %.0f): floor on one side only (edge gate) - not walkable through, as stock", layerName, K.dsK, K.dsPick[K.dsK], x, y, z); K.dsK++; return 0; }
+        }
         if (!ok) { issue("%s door spot %d (propdef %d at %.0f %.0f %.0f): no floor on either side", layerName, K.dsK, K.dsPick[K.dsK], x, y, z); K.dsK++; return 0; }
         K.dsSub = 1; K.dsT = 0; K.walkT = 0; return 0; }
     case 1:
