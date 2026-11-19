@@ -328,15 +328,23 @@ tile(A.rroom(4), [Pb, P1, Q0], [None, ('R', 429), ('G', g + 1)], ('R', 425), 'do
 f677 = [Ti('F', (9744, -577, -6235)), Ti('F', (9487, -577, -6234))]
 EDITS.append(('F', 677, 0, ('G', g + 1), (f677[0][0], f677[0][2]), (f677[1][0], f677[1][2])))
 EDITS.append(('R', 429, 2, ('G', g + 2), (Q0[0], Q0[2]), (P1[0], P1[2])))
-# belt tunnel crouch-through: lofted F70 tile 176's deep edge (pts 2->0 at R2_Z) <-> Runway room 2 tile 439 opening (edge 1)
-# (asserted after assemble against the lofted coordinates)
-EDITS.append(('F', 176, 2, ('R', 439), (1591, -1353), (1564, -1353)))
-EDITS.append(('R', 439, 1, ('F', 176), (1564, -1353), (1591, -1353)))
+# belt tunnel crouch-through (v0.2.2): floor tiles in R_F70CAP from hall tile 574 to Runway tile 439
+# 574 e2: (1578,-1269)->(1553,-1269); 439 e1: (1564,-1353)->(1591,-1353). Mutual edges are the reverse.
+bH0, bH1 = (1578, -6701, -1269), (1553, -6701, -1269)          # = 574's e2 endpoints
+bR0, bR1 = (1564, -6702, -1353), (1591, -6702, -1353)          # = 439's e1 endpoints
+gb = len(TILES)
+# one quad as two tris: hall edge <-> runway edge. Winding = negative x/z area.
+# tri0 pts [bH0, bR0, bH1]: e0 bH0->bR0 (to tri1), e1 bR0->bH1, e2 bH1->bH0 (= reverse of 574 e2)
+# tri1 pts [bH0, bR1, bR0]: e0 bH0->bR1, e1 bR1->bR0 (= reverse of 439 e1), e2 bR0->bH0 (to tri0)
+tile(A.R_F70CAP, [bH0, bR0, bH1], [('G', gb + 1), None, ('F', 574)], ('F', 176), 'belt tunnel hall')
+tile(A.R_F70CAP, [bH0, bR1, bR0], [None, ('R', 439), ('G', gb)], ('F', 176), 'belt tunnel runway')
+EDITS.append(('F', 574, 2, ('G', gb), (1578, -1269), (1553, -1269)))
+EDITS.append(('R', 439, 1, ('G', gb + 1), (1564, -1353), (1591, -1353)))
 # ================================================================ stock data, stan assembly
 stock = {lv: sbrom.stan_tiles(STF[lv]) for lv in 'DFR'}
 bgs = {lv: sbrom.bg(BGF[lv]) for lv in 'DFR'}
 for i, t in enumerate(stock['F']):
-    if t['room'] == 69: DROPS.add(('F', i))   # room 70 belt tiles are lofted into R_F70CAP (crouch-through)
+    if t['room'] in (69, 70): DROPS.add(('F', i))
 DROPS.add(('R', 425))
 NEWID = {'D': lambda i: i, 'F': lambda i: i | 0x8000, 'R': lambda i: (i + 0x4000) | 0x8000}   # id >> 8 (pq bit, number)
 def assemble():
@@ -345,17 +353,7 @@ def assemble():
         off = {t['off']: i for i, t in enumerate(stock[lv])}
         for i, t in enumerate(stock[lv]):
             if (lv, i) in DROPS: continue
-            if lv == 'F' and t['room'] == 70:
-                pts = [[rnd(c) for c in loft(list(T('F', p)))] for p in t['pts']]
-                for q in pts:   # snap the Runway end onto room 2 tile 439's opening edge
-                    if abs(q[2] + 1353) <= 1:
-                        if abs(q[0] - 1565) <= 1: q[0] = 1564
-                        if abs(q[0] - 1591) <= 1: q[0] = 1591
-                        q[1], q[2] = -6702, -1353
-                room = A.R_F70CAP
-            else:
-                pts = [list(Ti(lv, p)) for p in t['pts']]; room = croom(lv, t['room'])
-            tiles[(lv, i)] = dict(room=room, pts=pts,
+            tiles[(lv, i)] = dict(room=croom(lv, t['room']), pts=[list(Ti(lv, p)) for p in t['pts']],
                                   links=[(lv, off[l * 8 - 0x80]) if l else None for l in t['links']])
     for t in tiles.values(): t['links'] = [l if l not in DROPS else None for l in t['links']]
     for k, t in enumerate(TILES):
@@ -458,7 +456,7 @@ for p in PORTALS: o.append('  {%d,%d,%d,{%s}},   /* %s */' % (p['a'], p['b'], p.
 o.append('};')
 dr = sorted(DROPS)
 o.append('#define ARK_NDROPS %d' % len(dr))
-o.append('static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {%s};   /* stock stan tiles left out (Facility 69, Runway hut tile 425; F70 lofted into belt tunnel) */' % ','.join('{%d,%d}' % (SRC[l], i) for l, i in dr))
+o.append('static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {%s};   /* stock stan tiles left out (Facility 69 / 70, Runway hut tile 425; belt tunnel G tiles) */' % ','.join('{%d,%d}' % (SRC[l], i) for l, i in dr))
 o.append('#define ARK_NPREMAP %d' % len(PORTAL_REMAP))
 o.append('static const struct { u8 lv; u16 idx; u8 from, to; } kArkPortalRemap[ARK_NPREMAP] = {%s};   /* stock portals re-connected (stock room -> combined room) */' % ','.join('{%d,%d,%d,%d}' % (SRC[l], i, f, t if t else A.rroom(4)) for l, i, f, t in PORTAL_REMAP))
 o.append('#define ARK_NVFIX %d' % len(VFIX))

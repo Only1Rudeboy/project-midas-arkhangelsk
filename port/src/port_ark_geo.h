@@ -34,7 +34,7 @@
 #define ARK_F_TILES 2599
 #define ARK_R_TILES 495
 #define ARK_STAN_TILES 5835
-#define ARK_STAN_FNV 0x1c73a65au
+#define ARK_STAN_FNV 0xeaa52b2au
 /* key points (host authored) */
 #define ARK_PT (-6255.0f)
 #define ARK_HOLE_X (10.00f)
@@ -1087,23 +1087,25 @@ static const ArkPortal kArkPortals[ARK_NPORTALS] = {
   {233,225,1,{{3155.6f,-6475.2f,-664.1f},{3155.6f,-6475.2f,-1472.7f},{3155.6f,-6772.6f,-1472.7f},{3155.6f,-6772.6f,-664.1f}}},   /* rock proxy = Runway 7|12 */
   {233,226,1,{{1611.4f,-6475.2f,-1472.7f},{3155.6f,-6475.2f,-1472.7f},{3155.6f,-6772.6f,-1472.7f},{1611.4f,-6772.6f,-1472.7f}}},   /* rock proxy = Runway 7|13 */
 };
-#define ARK_NDROPS 18
-static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {{2,178},{2,179},{2,180},{2,181},{2,182},{2,183},{2,184},{2,185},{2,186},{2,187},{2,188},{2,189},{2,190},{2,191},{2,192},{2,193},{2,194},{3,425}};   /* stock stan tiles left out (Facility 69, Runway hut tile 425; F70 lofted into belt tunnel) */
+#define ARK_NDROPS 20
+static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {{2,176},{2,177},{2,178},{2,179},{2,180},{2,181},{2,182},{2,183},{2,184},{2,185},{2,186},{2,187},{2,188},{2,189},{2,190},{2,191},{2,192},{2,193},{2,194},{3,425}};   /* stock stan tiles left out (Facility 69 / 70, Runway hut tile 425; belt tunnel G tiles) */
 #define ARK_NPREMAP 2
 static const struct { u8 lv; u16 idx; u8 from, to; } kArkPortalRemap[ARK_NPREMAP] = {{2,96,69,217},{2,97,70,232}};   /* stock portals re-connected (stock room -> combined room) */
 #define ARK_NVFIX 4
 static const struct { u8 room; s16 src[3]; s16 host[3]; } kArkVtxFix[ARK_NVFIX] = {{217,{674,-41,-446},{1811,-6726,-1269}},{217,{674,-22,-446},{1811,-6673,-1269}},{217,{692,-41,-446},{1861,-6726,-1269}},{217,{692,-22,-446},{1861,-6673,-1269}}};   /* Runway room 4 back wall: hut door hole -> Facility doorway size */
 typedef struct { u8 room, n, hdr[3], midSrc; u16 midIdx; s16 p[10][3]; u8 lsrc[10]; u16 lidx[10]; } ArkTile;
-#define ARK_NGTILES 4
+#define ARK_NGTILES 6
 static const ArkTile kArkTiles[ARK_NGTILES] = {
   {231,3,{0,1,2},2,2325,{{0,-6410,-282},{3,-6410,-288},{-3,-6410,-288},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0}},{0,0,0,0,0,0,0,0,0,0},{0,0,0,0,0,0,0,0,0,0}},   /* shaft 1 (ride only) */
   {217,3,{0,1,2},3,425,{{1789,-6726,-1269},{1811,-6726,-1269},{1789,-6726,-1337},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0}},{0,4,0,0,0,0,0,0,0,0},{0,2,0,0,0,0,0,0,0,0}},   /* door threshold W */
   {217,3,{0,1,2},3,425,{{1811,-6726,-1269},{1861,-6726,-1269},{1789,-6726,-1337},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0}},{2,4,4,0,0,0,0,0,0,0},{677,3,1,0,0,0,0,0,0,0}},   /* door threshold (shared door) */
   {217,3,{0,1,2},3,425,{{1861,-6726,-1269},{1883,-6726,-1269},{1789,-6726,-1337},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0}},{0,3,4,0,0,0,0,0,0,0},{0,429,2,0,0,0,0,0,0,0}},   /* door threshold E */
+  {232,3,{0,1,2},2,176,{{1578,-6701,-1269},{1564,-6702,-1353},{1553,-6701,-1269},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0}},{4,0,2,0,0,0,0,0,0,0},{5,0,574,0,0,0,0,0,0,0}},   /* belt tunnel hall */
+  {232,3,{0,1,2},2,176,{{1578,-6701,-1269},{1591,-6702,-1353},{1564,-6702,-1353},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0},{0,0,0}},{0,3,4,0,0,0,0,0,0,0},{0,439,4,0,0,0,0,0,0,0}},   /* belt tunnel runway */
 };
 typedef struct { u8 lv, edge, rsrc, pad; u16 tile, ridx; s16 a[2], b[2]; } ArkEdit;
 #define ARK_NEDITS 4
-static const ArkEdit kArkEdits[ARK_NEDITS] = {{2,0,4,0,677,2,{1861,-1269},{1811,-1269}},{3,2,4,0,429,3,{1789,-1337},{1883,-1269}},{2,2,3,0,176,439,{1591,-1353},{1564,-1353}},{3,1,2,0,439,176,{1564,-1353},{1591,-1353}}};
+static const ArkEdit kArkEdits[ARK_NEDITS] = {{2,0,4,0,677,2,{1861,-1269},{1811,-1269}},{3,2,4,0,429,3,{1789,-1337},{1883,-1269}},{2,2,4,0,574,4,{1578,-1269},{1553,-1269}},{3,1,4,0,439,5,{1564,-1353},{1591,-1353}}};
 typedef struct { u8 room, list; u16 n; u32 len, fnv; u16 slot[96][2]; } ArkMask;   /* combined room, 0 pri / 1 sec, stock DL size + fnv, (G_TRI4 byte offset, slot 0..3; slot 4 = the G_TRI1 there) */
 #define ARK_NMASKS 6
 static const ArkMask kArkMasks[ARK_NMASKS] = {
