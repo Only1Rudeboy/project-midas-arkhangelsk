@@ -63,7 +63,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_DONE };
 static struct {
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
@@ -424,7 +424,7 @@ void portArkCheckTick(void)
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     st = portArkRtState(&L, done);
-    if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW")) isoCheck("route", 0);
+    if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);
     switch (K.phase) {
     case P_WAIT:
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
@@ -436,6 +436,7 @@ void portArkCheckTick(void)
           lg("start: %d guard records in the setup (want 0), watch laser %d", n, bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
           if (!bondinvItemAvailable(ITEM_WATCHLASER)) issue("no watch laser at the start"); }
         if (getenv("GE_ARK_LASERONLY")) { placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z - 40, NULL); lg("laser-only test"); next(P_LASER); return; }
+        if (getenv("GE_ARK_SHAFTSHOTS")) { g_PlayerInvincible = 1; lg("shaft option shots"); next(P_SOPT); return; }
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_DAM:
@@ -822,6 +823,73 @@ void portArkCheckTick(void)
         if (w > 0 && !K.sub) { lg("aircraft: reached after %d ticks of walking", K.walkT); K.sub = 1; K.t = 0; return; }
         if (K.sub == 1 && K.t > 30) { face(x, y + 10, z); stopCheck("aircraft", 3); shot("airplane"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) finish("route complete");
+        return; }
+    case P_SOPT: {   /* in-game shaft design views (GE_ARK_SHAFTSHOTS): down, mid, up, top-fix */
+        extern s32 portArkHatchFallState(f32 *y);
+        extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
+        DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD);
+        f32 midy = (ARK_VENT_FLOOR + ARK_RECESS_Y) * 0.5f, hy, upy = ARK_RECESS_Y - 95.0f;
+        if (K.sub == 0) {
+            if (h && h->prop && doorIsClosed(h)) doorActivate(h, DOORSTATE_OPENING);
+            K.sub = 1; K.t = 0; return;
+        }
+        if (K.sub == 1) {
+            s32 hs = portArkHatchFallState(&hy);
+            if (hs < 2 && K.t < 8 * TPS) return;
+            K.sub = 2; K.t = 0; return;
+        }
+        if (K.sub == 2) {  /* looking down from the ledge, right at the open plate */
+            portArkDebugHold(0, 0, 0, 0);
+            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z - 16.0f, NULL))
+                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = -80.0f;
+            if (K.t < 80) return;
+            shot("shaftopt_down"); K.sub = 3; K.t = 0; return;
+        }
+        if (K.sub == 3) {
+            if (shotBusy()) return;
+            /* mid-shaft, offset to -X, looking at the +X ladder wall */
+            /* along the well, looking down: close-up wall shots clip the tall faces,
+             * but the axial view shows seams, ladder, lamps, grating (same as up/topfix). */
+            /* mid-height, looking up the well (the proven axial recipe; downward mid views
+             * only showed a postage-stamp hole). Same xz so face() yaw stays 0. */
+            portArkDebugHold(1, ARK_PLAT_X, midy, ARK_PLAT_Z);
+            face(ARK_PLAT_X, ARK_PT + 40.0f, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = 68.0f;
+            if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt mid: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
+            if (K.t < 80) return;
+            shot("shaftopt_mid"); K.sub = 4; K.t = 0; return;
+        }
+        if (K.sub == 4) {
+            if (shotBusy()) return;
+            /* in the well, just above the vent floor, looking up the shaft */
+            /* lower third of the well (above the vent floor, below mid) looking up */
+            portArkDebugHold(1, ARK_PLAT_X, midy - 54.0f, ARK_PLAT_Z);  /* eye just below mid/grating */
+            g_CurrentPlayer->speedverta = 0.0f;
+            face(ARK_PLAT_X, ARK_PT + 40.0f, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = 72.0f;
+            g_CurrentPlayer->speedverta = 0.0f;
+            if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt up: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
+            if (K.t < 80) return;
+            shot("shaftopt_up"); K.sub = 5; K.t = 0; return;
+        }
+        if (K.sub == 5) {
+            if (shotBusy()) return;
+            /* upper shaft, looking up at the plate rim and Dam sky */
+            portArkDebugHold(1, ARK_PLAT_X, upy, ARK_PLAT_Z);
+            face(ARK_PLAT_X, ARK_PT + 80.0f, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = 62.0f;
+            if (K.t < 80) return;
+            shot("shaftopt_topfix"); K.sub = 6; K.t = 0; return;
+        }
+        if (K.sub == 6) {
+            if (shotBusy()) return;
+            portArkDebugHold(0, 0, 0, 0);
+            lg("shaft option shots done");
+            finish("shaftopt");
+            return;
+        }
         return; }
     case P_SV: {   /* stock comparison views */
         static char name[64]; static f32 v[6]; const char *s = getenv("GE_ARK_STOCKVIEW") ? getenv("GE_ARK_STOCKVIEW") : getenv("GE_ARK_V02VIEW"); s32 i = K.p3 / 3, ph = K.p3 % 3, k = 0;

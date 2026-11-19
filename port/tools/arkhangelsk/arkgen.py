@@ -3,7 +3,7 @@ opening panel, the trimmed Runway rock + rock cap), the masks on stock display l
 cap, Runway rock inside the Facility hall) with the stock triangles' remains re-emitted, dropped tiles / portals, the new tiles / stan edits / portals, and the combined stan's FNV.
 Writes build/arkgen.json and port/src/port_ark_geo.h. Stock data is read from the ROM (surbunk/sbrom) - no ROM bytes
 are written into the build (only the new geometry; render states are stock snapshots, as SurBunk / Bunker 3)."""
-import sys, json, math, hashlib, collections
+import sys, json, math, hashlib, collections, os
 from pathlib import Path
 import numpy as np
 HERE = Path(__file__).resolve().parent; ROOT = HERE.parents[2]
@@ -135,9 +135,17 @@ assert (rnd(CX - hx), rnd(CX + hx), rnd(CZ - hz), rnd(CZ + hz)) == (-10, 10, -29
 # ---- 232 shaft 1
 M_VENT = material('F', 13, 671)
 S = Room(A.R_SHAFT1, 'shaft 1 (rappel)'); ROOMS.append(S)
-for s, x in ((1, A.S1X0), (-1, A.S1X1)): S.wall_x(x, A.S1Z0, A.S1Z1, A.CAPY, A.RECESS_Y, M_VENT, s)
-for s, z in ((1, A.S1Z0), (-1, A.S1Z1)): S.wall_z(z, A.S1X0, A.S1X1, A.CAPY, A.RECESS_Y, M_VENT, s)
-for r in ring(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, CX - hx, CX + hx, CZ - hz, CZ + hz): S.rect_y(*r, A.RECESS_Y, M_VENT, False)  # shaft roof around the recess opening
+SHAFTOPT = int(os.environ.get('GE_ARK_SHAFTOPT') or '0')
+if not SHAFTOPT:
+    for s, x in ((1, A.S1X0), (-1, A.S1X1)): S.wall_x(x, A.S1Z0, A.S1Z1, A.CAPY, A.RECESS_Y, M_VENT, s)
+    for s, z in ((1, A.S1Z0), (-1, A.S1Z1)): S.wall_z(z, A.S1X0, A.S1X1, A.CAPY, A.RECESS_Y, M_VENT, s)
+    for r in ring(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, CX - hx, CX + hx, CZ - hz, CZ + hz): S.rect_y(*r, A.RECESS_Y, M_VENT, False)  # shaft roof around the recess opening
+else:
+    # In-game design options (not the final shaft). Walls go ledge recess -> vent floor,
+    # stock textures only, tiled, plus industrial details and a Dam-sky cap so the
+    # plate hole is not a grey Facility-clear square.
+    import shaft_opts as SO
+    SO.build(S, SHAFTOPT, locals())
 take('F', 13, lambda t: t['off'] == 640 and t['k'] in (2, 3), S, None)
 T_S1 = tile(A.R_SHAFT1, [(rnd(CX - 3), rnd(A.CAPY + 2), rnd(CZ - 3)), (rnd(CX + 3), rnd(A.CAPY + 2), rnd(CZ - 3)), (rnd(CX), rnd(A.CAPY + 2), rnd(CZ + 3))], [None] * 3, ('F', 2325), 'shaft 1 (ride only)')
 # ---- 233 F70 cap: Facility room 70 (the wall niche behind room 66's south wall) is dropped - it would cut the Runway
@@ -367,7 +375,8 @@ for bi, (lo, hi) in enumerate(BOXES):
 def hrect(x0, x1, z0, z1, y): return [(x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0)]
 PORTALS.append(dict(a=A.R_F70CAP, b=A.rroom(2), pts=[(RKX[3], RKY[0], R2_Z), (RKX[0], RKY[0], R2_Z), (RKX[0], RKY[3], R2_Z), (RKX[3], RKY[3], R2_Z)], what='belt: F70 tunnel | Runway 2'))
 PORTALS.append(dict(a=LEDGE_ROOM, b=A.R_SHAFT1, pts=hrect(CX - hx, CX + hx, CZ - hz, CZ + hz, A.RECESS_Y), what='ledge recess (under the plate) | shaft 1'))
-PORTALS.append(dict(a=A.R_SHAFT1, b=A.froom(13), pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, A.CAPY), what='vent cap'))
+_vent_portal_y = (A.TF((137, 272, -1154))[1] + 3.0) if SHAFTOPT else A.CAPY
+PORTALS.append(dict(a=A.R_SHAFT1, b=A.froom(13), pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, _vent_portal_y), what='vent cap' + (' (option, at vent floor)' if SHAFTOPT else '')))
 NROCKP = 0
 for r in ROCK_ROOMS:
     B.use('run'); pl = B.portals_of(r); B.use('sevb')

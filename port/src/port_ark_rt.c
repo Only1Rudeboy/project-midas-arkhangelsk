@@ -287,8 +287,15 @@ static void gasTick(s32 room, s32 dt)
         fogLoadLevelEnvironment(LEVELID_DAM, 0);   /* the layer's own record again, no haze */
     }
 }
+static s32 s_dbgHold; static f32 s_dbgH[3];
+void portArkDebugHold(s32 on, f32 x, f32 y, f32 z)
+{
+    s_dbgHold = on;
+    s_dbgH[0] = x; s_dbgH[1] = y; s_dbgH[2] = z;
+}
 void portArkRtTick(void)
 {
+
     PropRecord *bp;
     f32 sc, fx, fy, fz;
     s32 dt, room;
@@ -394,8 +401,34 @@ void portArkRtTick(void)
         hold(R.a[0], y, R.a[2], t);
         break; }
     }
+    if (s_dbgHold) {
+        StandTile *tt;
+        if (s_dbgH[1] > ARK_VENT_FLOOR + 6.0f)
+            tt = portArkTile(4, ARK_T_S1);   /* well is shaft 1; tileBelow would fall through to the vent */
+        else {
+            static const u8 kVentHold[] = { ARK_F_BASE + 13, 0xff };
+            tt = tileBelow(s_dbgH[0], ARK_VENT_FLOOR + 30.0f, s_dbgH[2], kVentHold);
+        }
+        if (!tt) tt = R.last;
+        hold(s_dbgH[0], s_dbgH[1], s_dbgH[2], tt);
+        /* hold() sets feet/prop, but the rendered eye lags on field_3B8 / 3C4-3CC; snap it or
+         * mid-shaft cameras stay up in the hole looking at the sky cap. */
+        if (g_CurrentPlayer->prop && tt) {
+            coord3d eye = g_CurrentPlayer->prop->pos;
+            change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, tt);
+            g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
+            g_CurrentPlayer->bondprevpos = eye;
+            g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f;
+            g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f;
+            g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
+            g_CurrentPlayer->field_3C4 = eye.x;
+            g_CurrentPlayer->field_3C8 = eye.y;
+            g_CurrentPlayer->field_3CC = eye.z;
+        }
+    }
     gasTick(room, dt);
 }
+
 
 /* ------------------------------------------------------------------ the hatch's fall (v0.2.1)
  * Stock: the cut hatch (a fallaway door) becomes a projectile that drops onto the stan tile under it - on the ledge
