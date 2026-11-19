@@ -80,7 +80,7 @@ void portArkSpawnInit(int argc, char **argv)
     const char *e = getenv("GE_ARK_SPAWN_BUNGEE");
     s32 on = (e && e[0] && e[0] != '0'), i;
     for (i = 1; argv && i < argc; i++) {
-        if (!strcmp(argv[i], "--ark-spawn-bungee") || !strcmp(argv[i], "--ark-spawn-test"))
+        if (!strcmp(argv[i], "--ark-spawn-bungee") || !strcmp(argv[i], "--ark-spawn-test") || !strcmp(argv[i], "--ark-audit"))
             on = 1;
     }
     if (!on) return;
@@ -445,13 +445,15 @@ void portArkBgReady(void)
             s_portals[n].offset_portal = (bg_portal_entry *)&s_portal[m];
             s_portals[n].connectedRoom1 = P->r1; s_portals[n].connectedRoom2 = P->r2;
             s_portals[n].controlbytes1 = 0;
-            /* planar (horizontal) shaft portals need traversal slack or they are
-             * knife-edges and fail the behind-test from both sides. 0x68 = 128 auth. */
+            /* planar shaft portals need a little traversal slack or they fail the
+             * behind-test. Keep it short of mid-shaft (v0.2.4's 0x68 = 128 auth
+             * pulled Dam room 59 into the well and looked like gaps / void). */
             if ((P->r1 == ARK_LEDGE_ROOM && P->r2 == ARK_R_SHAFT1) ||
-                (P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_LEDGE_ROOM) ||
-                (P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_F_BASE + 13) ||
-                (P->r1 == ARK_F_BASE + 13 && P->r2 == ARK_R_SHAFT1))
-                s_portals[n].controlbytes2 = 0x68;
+                (P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_LEDGE_ROOM))
+                s_portals[n].controlbytes2 = 0x40;   /* 64 auth: ledge eye, still short of mid-shaft */
+            else if ((P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_F_BASE + 13) ||
+                     (P->r1 == ARK_F_BASE + 13 && P->r2 == ARK_R_SHAFT1))
+                s_portals[n].controlbytes2 = 0x20;   /* 32 auth at the cap */
             else
                 s_portals[n].controlbytes2 = 0;
             n++; m++;

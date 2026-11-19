@@ -400,6 +400,7 @@ static void gasTick(s32 room, s32 dt)
     }
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
+static s32 s_auditOn; static f32 s_ae[3], s_al[3];
 static void snapEye(StandTile *tt)
 {
     /* hold() sets feet/prop, but the rendered eye lags on field_3B8 / 3C4-3CC */
@@ -421,6 +422,29 @@ void portArkDebugHold(s32 on, f32 x, f32 y, f32 z)
 {
     s_dbgHold = on;
     s_dbgH[0] = x; s_dbgH[1] = y; s_dbgH[2] = z;
+    if (!on) s_auditOn = 0;
+}
+static void applyAuditLook(void)
+{
+    f32 dx, dy, dz, dhz;
+    if (!s_auditOn || !g_CurrentPlayer) return;
+    dx = s_al[0] - s_ae[0]; dy = s_al[1] - s_ae[1]; dz = s_al[2] - s_ae[2];
+    dhz = sqrtf(dx * dx + dz * dz);
+    g_CurrentPlayer->vv_theta = (M_TAU_F - atan2f(dx, dz)) * (360.0f / M_TAU_F);
+    if (g_CurrentPlayer->vv_theta >= 360.0f) g_CurrentPlayer->vv_theta -= 360.0f;
+    if (g_CurrentPlayer->vv_theta < 0.0f) g_CurrentPlayer->vv_theta += 360.0f;
+    g_CurrentPlayer->vv_verta = atan2f(dy, dhz > 0.05f ? dhz : 0.05f) * 57.29578f;
+    if (g_CurrentPlayer->vv_verta > 89.0f) g_CurrentPlayer->vv_verta = 89.0f;
+    if (g_CurrentPlayer->vv_verta < -89.0f) g_CurrentPlayer->vv_verta = -89.0f;
+    g_CurrentPlayer->speedtheta = 0.0f;
+    g_CurrentPlayer->speedverta = 0.0f;
+}
+void portArkAuditEye(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz)
+{
+    s_auditOn = on;
+    s_ae[0] = x; s_ae[1] = y; s_ae[2] = z;
+    s_al[0] = lx; s_al[1] = ly; s_al[2] = lz;
+    applyAuditLook();
 }
 /* Re-apply the scripted eye after bondviewMovePlayerUpdateViewport, which otherwise
  * rebuilds field_3B8/3C4 from collision and can leave the render camera on the ledge
@@ -429,22 +453,42 @@ void portArkAfterViewport(void)
 {
     StandTile *tt;
     if (!portArkLive() || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
-    if (s_dbgHold) {
-        if (s_dbgH[1] > ARK_VENT_FLOOR + 6.0f)
+    if (s_dbgHold || s_auditOn) {
+        f32 hx = s_dbgH[0], hy = s_dbgH[1], hz = s_dbgH[2];
+        if (s_auditOn) {
+            f32 sc = get_room_data_float2();
+            f32 eh = sc > 0.01f ? (g_CurrentPlayer->eyeheight / sc) : 39.1f;
+            hx = s_ae[0]; hy = s_ae[1] - eh; hz = s_ae[2];
+        }
+        if (hy > ARK_VENT_FLOOR + 6.0f)
             tt = portArkTile(4, ARK_T_S1);
         else {
             static const u8 kVentHold[] = { ARK_F_BASE + 13, 0xff };
-            tt = tileBelow(s_dbgH[0], ARK_VENT_FLOOR + 30.0f, s_dbgH[2], kVentHold);
+            tt = tileBelow(hx, ARK_VENT_FLOOR + 30.0f, hz, kVentHold);
         }
         if (!tt) tt = R.last;
-        if (!tt) return;
-        hold(s_dbgH[0], s_dbgH[1], s_dbgH[2], tt);
-        snapEye(tt);
-        return;
+        if (tt) {
+            hold(hx, hy, hz, tt);
+            snapEye(tt);
+        }
+        if (s_auditOn) applyAuditLook();
     }
-    if (R.st == RT_DROP && R.last) {
+    if (R.st == RT_DROP && R.last && !s_dbgHold && !s_auditOn) {
+        f32 sc = get_room_data_float2();
+        f32 eh = sc > 0.01f ? (g_CurrentPlayer->eyeheight / sc) : 39.1f;
+        f32 ey = R.cur[1] + eh;
         hold(R.cur[0], R.cur[1], R.cur[2], R.last);
         snapEye(R.last);
+        /* The default eye sits 39 auth above the feet, so for the first metres of
+         * the drop the camera is still above the plate while stan is already in
+         * shaft 1 - with a tight portal that is an empty fog frame. Keep the
+         * render eye just under the lip until the normal height fits inside. */
+        if (R.cur[1] < ARK_PT - 0.5f && ey > ARK_PT - 1.5f) {
+            f32 ty = (ARK_PT - 1.5f) * sc;
+            g_CurrentPlayer->field_3C8 = ty;
+            g_CurrentPlayer->field_3B8.y = ty / 0.100000024f;
+            g_CurrentPlayer->prop->pos.y = ty;
+        }
     }
 }
 void portArkRtTick(void)
@@ -644,8 +688,9 @@ static s32 sideOf(s32 room)
  * Facility rooms use the ALT (toxic) green. */
 void portArkRoomFogApply(s32 room)
 {
-    EnvironmentRecord *e;
-    s32 L, id;
+    EnvironmentRecord *e, *ed, *ef;
+    s32 L, id, vent = ARK_F_BASE + 13;
+    f32 ey, u;
     if (!portArkLive() || room <= 0) return;
     L = sideOf(room) == 0 ? 1 : (room == ARK_R_SHAFT1 ? 2 : layerOf(room));
     if (L < 1 || L > 3) L = 2;
@@ -658,6 +703,25 @@ void portArkRoomFogApply(s32 room)
     g_CurrentEnvironment.Blue = e->Sky.Blue;
     g_CurrentEnvironment.DifferenceFromFarIntensity = e->Fog.DifferenceFromFarIntensity;
     g_CurrentEnvironment.FarIntensity = e->Fog.FarIntensity;
+    /* in the well, lerp Dam -> Facility fog by eye height so the cap is not a look/fog pop */
+    if (g_CurrentPlayer && (room == ARK_R_SHAFT1 || room == vent)) {
+        ey = g_CurrentPlayer->field_3C8 / get_room_data_float2();
+        if (ey > ARK_VENT_FLOOR - 20.0f && ey < ARK_PT + 80.0f) {
+            u = (ARK_PT - ey) / (ARK_PT - ARK_CAPY);
+            if (u < 0.0f) u = 0.0f;
+            if (u > 1.0f) u = 1.0f;
+            ed = envRec(kLayerLevel[1]);
+            ef = envRec((R.gasReleased && R.gasOn) ? LEVELID_FACILITY + ENVIRONMENTDATA_ALT : kLayerLevel[2]);
+            if (ed && ef) {
+                g_CurrentEnvironment.Red = ed->Sky.Red + (s32)((ef->Sky.Red - ed->Sky.Red) * u);
+                g_CurrentEnvironment.Green = ed->Sky.Green + (s32)((ef->Sky.Green - ed->Sky.Green) * u);
+                g_CurrentEnvironment.Blue = ed->Sky.Blue + (s32)((ef->Sky.Blue - ed->Sky.Blue) * u);
+                g_CurrentEnvironment.FarIntensity = ed->Fog.FarIntensity + (s32)((ef->Fog.FarIntensity - ed->Fog.FarIntensity) * u);
+                g_CurrentEnvironment.DifferenceFromFarIntensity = ed->Fog.DifferenceFromFarIntensity
+                    + (s32)((ef->Fog.DifferenceFromFarIntensity - ed->Fog.DifferenceFromFarIntensity) * u);
+            }
+        }
+    }
 }
 
 s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)

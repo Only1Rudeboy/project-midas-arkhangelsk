@@ -137,41 +137,70 @@ M_VENT = material('F', 13, 671)
 S = Room(A.R_SHAFT1, 'shaft 1 (rappel)'); ROOMS.append(S)
 SHAFTOPT = int(os.environ.get('GE_ARK_SHAFTOPT') or '0')
 if not SHAFTOPT:
-    # v0.2.4: no intermediate recess/shaft. The stock Facility 13 vent (tex 671, same
-    # cross-section as the well) continues from the cap straight up to just under the plate.
+    # v0.2.5: watertight shaft. The plate opening (20 x 17) is smaller than the F13
+    # well (~24.8 square). v0.2.4 ran S1-sized walls up to Y_TOP with only a 1-unit
+    # steel lip, which left the ledge shell (the masked recess) open around the hole.
+    # Now: hole-sized 671 sleeve sealed to the plate opening, a short closed funnel
+    # out to the F13 section, then the well down to the cap. Inner and outer faces
+    # so the ledge hollow and the canyon cannot be seen through the walls.
     Y_TOP = A.PT - 0.15
+    Y_SLEEVE = A.PT - 8.0          # hole-sized collar through the lip / recess mouth
+    Y_FLARE = A.PT - 32.0          # bottom of the funnel, then S1-sized to the cap
     M_STEEL = material('D', 59, 922)
     M_DARK = material('D', 59, 229)
     n0 = len(S.mesh.t)
-    # stock F13 well is built in ~24.8-unit bands; one 157-unit quad is clipped
-    # when the camera is inside the shaft, leaving only fog + a postage-stamp hole.
     BAND = 24.8
+    hx0, hx1, hz0, hz1 = CX - hx, CX + hx, CZ - hz, CZ + hz
+    def box(x0, x1, z0, z1, y0, y1, M, both=True):
+        for s, x in ((1, x0), (-1, x1)):
+            S.wall_x(x, z0, z1, y0, y1, M, s)
+            if both: S.wall_x(x, z0, z1, y0, y1, M, -s)
+        for s, z in ((1, z0), (-1, z1)):
+            S.wall_z(z, x0, x1, y0, y1, M, s)
+            if both: S.wall_z(z, x0, x1, y0, y1, M, -s)
+    def funnel(y0, r0, y1, r1, M, both=True):
+        x0a,x1a,z0a,z1a = r0; x0b,x1b,z0b,z1b = r1
+        # inward-facing quads first (normal toward the shaft axis)
+        faces = [
+            ([(x0a,y0,z0a),(x0a,y0,z1a),(x0b,y1,z1b),(x0b,y1,z0b)], (1,0,0)),   # -X wall, visible from +X
+            ([(x1a,y0,z1a),(x1a,y0,z0a),(x1b,y1,z0b),(x1b,y1,z1b)], (-1,0,0)),  # +X wall, visible from -X
+            ([(x1a,y0,z0a),(x0a,y0,z0a),(x0b,y1,z0b),(x1b,y1,z0b)], (0,0,1)),   # -Z wall, visible from +Z
+            ([(x0a,y0,z1a),(x1a,y0,z1a),(x1b,y1,z1b),(x0b,y1,z1b)], (0,0,-1)),  # +Z wall, visible from -Z
+        ]
+        for P, nrm in faces:
+            S.quad(P, M, nrm)
+            if both:
+                S.quad(list(reversed(P)), M, tuple(-c for c in nrm))
+    # S1-sized Facility well, cap -> bottom of the funnel, in short bands
     yb = A.CAPY
-    while yb < Y_TOP - 0.05:
-        y1 = Y_TOP if yb + BAND >= Y_TOP - 0.05 else yb + BAND
-        for s, x in ((1, A.S1X0), (-1, A.S1X1)): S.wall_x(x, A.S1Z0, A.S1Z1, yb, y1, M_VENT, s)
-        for s, z in ((1, A.S1Z0), (-1, A.S1Z1)): S.wall_z(z, A.S1X0, A.S1X1, yb, y1, M_VENT, s)
+    while yb < Y_FLARE - 0.05:
+        y1 = Y_FLARE if yb + BAND >= Y_FLARE - 0.05 else yb + BAND
+        box(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, yb, y1, M_VENT, True)
         yb = y1
-    # vertex colours: match the dark F13 band at the cap, a little Dam light near the plate
+    # closed flare: hole rectangle at Y_SLEEVE -> S1 rectangle at Y_FLARE
+    funnel(Y_SLEEVE, (hx0, hx1, hz0, hz1), Y_FLARE, (A.S1X0, A.S1X1, A.S1Z0, A.S1Z1), M_VENT, True)
+    # hole-sized sleeve, plate lip down to the flare mouth
+    box(hx0, hx1, hz0, hz1, Y_SLEEVE, Y_TOP, M_VENT, True)
+    # vertex colours: stay close to the F13 well at the cap (no near-black mid-shaft),
+    # a little Dam light only right under the plate
     for tri in S.mesh.t[n0:]:
         vs = []
         for v in tri['v']:
             u = 0.0 if Y_TOP <= A.CAPY else max(0.0, min(1.0, (v[1] - A.CAPY) / (Y_TOP - A.CAPY)))
-            r = int(27 + u * 55); g = int(27 + u * 65); b = int(27 + u * 85)
+            r = int(96 + u * 50); g = int(100 + u * 48); b = int(108 + u * 40)
             vs.append(list(v[:5]) + [r, g, b, 255])
         tri['v'] = vs
-    # underside of the remaining plate around the hole (the real lip), plus a short vertical edge
+    # short steel lip flush with the moss hole (no S1-sized shelf under the plate)
     n1 = len(S.mesh.t)
-    for r in ring(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, CX - hx, CX + hx, CZ - hz, CZ + hz):
-        S.rect_y(*r, Y_TOP, M_STEEL, False)
-    for s, x in ((1, CX - hx), (-1, CX + hx)):
-        S.wall_x(x, CZ - hz, CZ + hz, Y_TOP - 1.0, A.PT, M_STEEL, s)
-    for s, z in ((1, CZ - hz), (-1, CZ + hz)):
-        S.wall_z(z, CX - hx, CX + hx, Y_TOP - 1.0, A.PT, M_STEEL, s)
+    for s, x in ((1, hx0), (-1, hx1)):
+        S.wall_x(x, hz0, hz1, Y_TOP, A.PT, M_STEEL, s)
+        S.wall_x(x, hz0, hz1, Y_TOP, A.PT, M_STEEL, -s)
+    for s, z in ((1, hz0), (-1, hz1)):
+        S.wall_z(z, hx0, hx1, Y_TOP, A.PT, M_STEEL, s)
+        S.wall_z(z, hx0, hx1, Y_TOP, A.PT, M_STEEL, -s)
     for tri in S.mesh.t[n1:]:
         tri['v'] = [list(v[:5]) + [200, 195, 185, 255] for v in tri['v']]
-    # no sky cap: portal 59|231 (with traversal slack) shows the real Dam sky through the hole
-    print('shaft 1: Facility vent continued to the plate, %d tris, y %.1f .. %.1f' % (len(S.mesh.t), A.CAPY, Y_TOP))
+    print('shaft 1: watertight hole sleeve + funnel + F13 well, %d tris, y %.1f .. %.1f' % (len(S.mesh.t), A.CAPY, A.PT))
 else:
     # In-game design options (not the final shaft). Walls go ledge recess -> vent floor,
     # stock textures only, tiled, plus industrial details and a Dam-sky cap so the
@@ -406,7 +435,7 @@ for bi, (lo, hi) in enumerate(BOXES):
 # (v0.2 had the other winding: passable only from below, so the shaft was never drawn from above)
 def hrect(x0, x1, z0, z1, y): return [(x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0)]
 PORTALS.append(dict(a=A.R_F70CAP, b=A.rroom(2), pts=[(RKX[3], RKY[0], R2_Z), (RKX[0], RKY[0], R2_Z), (RKX[0], RKY[3], R2_Z), (RKX[3], RKY[3], R2_Z)], what='belt: F70 tunnel | Runway 2'))
-PORTALS.append(dict(a=LEDGE_ROOM, b=A.R_SHAFT1, pts=hrect(CX - hx, CX + hx, CZ - hz, CZ + hz, (A.PT - 1.0) if not SHAFTOPT else A.RECESS_Y), what='plate hole | shaft 1 (Facility vent)'))
+PORTALS.append(dict(a=LEDGE_ROOM, b=A.R_SHAFT1, pts=hrect(CX - hx, CX + hx, CZ - hz, CZ + hz, (A.PT - 0.2) if not SHAFTOPT else A.RECESS_Y), what='plate hole | shaft 1 (Facility vent)'))
 _vent_portal_y = (A.TF((137, 272, -1154))[1] + 3.0) if SHAFTOPT else A.CAPY
 PORTALS.append(dict(a=A.R_SHAFT1, b=A.froom(13), pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, _vent_portal_y), what='vent cap' + (' (option, at vent floor)' if SHAFTOPT else '')))
 NROCKP = 0
