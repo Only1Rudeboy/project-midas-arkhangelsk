@@ -453,7 +453,7 @@ void portArkBgReady(void)
                 s_portals[n].controlbytes2 = 0x40;   /* 64 auth: ledge eye, still short of mid-shaft */
             else if ((P->r1 == ARK_R_SHAFT1 && P->r2 == ARK_F_BASE + 13) ||
                      (P->r1 == ARK_F_BASE + 13 && P->r2 == ARK_R_SHAFT1))
-                s_portals[n].controlbytes2 = 0x20;   /* 32 auth at the cap */
+                s_portals[n].controlbytes2 = 0xFF;   /* 255 auth: pull F13 from the ledge (~196) and mid-shaft */
             else
                 s_portals[n].controlbytes2 = 0;
             n++; m++;

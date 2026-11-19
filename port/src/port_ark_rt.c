@@ -102,7 +102,8 @@ static struct {
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
 static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; } HF;   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
-void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; }
+static s32 s_hatchSeated;
+void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_hatchSeated = 0; portArkMusicReset(); }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
 s32 portArkRtState(s32 *layer, s32 *done) { if (layer) *layer = R.layer; if (done) for (s32 i = 0; i < 4; i++) done[i] = R.done[i]; return R.st; }
@@ -207,6 +208,10 @@ static void envApplyLerp(s32 fromL, s32 toL, f32 u)
       fogLoadCurrentEnvironment(&E); g_EnvironmentFoundp = B; }
     portBgSetVisibilityForLevel(kLayerLevel[toL]);   /* scale snaps with the target; fog colour lerps */
 }
+extern void portArkMusicReset(void);
+extern s32 portArkMusicBusy(void);
+extern void portArkMusicNotifyLayer(s32 layer);
+extern void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 falling);
 static void setLayer(s32 L)
 {
     if (L == R.layer && R.envT <= 0) return;
@@ -217,21 +222,26 @@ static void setLayer(s32 L)
         R.envT = ARK_ENV_BLEND;
         R.layer = L;
         if (R.started) {
-            /* crossfade ~2.5 s: Track1 fades out, Track2 brings in the new area's stock track */
-            musicTrack1FadeOut(2.5f);
-            musicTrack2Stop();
-            musicTrack2Play(kLayerMusic[L]);
-            musicTrack2ApplySeqpVol(0);
-            /* 0xffff = "use PreFadeSavedVolume" which is unset here; pass VOLUME_MAX explicitly */
-            musicTrack2FadeIn(2.5f, VOLUME_MAX);
-            R.musFrom = R.musTo; R.musTo = L; R.musT = (s32)(2.5f * 60.0f);
-            printf(ARK ": music crossfade %s -> %s (2.5 s)\n",
-                   R.musFrom==1?"Dam":R.musFrom==2?"Facility":R.musFrom==3?"Runway":"?",
-                   L==1?"Dam":L==2?"Facility":"Runway");
+            /* Dam->Facility->Facility X->Runway: quantized 8-bar bridges on Track 3
+             * (port_ark_music.c). The old 2.5 s Track1/Track2 crossfade is only a fallback. */
+            portArkMusicNotifyLayer(L);
+            R.musFrom = R.musTo; R.musTo = L;
+            if (!portArkMusicBusy() && R.musT <= 0 && R.musFrom != L) {
+                musicTrack1FadeOut(2.5f);
+                musicTrack2Stop();
+                musicTrack2Play(kLayerMusic[L]);
+                musicTrack2ApplySeqpVol(0);
+                musicTrack2FadeIn(2.5f, VOLUME_MAX);
+                R.musT = (s32)(2.5f * 60.0f);
+                printf(ARK ": music crossfade %s -> %s (2.5 s, fallback)\n",
+                       R.musFrom==1?"Dam":R.musFrom==2?"Facility":R.musFrom==3?"Runway":"?",
+                       L==1?"Dam":L==2?"Facility":"Runway");
+            }
         } else {
             musicTrack1Play(kLayerMusic[L]);
             R.musTo = L; R.musFrom = L;
         }
+
         R.started = 1;
     }
     if (R.envT > 0) {
@@ -295,6 +305,28 @@ static void hatchClearHole(DoorRecord *h)
         if (o && o->prop) o->prop->flags &= ~PROPFLAG_ENABLED;
     }
     printf(ARK ": laser plate: hole is clear, plate sliding onto the ledge\n");
+}
+
+/* The Train hatch's origin sits ~4.5 below PT (the old recess). With the recess
+ * masked, that leaves the plate sunk in the hole and a rim gap that z-fights
+ * with the steel lip / Dam sky. Seat it on the moss from the start, covering
+ * the hole; the slide then only moves +X, same height. */
+static void hatchSeatFlush(void)
+{
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    f32 sc, ty, dy;
+    if (s_hatchSeated || !h || !h->prop || HF.state != 0) return;
+    sc = get_room_data_float2();
+    ty = (ARK_PT + 1.5f) * sc;
+    dy = ty - h->runtime_pos.y;
+    for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = h->mtx.m[i][j];
+    hatchPlace(h, h->runtime_pos.x, ty, h->runtime_pos.z);
+    for (s32 b = 0; b < 20; b++) {
+        struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b);
+        if (o && o->prop) o->prop->pos.y += dy;
+    }
+    s_hatchSeated = 1;
+    printf(ARK ": laser plate: seated flush on the ledge (y %.1f, lifted %.1f)\n", ty / sc, dy / sc);
 }
 static void hatchStartSlide(const char *why)
 {
@@ -498,6 +530,7 @@ void portArkRtTick(void)
     f32 sc, fx, fy, fz;
     s32 dt, room;
     if (!portArkLive() || !g_CurrentPlayer || !(bp = g_CurrentPlayer->prop) || !bp->stan) return;
+    hatchSeatFlush();
     if (g_ClockTimer <= 0) return;
     dt = g_ClockTimer;
     sc = get_room_data_float2();
@@ -505,6 +538,7 @@ void portArkRtTick(void)
     if (R.st != RT_WALK) fy = R.cur[1];   /* riding: the scripted feet, not the stan floor the engine re-snaps to */
     room = bp->stan->room;
     setLayer(R.st == RT_FALL ? 1 : layerOf(room));
+    portArkMusicTick(dt, room, hatchOpen(), R.st == RT_FALL || R.st == RT_DROP);
     if (R.envT > 0) { R.envT -= dt; if (R.envT < 0) R.envT = 0; if (R.envT == 0) envApplyLerp(R.envTo, R.envTo, 1.0f); }
     if (R.musT > 0) {
         R.musT -= dt;
@@ -524,7 +558,7 @@ void portArkRtTick(void)
     {
         f32 dx = fx - (ARK_DOOR_X0 + ARK_DOOR_X1) * 0.5f, dz = fz - ARK_DOOR_Z;
         s32 near = (R.layer == 3 && dx * dx + dz * dz < 120.0f * 120.0f);
-        if (near && !R.musDoor && R.musT <= 0) {
+        if (near && !R.musDoor && R.musT <= 0 && !portArkMusicBusy()) {
             musicTrack2Play(M_FACILITY);
             musicTrack2ApplySeqpVol(musicTrack1GetVolume() / 5);   /* ~20 % */
             R.musDoor = 1;
@@ -761,6 +795,25 @@ void portArkVisStats(s32 last[3], s32 total[3], s32 *frames, s32 *dropped, s32 *
     if (ndropped) *ndropped = s_visNLast;
 }
 s32 portArkHatchOpen(void) { return portArkLive() && hatchOpen(); }
+
+/* Pull shaft 1 and the Facility vent into the drawn set when looking down the
+ * open hole (from the ledge or from inside the well). Portal slack alone missed
+ * F13 at shallow ledge angles and mid-fall, leaving a vanishing-point / sky void. */
+void portArkForceShaftRooms(void)
+{
+    extern s32 sub_GAME_7F0B39BC(s32 curroom, s32 unk1, void *screensize, s32 next);
+    extern s32 g_BgCurrentRoom;
+    const s32 vent = ARK_F_BASE + 13;
+    s32 cam, lookdown, inwell, onledge;
+    if (!portArkLive() || !hatchOpen() || !g_CurrentPlayer) return;
+    cam = g_BgCurrentRoom;
+    lookdown = g_CurrentPlayer->vv_verta < -20.0f;
+    inwell = (cam == ARK_R_SHAFT1 || cam == vent);
+    onledge = lookdown && sideOf(cam) == 0;
+    if (!inwell && !onledge) return;
+    sub_GAME_7F0B39BC(ARK_R_SHAFT1, 0, &g_CurrentPlayer->screensize, 1);
+    sub_GAME_7F0B39BC(vent, 0, &g_CurrentPlayer->screensize, 1);
+}
 
 /* ------------------------------------------------------------------ doors
  * Every door record of the merged setup is skipped at spawn (setupDoor never runs): no prop, no collision, and the

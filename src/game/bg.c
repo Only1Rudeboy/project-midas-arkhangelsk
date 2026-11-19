@@ -6194,7 +6194,9 @@ void bgDetermineVisibleRooms(void)
     {   /* Arkhangelsk v0.2.1: layer isolation - the port decides per drawn room whether it may be drawn from the
          * camera's room (Dam side never draws Facility / Runway rooms and vice versa, except through the open
          * laser-plate shaft); dropped rooms are taken out of the list and lose their rendered flag */
+        extern void portArkForceShaftRooms(void);
         extern s32 portArkVisFilter(s32 camroom, const s32 *rooms, s32 n, u8 *keep);
+        portArkForceShaftRooms();
         s32 rl[300]; u8 keep[300]; s32 n = g_BgNumberOfRoomsDrawn < 300 ? g_BgNumberOfRoomsDrawn : 300, k;
         for (k = 0; k < n; k++) rl[k] = dword_CODE_bss_8007FFA0[k].roomid;
         if (n > 0 && portArkVisFilter(g_BgCurrentRoom, rl, n, keep))

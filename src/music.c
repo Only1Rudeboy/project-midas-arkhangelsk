@@ -988,6 +988,51 @@ void musicTrack1Play(s32 track)
     alCSPPlay(g_musicXTrack1SeqPlayer);
 }
 
+s32 musicTrack1GetTicks(void)
+{
+    if (g_musicXTrack1SeqPlayer == NULL || g_musicXTrack1CurrentTrackNum == 0)
+        return 0;
+    return alCSeqGetTicks(&g_musicXTrack1Seq);
+}
+
+void musicTrack1PlayFromBar(s32 track, s32 bar)
+{
+    musicTrack1Play(track);
+    if (bar > 0 && g_musicXTrack1SeqPlayer != NULL)
+    {
+        ALCSeqMarker m;
+        alCSeqNewMarker(&g_musicXTrack1Seq, &m, (u32)bar * 1536u);
+        alCSeqSetLoc(&g_musicXTrack1Seq, &m);
+        printf("ge: music: Track 1 %d started at bar %d (ticks %d)\n", track, bar, alCSeqGetTicks(&g_musicXTrack1Seq));
+    }
+}
+
+s32 musicTrack3PlayRaw(const u8 *data, s32 len, s32 volTrack)
+{
+    if (g_sndBootswitchSound || data == NULL || len < 16)
+        return 0;
+    if (len > TRACK_3_DATA_SEQ_SIZE_BYTES) {
+        printf("ge: music: Track 3 raw seq %d bytes exceeds %d\n", len, TRACK_3_DATA_SEQ_SIZE_BYTES);
+        return 0;
+    }
+    if (g_musicXTrack3SeqData == NULL || g_musicXTrack3SeqPlayer == NULL)
+        return 0;
+    if (g_musicXTrack3CurrentTrackNum)
+        musicTrack3Stop();
+    memcpy(g_musicXTrack3SeqData, data, (size_t)len);
+    if (len < TRACK_3_DATA_SEQ_SIZE_BYTES)
+        memset(g_musicXTrack3SeqData + len, 0, (size_t)(TRACK_3_DATA_SEQ_SIZE_BYTES - len));
+    g_musicXTrack3CurrentTrackNum = (volTrack > 0) ? volTrack : 1;
+    MUSIC_WAIT_STOPPED(g_musicXTrack3SeqPlayer);
+    alCSeqNew(&g_musicXTrack3Seq, g_musicXTrack3SeqData);
+    alCSPSetSeq(g_musicXTrack3SeqPlayer, &g_musicXTrack3Seq);
+    musicTrack3ApplySeqpVol(musicTrack1GetVolume());
+    alCSPPlay(g_musicXTrack3SeqPlayer);
+    printf("ge: music: Track 3 raw seq %d bytes (volTrack %d, vol %u)\n",
+           len, g_musicXTrack3CurrentTrackNum, (unsigned)musicTrack3GetVolume());
+    return 1;
+}
+
 /**
  * 7BD0	70006FD0
  * If sound boot flag is is set, nothing happens.

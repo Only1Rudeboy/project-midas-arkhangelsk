@@ -72,6 +72,9 @@ typedef enum MUSIC_FADESTATE_e {
 void musicSeqPlayerInit(void);
 
 void musicTrack1Play(s32 track);
+s32 musicTrack1GetTicks(void);
+void musicTrack1PlayFromBar(s32 track, s32 bar);
+s32 musicTrack3PlayRaw(const u8 *data, s32 len, s32 volTrack);
 void musicTrack1Stop(void);
 u16 musicTrack1GetVolume(void);
 void musicTrack1ApplySeqpVol(u16 volume);

@@ -41,7 +41,7 @@ def material(lv, r, tex):
     return dict(st=st, col=col[:3], dens=d[len(d) // 2] if d else 1.0, tex=tex)
 # ---------------------------------------------------------------- rooms
 class Room:
-    def __init__(self, rid, name): self.id, self.name, self.mesh = rid, name, K.Mesh()
+    def __init__(self, rid, name): self.id, self.name, self.mesh, self.fixed_org = rid, name, K.Mesh(), None
     def quad(self, P, M, front):
         P = [np.asarray(p, float) for p in P]
         u = P[1] - P[0]; u /= np.linalg.norm(u)
@@ -66,6 +66,7 @@ class Room:
     def bbox(self):
         V = np.array([v[:3] for t in self.mesh.t for v in t['v']]); return V.min(0), V.max(0)
     def origin(self):
+        if self.fixed_org is not None: return self.fixed_org
         lo, hi = self.bbox(); return tuple(float(rnd(c)) for c in (lo + hi) / 2)
 def ring(x0, x1, z0, z1, hx0, hx1, hz0, hz1):
     """rect minus an inner rect -> 4 rects (x0,x1,z0,z1)"""
@@ -144,8 +145,8 @@ if not SHAFTOPT:
     # out to the F13 section, then the well down to the cap. Inner and outer faces
     # so the ledge hollow and the canyon cannot be seen through the walls.
     Y_TOP = A.PT - 0.15
-    Y_SLEEVE = A.PT - 8.0          # hole-sized collar through the lip / recess mouth
-    Y_FLARE = A.PT - 32.0          # bottom of the funnel, then S1-sized to the cap
+    Y_SLEEVE = A.PT - 4.0          # short hole-sized collar through the lip
+    Y_FLARE = A.PT - 12.0          # short closed bevel to S1, then a straight well
     M_STEEL = material('D', 59, 922)
     M_DARK = material('D', 59, 229)
     n0 = len(S.mesh.t)
@@ -200,7 +201,43 @@ if not SHAFTOPT:
         S.wall_z(z, hx0, hx1, Y_TOP, A.PT, M_STEEL, -s)
     for tri in S.mesh.t[n1:]:
         tri['v'] = [list(v[:5]) + [200, 195, 185, 255] for v in tri['v']]
-    print('shaft 1: watertight hole sleeve + funnel + F13 well, %d tris, y %.1f .. %.1f' % (len(S.mesh.t), A.CAPY, A.PT))
+    print('shaft 1: watertight hole sleeve + short bevel + F13 well, %d tris, y %.1f .. %.1f' % (len(S.mesh.t), A.CAPY, A.PT))
+    # The stock F13 well is a closed 671 tube down to a 25-unit crawl opening at
+    # the floor (west wall solid from the cap to y -6536). Looking down that
+    # reads as a grey 672 floor-box, not an open vent. Open the west wall and
+    # raise the first bay so the Facility duct is obvious from above; Bond still
+    # lands on the stock well floor and crawls west.
+    VENT_FLOOR = A.TF((137, 272, -1154))[1]
+    Y_CRAWL = -6536.25
+    X_MOUTH = -37.2
+    Y_MOUTH = A.CAPY - 1.0
+    def f13_pts(t_):
+        return [A.TF(v[:3]) for v in t_['v']]
+    def is_west_well_wall(t_):
+        if t_['tex'] != 671: return False
+        P = f13_pts(t_); xs, ys, zs = [p[0] for p in P], [p[1] for p in P], [p[2] for p in P]
+        if abs(min(xs) - A.S1X0) > 1.6 or abs(max(xs) - A.S1X0) > 1.6: return False
+        if min(zs) < A.S1Z0 - 2 or max(zs) > A.S1Z1 + 2: return False
+        return max(ys) > Y_CRAWL + 0.4 and min(ys) < A.CAPY + 1.0
+    def is_mouth_ceil(t_):
+        if t_['tex'] != 672: return False
+        P = f13_pts(t_); xs, ys, zs = [p[0] for p in P], [p[1] for p in P], [p[2] for p in P]
+        if abs(min(ys) - Y_CRAWL) > 2 or abs(max(ys) - Y_CRAWL) > 2: return False
+        return max(xs) > A.S1X0 - 2 and min(xs) < X_MOUTH + 2 and min(zs) > A.S1Z0 - 2 and max(zs) < A.S1Z1 + 2
+    nwest = take('F', 13, is_west_well_wall, None, None)
+    nceil = take('F', 13, is_mouth_ceil, None, None)
+    n2 = len(S.mesh.t)
+    # tall mouth (in shaft 1, so it draws with the well from the ledge): ceiling,
+    # side walls down to the stock crawl, bulkhead onto the 25-unit duct.
+    M_MOUTH = M_VENT
+    S.rect_y(X_MOUTH, A.S1X0, A.S1Z0, A.S1Z1, Y_MOUTH, M_MOUTH, False)
+    S.wall_z(A.S1Z0, X_MOUTH, A.S1X0, VENT_FLOOR, Y_MOUTH, M_MOUTH, 1)
+    S.wall_z(A.S1Z1, X_MOUTH, A.S1X0, VENT_FLOOR, Y_MOUTH, M_MOUTH, -1)
+    S.wall_x(X_MOUTH, A.S1Z0, A.S1Z1, Y_CRAWL, Y_MOUTH, M_MOUTH, 1)
+    print('F13 vent mouth: masked west %d + ceil %d, added %d tris, opening y %.1f .. %.1f' % (nwest, nceil, len(S.mesh.t) - n2, VENT_FLOOR, Y_MOUTH))
+    # Keep the room origin at the well centre (not pulled west/down by the mouth).
+    # Mid-fall camera is ~y -6330; a cap-centred origin left that view empty (sky).
+    S.fixed_org = (0.0, float(rnd((Y_FLARE + A.CAPY) * 0.5)), float(rnd((A.S1Z0 + A.S1Z1) * 0.5)))
 else:
     # In-game design options (not the final shaft). Walls go ledge recess -> vent floor,
     # stock textures only, tiled, plus industrial details and a Dam-sky cap so the

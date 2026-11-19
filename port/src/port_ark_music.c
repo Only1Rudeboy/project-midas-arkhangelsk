@@ -1,0 +1,314 @@
+/* Arkhangelsk v0.2.6: dynamic music. One-way Dam -> Facility -> Facility X -> Runway.
+ * Newly composed 8-bar bridges are runtime-loaded .bin sequences (raw ALCSeq) into
+ * Track 3; stock themes stay in-engine playback only. No ROM extract, no ROM write.
+ * Switches are quantized to the next bar downbeat (division 384, 4/4 = 1536 ticks).
+ */
+#include <stdio.h>
+#include <string.h>
+#include <ultra64.h>
+#include "bondconstants.h"
+#include "bondtypes.h"
+#include "music.h"
+#include "port_ark_geo.h"
+#include <string.h>
+
+#ifndef ARK
+#define ARK "ge: ark"
+#endif
+
+extern FILE *portRootFopen(const char *name, const char *mode);
+extern s32 portArkLive(void);
+extern s32 musicTrack1GetTicks(void);
+extern s32 musicTrack3PlayRaw(const u8 *data, s32 len, s32 volTrack);
+extern void musicTrack1PlayFromBar(s32 track, s32 bar);
+extern s32 alarm_timer;
+extern s32 portArkGasReleased(void);
+extern s32 portArkHatchOpen(void);
+
+#define DM_BAR_TICKS 1536
+#define DM_MAX_BIN   4000
+
+enum { DM_DAM = 0, DM_FAC = 1, DM_FACX = 2, DM_RUN = 3 };
+enum { DM_IDLE = 0, DM_WAIT = 1, DM_BRIDGE = 2 };
+
+static const char *kPhaseName[] = { "Dam", "Facility", "Facility X", "Runway" };
+
+/* Dam bar 0..84 -> variant (0 direct, 1-7 from_A/B/C/D/Eb/Fs/G). */
+static const u8 kDamVar[85] = {
+    0, 0, 0, 3, 3, 0, 0, 2, 0, 4, 0, 2, 0, 4, 0, 2,
+    0, 4, 0, 2, 0, 4, 3, 4, 3, 4, 0, 4, 0, 4, 3, 4,
+    3, 4, 0, 4, 0, 4, 0, 4, 0, 4, 2, 1, 7, 6, 6, 0,
+    7, 6, 0, 7, 2, 4, 0, 4, 0, 4, 2, 1, 7, 6, 6, 0,
+    7, 6, 3, 4, 3, 4, 0, 4, 0, 4, 3, 4, 3, 4, 2, 3,
+    4, 5, 0, 2, 2
+};
+static const char *kDamVarName[] = {
+    "direct", "from_A", "from_B", "from_C", "from_D", "from_Eb", "from_Fs", "from_G"
+};
+static const char *kDamFile[] = {
+    "bridge_dam_to_facility_v3.bin",
+    "bridge_v3_from_A.bin",
+    "bridge_v3_from_B.bin",
+    "bridge_v3_from_C.bin",
+    "bridge_v3_from_D.bin",
+    "bridge_v3_from_Eb.bin",
+    "bridge_v3_from_Fs.bin",
+    "bridge_v3_from_G.bin"
+};
+
+/* Facility X bar 0..25 -> 0 direct, 1 from_Eb, 2 from_F. */
+static const u8 kXVar[26] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1, 2, 1, 1, 1, 2, 0, 0
+};
+static const char *kXFile[] = {
+    "bridge_facilityx_to_runway.bin",
+    "bridge_facilityx_to_runway_from_Eb.bin",
+    "bridge_facilityx_to_runway_from_F.bin"
+};
+
+static struct {
+    s32 phase;       /* current settled theme */
+    s32 st;          /* idle / wait downbeat / playing bridge */
+    s32 pending;     /* target phase of the current transition */
+    s32 var;         /* chosen variant */
+    s32 startBar;    /* last completed source bar */
+    s32 nextBarTicks;
+    s32 waitLeft;    /* game-tick fallback if seq ticks do not advance (dummy audio) */
+    s32 bridgeLeft;  /* game ticks remaining in the bridge */
+    s32 vol;         /* reference volume at trigger */
+    s32 volSticky;   /* last healthy Track-1 volume, used if a fade left it at ~0 */
+    s32 armedFac, armedX, armedRun;
+    s32 queued;      /* next target after the current transition finishes */
+    u8  bin[DM_MAX_BIN];
+    s32 binLen;
+    const char *file;
+} DM;
+
+static s32 loadBin(const char *name, u8 *dst, s32 cap)
+{
+    FILE *f = portRootFopen(name, "rb");
+    s32 n;
+    if (!f) {
+        printf(ARK ": music: missing %s (install it next to the exe)\n", name);
+        return -1;
+    }
+    n = (s32)fread(dst, 1, cap, f);
+    fclose(f);
+    if (n < 16) {
+        printf(ARK ": music: %s is too short (%d)\n", name, n);
+        return -1;
+    }
+    return n;
+}
+
+static s32 damBarFromTicks(s32 ticks)
+{
+    s32 bar;
+    if (ticks < 0) ticks = 0;
+    bar = ticks / DM_BAR_TICKS;
+    if (bar >= 85) bar = 14 + (bar - 14) % 71;   /* loop 14-84 */
+    if (bar < 0) bar = 0;
+    if (bar > 84) bar = 84;
+    return bar;
+}
+
+static s32 xBarFromTicks(s32 ticks)
+{
+    s32 bar;
+    if (ticks < 0) ticks = 0;
+    bar = ticks / DM_BAR_TICKS;
+    if (bar >= 26) bar = bar % 26;
+    return bar;
+}
+
+static s32 facBarFromTicks(s32 ticks)
+{
+    s32 bar;
+    if (ticks < 0) ticks = 0;
+    bar = ticks / DM_BAR_TICKS;
+    if (bar >= 60) bar = bar % 60;
+    return bar;
+}
+
+static s32 nextBarTicks(s32 ticks)
+{
+    s32 t = ticks + 1;
+    s32 n = ((t + DM_BAR_TICKS - 1) / DM_BAR_TICKS) * DM_BAR_TICKS;
+    if (n <= ticks) n = ticks + DM_BAR_TICKS;
+    return n;
+}
+
+/* Rough musical length in game ticks (60 Hz), plus a small tail so the last
+ * downbeat is reached before we hand off. */
+static s32 bridgeDuration(s32 fromPh, s32 var)
+{
+    if (fromPh == DM_DAM) return (s32)((var == 0 ? 15.11f : 16.82f) * 60.0f) + 8;
+    if (fromPh == DM_FAC) return (s32)(14.87f * 60.0f) + 8;
+    return (s32)((var == 0 ? 14.93f : 16.70f) * 60.0f) + 8;
+}
+
+static void request(s32 target, const char *why)
+{
+    s32 ticks, bar, var, n;
+    const char *file;
+    if (!portArkLive() || target <= DM.phase || target > DM_RUN) return;
+    /* Door 57/58 is visited mid-Facility in the official route, before the tanks.
+     * Runway music only starts once we are already on Facility X. */
+    if (target == DM_RUN && DM.phase != DM_FACX && DM.pending != DM_FACX)
+        return;
+    if (DM.st != DM_IDLE) {
+        if (target > DM.pending && (DM.queued == 0 || target < DM.queued)) {
+            DM.queued = target;
+            printf(ARK ": music: queue %s after the current %s transition (%s)\n",
+                   kPhaseName[target], kPhaseName[DM.pending], why);
+        }
+        return;
+    }
+    ticks = musicTrack1GetTicks();
+    if (DM.phase == DM_DAM) {
+        bar = damBarFromTicks(ticks);
+        var = kDamVar[bar];
+        file = kDamFile[var];
+    } else if (DM.phase == DM_FAC) {
+        bar = facBarFromTicks(ticks);
+        var = 0;
+        file = "bridge_facility_to_x.bin";
+    } else {
+        bar = xBarFromTicks(ticks);
+        var = kXVar[bar];
+        file = kXFile[var];
+    }
+    n = loadBin(file, DM.bin, DM_MAX_BIN);
+    if (n < 0) return;
+    DM.binLen = n;
+    DM.file = file;
+    DM.var = var;
+    DM.startBar = bar;
+    DM.pending = target;
+    DM.nextBarTicks = nextBarTicks(ticks);
+    {
+        f32 bpm = (DM.phase == DM_DAM) ? 140.0f : (DM.phase == DM_FAC) ? 120.0f : 135.0f;
+        s32 remain = DM.nextBarTicks - ticks;
+        if (remain < 1) remain = DM_BAR_TICKS;
+        DM.waitLeft = (s32)((f32)remain * 60.0f * 60.0f / (384.0f * bpm) + 0.5f);
+        if (DM.waitLeft < 1) DM.waitLeft = 1;
+    }
+    {
+        s32 cur = (s32)musicTrack1GetVolume();
+        if (cur > 1000) DM.volSticky = cur;
+        if (DM.volSticky > 1000 && cur < DM.volSticky / 4) DM.vol = DM.volSticky;
+        else DM.vol = (cur > 0) ? cur : (DM.volSticky > 0 ? DM.volSticky : 22936);
+    }
+    DM.st = DM_WAIT;
+    printf(ARK ": music: %s -> %s (%s): wait for downbeat (now ticks %d, bar %d, next %d, ~%d game ticks, variant %s, file %s, vol %d)\n",
+           kPhaseName[DM.phase], kPhaseName[target], why,
+           ticks, bar, DM.nextBarTicks, DM.waitLeft,
+           (DM.phase == DM_DAM) ? kDamVarName[var] : (DM.phase == DM_FAC ? "direct" : (var==1?"from_Eb":var==2?"from_F":"direct")),
+           file, DM.vol);
+}
+
+static void startBridge(void)
+{
+    s32 volTrack;
+    if (DM.phase == DM_DAM) volTrack = M_DAM;
+    else if (DM.phase == DM_FAC) volTrack = M_FACILITY;
+    else volTrack = M_FACILITYX;
+    if (!musicTrack3PlayRaw(DM.bin, DM.binLen, volTrack)) {
+        printf(ARK ": music: Track 3 failed to start %s\n", DM.file ? DM.file : "?");
+        DM.st = DM_IDLE;
+        return;
+    }
+    musicTrack3ApplySeqpVol((u16)DM.vol);
+    /* fade the outgoing theme and (on Dam) the wind bed over the bridge */
+    musicTrack1FadeOut(3.5f);
+    if (DM.phase == DM_DAM) musicTrack2FadeOut(14.0f);
+    else musicTrack2Stop();
+    DM.bridgeLeft = bridgeDuration(DM.phase, DM.var);
+    DM.st = DM_BRIDGE;
+    printf(ARK ": music: bridge start %s on Track 3 at downbeat (src ticks %d, dest %s, %d game ticks, vol %d)\n",
+           DM.file, musicTrack1GetTicks(), kPhaseName[DM.pending], DM.bridgeLeft, DM.vol);
+}
+
+static void handoff(void)
+{
+    s32 destTrack, destBar;
+    musicTrack3Stop();
+    musicTrack2Stop();
+    destBar = 0;
+    if (DM.pending == DM_FAC) destTrack = M_FACILITY;
+    else if (DM.pending == DM_FACX) destTrack = M_FACILITYX;
+    else { destTrack = M_RUNWAY; destBar = 6; }   /* hook docks at loop bar 6, not the intro */
+    if (destBar > 0) musicTrack1PlayFromBar(destTrack, destBar);
+    else musicTrack1Play(destTrack);
+    g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
+    musicTrack1ApplySeqpVol((u16)DM.vol);
+    musicTrack1FadeIn(0.3f, (u16)DM.vol);
+    printf(ARK ": music: handoff on downbeat -> %s (track %d bar %d, vol %d, no gap / no double-play)\n",
+           kPhaseName[DM.pending], destTrack, destBar, DM.vol);
+    DM.phase = DM.pending;
+    DM.st = DM_IDLE;
+    DM.pending = DM.phase;
+    if (DM.queued > DM.phase) {
+        s32 q = DM.queued; DM.queued = 0;
+        request(q, "queued");
+    }
+}
+
+void portArkMusicReset(void)
+{
+    memset(&DM, 0, sizeof DM);
+    DM.phase = DM_DAM;
+}
+
+s32 portArkMusicBusy(void)
+{
+    return portArkLive() && DM.st != DM_IDLE;
+}
+
+void portArkMusicNotifyLayer(s32 layer)
+{
+    /* layer 2 = Facility, 3 = Runway. Shaft entry also notifies layer 2 on landing;
+     * the shaft/drop trigger should already have armed Facility. */
+    if (!portArkLive()) return;
+    if (layer == 2) request(DM_FAC, "layer Facility");
+    else if (layer == 3) request(DM_RUN, "door 57/58");
+}
+
+void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 falling)
+{
+    if (!portArkLive()) return;
+
+    /* Triggers, one way only. */
+    if (!DM.armedFac && (falling || room == ARK_R_SHAFT1 || room == (ARK_F_BASE + 13) || hatchOpen)) {
+        if (room == ARK_R_SHAFT1 || room == (ARK_F_BASE + 13) || falling) {
+            DM.armedFac = 1;
+            request(DM_FAC, "entering shaft / Facility");
+        }
+    }
+    if (!DM.armedX && DM.phase >= DM_FAC) {
+        if (alarm_timer > 0 || portArkGasReleased()) {
+            DM.armedX = 1;
+            request(DM_FACX, alarm_timer > 0 ? "alarm" : "tank destroyed / escape start");
+        }
+    }
+    /* Runway is armed by NotifyLayer(3) when crossing door 57/58. */
+
+    if (DM.st == DM_WAIT) {
+        s32 t = musicTrack1GetTicks();
+        s32 barNow = (DM.phase == DM_DAM) ? damBarFromTicks(t) : (DM.phase == DM_FAC) ? facBarFromTicks(t) : xBarFromTicks(t);
+        DM.waitLeft -= dt;
+        if (t >= DM.nextBarTicks || barNow != DM.startBar || DM.waitLeft <= 0) {
+            printf(ARK ": music: downbeat reached (ticks %d -> %d, bar %d -> %d, waitLeft %d)\n",
+                   /* start ticks unknown; log current */ t, t, DM.startBar, barNow, DM.waitLeft);
+            startBridge();
+        }
+    } else if (DM.st == DM_BRIDGE) {
+        DM.bridgeLeft -= dt;
+        if ((DM.bridgeLeft % 30) == 0) {
+            printf(ARK ": music: bridge %s running, %d ticks left, vol1=%u vol3=%u\n",
+                   DM.file ? DM.file : "?", DM.bridgeLeft,
+                   (unsigned)musicTrack1GetVolume(), (unsigned)musicTrack3GetVolume());
+        }
+        if (DM.bridgeLeft <= 0) handoff();
+    }
+}

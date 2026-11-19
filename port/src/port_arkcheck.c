@@ -602,10 +602,19 @@ void portArkCheckTick(void)
         extern s32 portArkHatchPos(f32 *x, f32 *y, f32 *z);
         /* after the laser: plate still covers the hole; Bond walks to the side and pushes it aside */
         if (K.sub == 0) {
+            /* Rudi's ledge stance: north of the hole, looking south so the
+             * pushed plate (at +X) sits to the left of the opening. */
             if (shotBusy()) return;
-            placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z + 22.0f, NULL))
+                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
             face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
-            if (K.t < 40) return;
+            g_CurrentPlayer->vv_verta = -50.0f;
+            g_CurrentPlayer->speedverta = 0.0f;
+            if (K.t < 45) return;
+            shot("rudi_before"); K.sub = 3; K.t = 0; return;
+        }
+        if (K.sub == 3) {
+            if (shotBusy()) return;
             shot("plate_cut"); K.sub = 1; K.t = 0; return;
         }
         if (K.sub == 1) {
@@ -620,12 +629,23 @@ void portArkCheckTick(void)
             return;
         }
         if (K.sub == 2) {
-            /* south of the hole, looking north: open shaft on the left, plate flat on the ledge to +X */
+            if (shotBusy()) return;
+            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z + 22.0f, NULL))
+                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
+            g_CurrentPlayer->vv_verta = -50.0f;
+            g_CurrentPlayer->speedverta = 0.0f;
+            if (K.t < 50) return;
+            shot("rudi_after"); K.sub = 4; K.t = 0; return;
+        }
+        if (K.sub == 4) {
+            if (shotBusy()) return;
+            /* south of the hole, looking north: open shaft, plate on the ledge to +X */
             if (!placeAt(8.0f, ARK_PT + 20.0f, ARK_PLAT_Z - 22.0f, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
             face(10.0f, ARK_PT, ARK_PLAT_Z);
             g_CurrentPlayer->vv_verta = -48.0f;
-            if (K.t < 50) return;
+            if (K.t < 40) return;
             shot("plate_open"); next(K.audit ? P_AUDIT : P_HOLE); return;
         }
         return; }
@@ -655,7 +675,14 @@ void portArkCheckTick(void)
         return;
     case P_DROP:
         if (st == 2) { g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->vv_verta = -80.0f; }
-        if (K.midShot == 0 && K.t > 42 && !shotBusy()) { shot("shaft1_midfall"); K.midShot = 2; }
+        if (K.midShot == 0 && K.t > 42 && !shotBusy()) {
+            g_CurrentPlayer->vv_verta = -85.0f;
+            g_CurrentPlayer->vv_theta = 90.0f;   /* look down toward the west vent mouth */
+            g_CurrentPlayer->speedverta = 0.0f;
+            g_CurrentPlayer->speedtheta = 0.0f;
+            shot("rudi_midshaft"); K.midShot = 1; return;
+        }
+        if (K.midShot == 1 && !shotBusy()) { shot("shaft1_midfall"); K.midShot = 2; }
         if (st == 2) { if (K.t > 10 * TPS) { issue("shaft drop: still falling after 10 s"); finish("drop"); } return; }
         if (!done[2]) { issue("shaft drop: ended without landing"); finish("drop"); return; }
         if (K.sub == 0) {
