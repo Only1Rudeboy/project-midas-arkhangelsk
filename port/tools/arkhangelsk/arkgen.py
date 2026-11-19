@@ -1,6 +1,6 @@
-"""Arkhangelsk v0.1 generator: the new rooms (platform + laser plate seat, shaft 1, lift head, shaft 2), the masks on
-stock display lists (terrain under the platform, vent cap, room 69 far wall, Runway ceiling panel) with the stock
-triangles' remains re-emitted, the new tiles / stan edits / portals, and the combined stan's FNV.
+"""Arkhangelsk v0.2 generator (variant N, shared door): the new rooms (platform + laser plate seat, shaft 1, the F70
+opening panel, the trimmed Runway rock + rock cap), the masks on stock display lists (terrain under the platform, vent
+cap, Runway rock inside the Facility hall) with the stock triangles' remains re-emitted, dropped tiles / portals, the new tiles / stan edits / portals, and the combined stan's FNV.
 Writes build/arkgen.json and port/src/port_ark_geo.h. Stock data is read from the ROM (surbunk/sbrom) - no ROM bytes
 are written into the build (only the new geometry; render states are stock snapshots, as SurBunk / Bunker 3)."""
 import sys, json, math, hashlib, collections
@@ -154,25 +154,135 @@ for s, x in ((1, A.S1X0), (-1, A.S1X1)): S.wall_x(x, A.S1Z0, A.S1Z1, A.CAPY, A.P
 for s, z in ((1, A.S1Z0), (-1, A.S1Z1)): S.wall_z(z, A.S1X0, A.S1X1, A.CAPY, A.PT - A.SLAB, M_VENT, s)
 take('F', 13, lambda t: t['off'] == 640 and t['k'] in (2, 3), S, None)
 T_S1 = tile(A.R_SHAFT1, [(rnd(CX - 3), rnd(A.CAPY + 2), rnd(CZ - 3)), (rnd(CX + 3), rnd(A.CAPY + 2), rnd(CZ - 3)), (rnd(CX), rnd(A.CAPY + 2), rnd(CZ + 3))], [None] * 3, ('F', 2325), 'shaft 1 (ride only)')
-# ---- 233 lift head
-M_WALL = material('F', 69, 282)
-ceil_tex = collections.Counter(t['tex'] for t in stock_tris('F', 69) if min(v[1] for v in t['v']) >= -161).most_common(1)[0][0]
-M_CEIL = material('F', 69, ceil_tex)
-H = Room(A.R_HEAD, 'lift head (Facility exit)'); ROOMS.append(H)
-o0, o1 = Ti('F', (A.F_EXIT[0], A.F_EXIT[3], A.F_EXIT[2])), Ti('F', (A.F_EXIT[1], A.F_EXIT[3], A.F_EXIT[2]))
-hx0, hx1, hzw, hzb = o0[0], o1[0], o0[2], rnd(A.S2Z0)
-H.wall_x(hx0, hzb, hzw, A.HFLOOR, A.HCEIL, M_WALL, 1); H.wall_x(hx1, hzb, hzw, A.HFLOOR, A.HCEIL, M_WALL, -1)
-H.wall_z(hzb, hx0, hx1, A.HFLOOR, A.HCEIL, M_WALL, 1); H.rect_y(hx0, hx1, hzb, hzw, A.HCEIL, M_CEIL, False)
-take('F', 69, lambda t: t['off'] == 96 and t['k'] in (2, 3), H, None)
-T_HEAD = tile(A.R_HEAD, [o1, o0, (hx0, o0[1], hzb), (hx1, o0[1], hzb)], [('F', 192), None, None, None], ('F', 192), 'lift head (cage top)')
-EDITS.append(('F', 192, 2, ('G', T_HEAD), (o1[0], o1[2]), (o0[0], o0[2])))
-# ---- 234 shaft 2 (+ the Runway ceiling panel's remains round the shaft)
-M_S2 = material('F', 69, 291)
-S2 = Room(A.R_SHAFT2, 'shaft 2 (freight lift)'); ROOMS.append(S2)
-S2.wall_x(hx0, hzb, hzw, A.RCEIL, A.HFLOOR, M_S2, 1); S2.wall_x(hx1, hzb, hzw, A.RCEIL, A.HFLOOR, M_S2, -1)
-S2.wall_z(hzb, hx0, hx1, A.RCEIL, A.HFLOOR, M_S2, 1); S2.wall_z(hzw, hx0, hx1, A.RCEIL, A.HFLOOR, M_S2, -1)
-n_r1 = take('R', 1, lambda t: t['off'] == 584, S2, (hx0, hx1, hzb, hzw))
-T_S2 = tile(A.R_SHAFT2, [(rnd(A.BX - 3), rnd(A.RCEIL + 2), rnd(A.BZ - 3)), (rnd(A.BX + 3), rnd(A.RCEIL + 2), rnd(A.BZ - 3)), (rnd(A.BX), rnd(A.RCEIL + 2), rnd(A.BZ + 3))], [None] * 3, ('R', 461), 'shaft 2 (ride only)')
+# ---- 233 F70 cap: Facility room 70 (the wall niche behind room 66's south wall) is dropped - it would cut the Runway
+# hut; its opening in 66 (portal 97: x 8141..8301, y -497..-272, z -6234) gets a wall panel in 66's own wall material
+DROPS = set()                                  # (lv, stock tile index) left out of the combined stan
+PORTAL_REMAP = [('F', 96, 69, None), ('F', 97, 70, A.R_F70CAP)]   # Facility portal 66|69 -> 66|Runway 4 (the shared door), 70|66 -> panel|66
+wall_tex = collections.Counter(t['tex'] for t in stock_tris('F', 66) if all(abs(v[2] + 6234) < 2 for v in t['v'])).most_common(1)[0][0]
+M_F66W = material('F', 66, wall_tex)
+C = Room(A.R_F70CAP, 'F70 opening panel'); ROOMS.append(C)
+c0, c1 = Ti('F', (8141, -497, -6234)), Ti('F', (8301, -272, -6234))
+C.wall_z(c0[2], c0[0], c1[0], c0[1], c1[1], M_F66W, 1)            # seen from room 66 (+z side)
+# ---- the shared door: Facility doors 57 / 58 (portal 66|69 opening) == Runway room 4's back-wall hole
+DHW, DH = A.F_DOOR_HW, A.F_DOOR_H
+d0 = (rnd(A.DX - DHW), rnd(A.DY), rnd(A.DZ)); d1 = (rnd(A.DX + DHW), rnd(A.DY + DH), rnd(A.DZ))
+VFIX = [(A.rroom(4), (x, y, -446), (xh, yh, d0[2])) for x, xh in ((674, d0[0]), (692, d1[0])) for y, yh in ((-41, d0[1]), (-22, d1[1]))]
+# ---- 234 rock: Runway rock ring (R5 upper, R6, R7 lower) triangles reaching into the Facility hall (rooms 64-68 boxes)
+# are masked; their parts outside the boxes are re-emitted here, plus a rock cap on the boxes' faces where rock was cut
+BOX_ROOMS = (64, 65, 66, 67, 68)
+def fbox(r):
+    V = np.array([T('F', v[:3]) for ln in dec('F', r)['lists'] for t in dec('F', r)['lists'][ln]['tris'] for v in t['v']])
+    return V.min(0), V.max(0)
+BOXES = [fbox(r) for r in BOX_ROOMS]
+def inbox(p, bx, e=0.0): return all(bx[0][i] + e < p[i] < bx[1][i] - e for i in range(3))
+def minus_box(V, bx):
+    lo, hi = bx; out = []
+    seqs = [[lambda p: lo[0] - p[0]], [lambda p: p[0] - hi[0]],
+            [lambda p: p[0] - lo[0], lambda p: hi[0] - p[0], lambda p: lo[1] - p[1]],
+            [lambda p: p[0] - lo[0], lambda p: hi[0] - p[0], lambda p: p[1] - hi[1]],
+            [lambda p: p[0] - lo[0], lambda p: hi[0] - p[0], lambda p: p[1] - lo[1], lambda p: hi[1] - p[1], lambda p: lo[2] - p[2]],
+            [lambda p: p[0] - lo[0], lambda p: hi[0] - p[0], lambda p: p[1] - lo[1], lambda p: hi[1] - p[1], lambda p: p[2] - hi[2]]]
+    for fs in seqs:
+        P = [list(v) for v in V]
+        for f in fs:
+            P = clip(P, f)
+            if len(P) < 3: break
+        if len(P) >= 3:
+            for k in range(1, len(P) - 1):
+                tri = [P[0], P[k], P[k + 1]]
+                if np.linalg.norm(np.cross(np.subtract(tri[1][:3], tri[0][:3]), np.subtract(tri[2][:3], tri[0][:3]))) > 0.05: out.append(tri)
+    return out
+def tri_hits_box(V, bx):
+    P = [list(v) for v in V]
+    for i in range(3):
+        P = clip(P, lambda p, i=i: p[i] - bx[0][i] - 0.5)
+        if len(P) < 3: return False
+        P = clip(P, lambda p, i=i: bx[1][i] - 0.5 - p[i])
+        if len(P) < 3: return False
+    return True
+K_ = Room(A.R_ROCK, 'Runway rock trimmed at the Facility hall + cap'); ROOMS.append(K_)
+ROCK_ROOMS = (5, 6, 7)
+TRIM = collections.Counter(); TRIM_OF = {}
+for r in ROCK_ROOMS:
+    for ln in ('pri', 'sec'):
+        if ln not in dec('R', r)['lists']: continue
+        tl = stock_tris('R', r, ln); TRIM_OF[(r, ln)] = len(tl)
+        for t in tl:
+            V = [list(T('R', v[:3])) + [v[3] / 32.0, v[4] / 32.0] + list(v[5:9]) for v in t['v']]
+            if not any(tri_hits_box(V, bx) for bx in BOXES): continue
+            MASKS[('R', r, ln)].append((t['off'], t['k'] if t['k'] >= 0 else 4)); TRIM[(r, ln)] += 1
+            pieces = [V]
+            for bx in BOXES:
+                pieces = [q for p in pieces for q in minus_box(p, bx)]
+            for P_ in pieces: K_.raw(K.compress(t['st']), P_)
+# rock cap: box-face cells (8 auth) near a cut (<= 48 auth from a removed piece) that lie INSIDE the rock, i.e. behind
+# the nearest rock-sheet triangle (stock BG winding: the computed normal points away from the viewer = into the rock)
+REMOVED = []; ROCKT = []
+for r in ROCK_ROOMS:
+    for ln in dec('R', r)['lists']:
+        for t in dec('R', r)['lists'][ln]['tris']:
+            V = np.array([T('R', v[:3]) for v in t['v']]); n = np.cross(V[1] - V[0], V[2] - V[0])
+            if np.linalg.norm(n) < 1e-6: continue
+            ROCKT.append((V, n / np.linalg.norm(n)))
+            for bx in BOXES:
+                Pp = [list(v) for v in V]
+                for i in range(3):
+                    Pp = clip(Pp, lambda p, i=i: p[i] - bx[0][i]); Pp = clip(Pp, lambda p, i=i: bx[1][i] - p[i]) if len(Pp) >= 3 else Pp
+                    if len(Pp) < 3: break
+                if len(Pp) >= 3: REMOVED.append(np.array(Pp))
+REMPTS = np.concatenate([np.array([p.mean(0)] + [q for q in p] + [(p[i] + p[(i + 1) % len(p)]) / 2 for i in range(len(p))]) for p in REMOVED]) if REMOVED else np.zeros((0, 3))
+RT_LO = np.array([V.min(0) for V, n in ROCKT]); RT_HI = np.array([V.max(0) for V, n in ROCKT])
+def closest_on_tri(p, a, b, c):
+    ab, ac, ap = b - a, c - a, p - a; d1, d2 = ab @ ap, ac @ ap
+    if d1 <= 0 and d2 <= 0: return a
+    bp = p - b; d3, d4 = ab @ bp, ac @ bp
+    if d3 >= 0 and d4 <= d3: return b
+    vc = d1 * d4 - d3 * d2
+    if vc <= 0 and d1 >= 0 and d3 <= 0: return a + ab * (d1 / (d1 - d3))
+    cp = p - c; d5, d6 = ab @ cp, ac @ cp
+    if d6 >= 0 and d5 <= d6: return c
+    vb = d5 * d2 - d1 * d6
+    if vb <= 0 and d2 >= 0 and d6 <= 0: return a + ac * (d2 / (d2 - d6))
+    va = d3 * d6 - d5 * d4
+    if va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0: return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))
+    den = 1.0 / (va + vb + vc); return a + ab * (vb * den) + ac * (vc * den)
+def in_rock(p, rad=120.0):
+    p = np.asarray(p, float); m = np.all((RT_LO - rad <= p) & (p <= RT_HI + rad), axis=1)
+    best, sgn = 1e18, False
+    for k in np.nonzero(m)[0]:
+        V, n = ROCKT[k]; q = closest_on_tri(p, *V); d = float(np.sum((p - q) ** 2))
+        if d < best - 1e-6: best, sgn = d, float((p - q) @ n) > 0
+    return sgn and best < 1e17
+rock_tex = collections.Counter(t['tex'] for t in stock_tris('R', 5)).most_common(1)[0][0]
+M_ROCK = material('R', 5, rock_tex)
+NCAP = 0; NCAPQ = 0
+for bi, (lo, hi) in enumerate(BOXES):
+    faces = [(0, lo[0], -1), (0, hi[0], 1), (1, hi[1], 1), (2, lo[2], -1), (2, hi[2], 1)]     # no bottom faces
+    for ax, c, sg in faces:
+        u_ax, v_ax = [a_ for a_ in range(3) if a_ != ax]
+        nu = max(1, int(round((hi[u_ax] - lo[u_ax]) / 8.0))); nv = max(1, int(round((hi[v_ax] - lo[v_ax]) / 8.0)))
+        U = lambda i: lo[u_ax] + (hi[u_ax] - lo[u_ax]) * i / nu; Vv = lambda j: lo[v_ax] + (hi[v_ax] - lo[v_ax]) * j / nv
+        on = set()
+        for i in range(nu):
+            for j in range(nv):
+                cen = [0.0, 0.0, 0.0]; cen[ax] = c; cen[u_ax] = (U(i) + U(i + 1)) / 2; cen[v_ax] = (Vv(j) + Vv(j + 1)) / 2
+                if not len(REMPTS) or np.min(np.sum((REMPTS - np.array(cen)) ** 2, axis=1)) > 48.0 ** 2: continue
+                if any(inbox(cen, bx, 0.5) for k2, bx in enumerate(BOXES) if k2 != bi): continue   # inside the next box
+                if abs(cen[2] - A.DZ) < 1.0 and cen[1] < A.DY + 120: continue     # the shared door wall
+                out_p = list(cen); out_p[ax] += sg * 0.5
+                if in_rock(out_p): on.add((i, j))
+        NCAP += len(on)
+        def pt(uu, vv):
+            p = [0.0, 0.0, 0.0]; p[ax] = c; p[u_ax] = uu; p[v_ax] = vv; return p
+        nrm = [0, 0, 0]; nrm[ax] = sg
+        while on:                       # greedy rectangles
+            i0, j0 = min(on); i1 = i0
+            while (i1 + 1, j0) in on: i1 += 1
+            j1 = j0
+            while all((i, j1 + 1) in on for i in range(i0, i1 + 1)): j1 += 1
+            for i in range(i0, i1 + 1):
+                for j in range(j0, j1 + 1): on.discard((i, j))
+            K_.quad([pt(U(i0), Vv(j0)), pt(U(i1 + 1), Vv(j0)), pt(U(i1 + 1), Vv(j1 + 1)), pt(U(i0), Vv(j1 + 1))], M_ROCK, nrm); NCAPQ += 1
 # ---- portals
 lo, hi = P.bbox(); bx0, bx1, bz0, bz1 = lo[0] - 2, hi[0] + 2, lo[2] - 2, hi[2] + 2; by0, by1 = lo[1] - 2, A.PT + 300
 PORTALS += [dict(a=A.R_PLAT, b=17, pts=q, what='platform box') for q in (
@@ -184,21 +294,40 @@ PORTALS += [dict(a=A.R_PLAT, b=17, pts=q, what='platform box') for q in (
 def hrect(x0, x1, z0, z1, y): return [(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)]
 PORTALS.append(dict(a=A.R_PLAT, b=A.R_SHAFT1, pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, A.PT - A.SLAB), what='plate hole'))
 PORTALS.append(dict(a=A.R_SHAFT1, b=A.froom(13), pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, A.CAPY), what='vent cap'))
-PORTALS.append(dict(a=A.froom(69), b=A.R_HEAD, pts=[(hx0, A.HFLOOR, hzw), (hx1, A.HFLOOR, hzw), (hx1, A.HCEIL, hzw), (hx0, A.HCEIL, hzw)], what='room 69 far wall'))
-PORTALS.append(dict(a=A.R_HEAD, b=A.R_SHAFT2, pts=hrect(hx0, hx1, hzb, hzw, A.HFLOOR), what='cage floor'))
-pc = [T('R', (x, 0, z)) for x, z in ((A.R_PANEL[0], A.R_PANEL[2]), (A.R_PANEL[1], A.R_PANEL[2]), (A.R_PANEL[1], A.R_PANEL[3]), (A.R_PANEL[0], A.R_PANEL[3]))]
-PORTALS.append(dict(a=A.R_SHAFT2, b=A.rroom(1), pts=pc, what='Runway ceiling panel'))
+NROCKP = 0
+for r in ROCK_ROOMS:
+    B.use('run'); pl = B.portals_of(r); B.use('sevb')
+    for p in pl:
+        o_ = p['rooms'][1] if p['rooms'][0] == r else p['rooms'][0]
+        PORTALS.append(dict(a=A.R_ROCK, b=A.rroom(o_), pts=[T('R', q) for q in p['pts']], what='rock proxy = Runway %d|%d' % p['rooms'], trim=1)); NROCKP += 1
+# ---- the shared door threshold: Runway hut tile 425 (whose back edge is the hole) -> 3 fan tiles, the middle one links
+# Facility room 66's doorway tile 677 (its link to room 69 is dropped)
+yT = rnd(A.DY)
+P0, P1, Q0 = Ti('R', (665, -41, -446)), Ti('R', (701, -41, -446)), Ti('R', (665, -41, -472))
+Pa, Pb = (d0[0], yT, d0[2]), (d1[0], yT, d0[2])
+g = len(TILES)
+tile(A.rroom(4), [P0, Pa, Q0], [None, ('G', g + 1), None], ('R', 425), 'door threshold W')
+tile(A.rroom(4), [Pa, Pb, Q0], [('F', 677), ('G', g + 2), ('G', g)], ('R', 425), 'door threshold (shared door)')
+tile(A.rroom(4), [Pb, P1, Q0], [None, ('R', 429), ('G', g + 1)], ('R', 425), 'door threshold E')
+f677 = [Ti('F', (9744, -577, -6235)), Ti('F', (9487, -577, -6234))]
+EDITS.append(('F', 677, 0, ('G', g + 1), (f677[0][0], f677[0][2]), (f677[1][0], f677[1][2])))
+EDITS.append(('R', 429, 2, ('G', g + 2), (Q0[0], Q0[2]), (P1[0], P1[2])))
 # ================================================================ stock data, stan assembly
 stock = {lv: sbrom.stan_tiles(STF[lv]) for lv in 'DFR'}
 bgs = {lv: sbrom.bg(BGF[lv]) for lv in 'DFR'}
+for i, t in enumerate(stock['F']):
+    if t['room'] in (69, 70): DROPS.add(('F', i))
+DROPS.add(('R', 425))
 NEWID = {'D': lambda i: i, 'F': lambda i: i | 0x8000, 'R': lambda i: (i + 0x4000) | 0x8000}   # id >> 8 (pq bit, number)
 def assemble():
     tiles = {}
     for lv in 'DFR':
         off = {t['off']: i for i, t in enumerate(stock[lv])}
         for i, t in enumerate(stock[lv]):
+            if (lv, i) in DROPS: continue
             tiles[(lv, i)] = dict(room=croom(lv, t['room']), pts=[list(Ti(lv, p)) for p in t['pts']],
                                   links=[(lv, off[l * 8 - 0x80]) if l else None for l in t['links']])
+    for t in tiles.values(): t['links'] = [l if l not in DROPS else None for l in t['links']]
     for k, t in enumerate(TILES):
         tiles[('G', k)] = dict(room=t['room'], pts=[list(p) for p in t['pts']], links=[tuple(l) if l else None for l in t['links']])
     for lv, i, e, ref, a, b in EDITS:
@@ -267,25 +396,23 @@ def carr(name, b):
     s.append('};'); return '\n'.join(s)
 D = lambda v: '%.17g' % v
 o = ['/* port_ark_geo.h - GENERATED by port/tools/arkhangelsk/arkgen.py; do not edit.',
-     ' * Arkhangelsk v0.1 (walkthrough): placement, new rooms, tiles, stan edits, portals, DL masks. Stock data is read',
+     ' * Arkhangelsk v0.2 (walkthrough, shared door): placement, new rooms, tiles, stan edits, portals, DL masks. Stock data is read',
      ' * from the ROM at runtime (Dam = host, Facility / Runway moved in). */',
      '#ifndef PORT_ARK_GEO_H', '#define PORT_ARK_GEO_H',
      '#define ARK_FA %s' % D(A.fa), '#define ARK_FR %s' % D(A.fr),
      '#define ARK_AX %s' % D(A.AX), '#define ARK_AZ %s' % D(A.AZ), '#define ARK_FSX %s' % D(A.FSX), '#define ARK_FSZ %s' % D(A.FSZ), '#define ARK_FY %s' % D(A.FY),
-     '#define ARK_BX %s' % D(A.BX), '#define ARK_BZ %s' % D(A.BZ), '#define ARK_RSX %s' % D(A.RSX), '#define ARK_RSZ %s' % D(A.RSZ), '#define ARK_RY %s' % D(A.RY),
+     '#define ARK_DX %s' % D(A.DX), '#define ARK_DY %s' % D(A.DY), '#define ARK_DZ %s' % D(A.DZ), '#define ARK_ROX %s' % D(A.R_O[0]), '#define ARK_ROY %s' % D(A.R_O[1]), '#define ARK_ROZ %s' % D(A.R_O[2]),
      '#define ARK_D_ROOMS %d' % A.D_ROOMS, '#define ARK_F_ROOMS %d' % A.F_ROOMS, '#define ARK_R_ROOMS %d' % A.R_ROOMS,
      '#define ARK_F_BASE %d' % A.F_BASE, '#define ARK_R_BASE %d' % A.R_BASE, '#define ARK_MAXROOM %d' % A.MAXROOM,
-     '#define ARK_R_PLAT %d' % A.R_PLAT, '#define ARK_R_SHAFT1 %d' % A.R_SHAFT1, '#define ARK_R_HEAD %d' % A.R_HEAD, '#define ARK_R_SHAFT2 %d' % A.R_SHAFT2,
+     '#define ARK_R_PLAT %d' % A.R_PLAT, '#define ARK_R_SHAFT1 %d' % A.R_SHAFT1, '#define ARK_R_F70CAP %d' % A.R_F70CAP, '#define ARK_R_ROCK %d' % A.R_ROCK,
      '#define ARK_D_PORTALS %d' % len(bgs['D'][1]), '#define ARK_F_PORTALS %d' % len(bgs['F'][1]), '#define ARK_R_PORTALS %d' % len(bgs['R'][1]),
      '#define ARK_D_TILES %d' % len(stock['D']), '#define ARK_F_TILES %d' % len(stock['F']), '#define ARK_R_TILES %d' % len(stock['R']),
      '#define ARK_STAN_TILES %d' % len(keys), '#define ARK_STAN_FNV 0x%08xu' % FNV,
      '/* key points (host authored) */',
      '#define ARK_PT (%.1ff)' % A.PT, '#define ARK_HOLE_X (%.2ff)' % A.HOLE_X, '#define ARK_HOLE_Z (%.2ff)' % A.HOLE_Z, '#define ARK_TRA_S %s' % D(A.TRA_S), '#define ARK_TRA_CX (%.1f)' % A.TRA_C[0], '#define ARK_TRA_CY (%.1f)' % A.TRA_C[1], '#define ARK_TRA_CZ (%.1f)' % A.TRA_C[2], '#define ARK_PLAT_X (%.3ff)' % CX, '#define ARK_PLAT_Z (%.3ff)' % CZ, '#define ARK_PLAT_IN (%.1ff)' % pi,
-     '#define ARK_CAPY (%.2ff)' % A.CAPY, '#define ARK_HFLOOR (%.2ff)' % A.HFLOOR, '#define ARK_HCEIL (%.2ff)' % A.HCEIL, '#define ARK_RCEIL (%.2ff)' % A.RCEIL, '#define ARK_RFLOOR (%.2ff)' % A.RFLOOR,
-     '#define ARK_HX0 (%d)' % hx0, '#define ARK_HX1 (%d)' % hx1, '#define ARK_HZB (%d)' % hzb, '#define ARK_HZW (%d)' % hzw,
+     '#define ARK_CAPY (%.2ff)' % A.CAPY, '#define ARK_DOOR_X0 (%d)' % d0[0], '#define ARK_DOOR_X1 (%d)' % d1[0], '#define ARK_DOOR_Y0 (%d)' % d0[1], '#define ARK_DOOR_Y1 (%d)' % d1[1], '#define ARK_DOOR_Z (%d)' % d0[2],
      '#define ARK_VENT_FLOOR (%.2ff)' % A.TF((137, 272, -1154))[1],
-     '#define ARK_Y_DAM_FAC (%.1ff)   /* layer switch heights (host auth): live -46188 / -68101 */' % (-46188 * A.SD), '#define ARK_Y_FAC_RUN (%.1ff)' % (-68101 * A.SD),
-     '#define ARK_T_PLATE %d' % T_PLATE, '#define ARK_T_S1 %d' % T_S1, '#define ARK_T_HEAD %d' % T_HEAD, '#define ARK_T_S2 %d' % T_S2]
+     '#define ARK_T_PLATE %d' % T_PLATE, '#define ARK_T_S1 %d' % T_S1, '#define ARK_T_DOOR %d' % (g + 1)]
 o.append('typedef struct { const u8 *vtx; u32 vtxBytes; const u8 *dl; u32 dlBytes; f32 org[3]; u8 room; const char *name; } ArkRoom;')
 for r in out['rooms']:
     o.append(carr('kArkVtx_%d' % r['id'], bytes.fromhex(r['vtx']))); o.append(carr('kArkDl_%d' % r['id'], bytes.fromhex(r['dl'])))
@@ -294,11 +421,18 @@ o.append('static const ArkRoom kArkRooms[ARK_NGROOMS] = {')
 for r in out['rooms']:
     o.append('  {kArkVtx_%d,%d,kArkDl_%d,%d,{%.1ff,%.1ff,%.1ff},%d,"%s"},' % (r['id'], len(r['vtx']) // 2, r['id'], len(r['dl']) // 2, *r['org'], r['id'], r['name']))
 o.append('};')
-o.append('typedef struct { u8 r1, r2; f32 p[4][3]; } ArkPortal;')
+o.append('typedef struct { u8 r1, r2, trim; f32 p[4][3]; } ArkPortal;   /* trim: rock proxy portal (off with GE_ARK_NOTRIM) */')
 o.append('#define ARK_NPORTALS %d' % len(PORTALS))
 o.append('static const ArkPortal kArkPortals[ARK_NPORTALS] = {')
-for p in PORTALS: o.append('  {%d,%d,{%s}},   /* %s */' % (p['a'], p['b'], ','.join('{%.1ff,%.1ff,%.1ff}' % tuple(q) for q in p['pts']), p['what']))
+for p in PORTALS: o.append('  {%d,%d,%d,{%s}},   /* %s */' % (p['a'], p['b'], p.get('trim', 0), ','.join('{%.1ff,%.1ff,%.1ff}' % tuple(q) for q in p['pts']), p['what']))
 o.append('};')
+dr = sorted(DROPS)
+o.append('#define ARK_NDROPS %d' % len(dr))
+o.append('static const struct { u8 lv; u16 idx; } kArkDrops[ARK_NDROPS] = {%s};   /* stock stan tiles left out (Facility 69 / 70, Runway hut tile 425) */' % ','.join('{%d,%d}' % (SRC[l], i) for l, i in dr))
+o.append('#define ARK_NPREMAP %d' % len(PORTAL_REMAP))
+o.append('static const struct { u8 lv; u16 idx; u8 from, to; } kArkPortalRemap[ARK_NPREMAP] = {%s};   /* stock portals re-connected (stock room -> combined room) */' % ','.join('{%d,%d,%d,%d}' % (SRC[l], i, f, t if t else A.rroom(4)) for l, i, f, t in PORTAL_REMAP))
+o.append('#define ARK_NVFIX %d' % len(VFIX))
+o.append('static const struct { u8 room; s16 src[3]; s16 host[3]; } kArkVtxFix[ARK_NVFIX] = {%s};   /* Runway room 4 back wall: hut door hole -> Facility doorway size */' % ','.join('{%d,{%d,%d,%d},{%d,%d,%d}}' % (r, *a_, *b_) for r, a_, b_ in VFIX))
 o.append('typedef struct { u8 room, n, hdr[3], midSrc; u16 midIdx; s16 p[10][3]; u8 lsrc[10]; u16 lidx[10]; } ArkTile;')
 o.append('#define ARK_NGTILES %d' % len(TILES))
 o.append('static const ArkTile kArkTiles[ARK_NGTILES] = {')
@@ -312,15 +446,16 @@ o.append('};')
 o.append('typedef struct { u8 lv, edge, rsrc, pad; u16 tile, ridx; s16 a[2], b[2]; } ArkEdit;')
 o.append('#define ARK_NEDITS %d' % len(EDITS))
 o.append('static const ArkEdit kArkEdits[ARK_NEDITS] = {%s};' % ','.join('{%d,%d,%d,0,%d,%d,{%d,%d},{%d,%d}}' % (SRC[lv], e, SRC[ref[0]], i, ref[1], *a, *b) for lv, i, e, ref, a, b in EDITS))
-o.append('typedef struct { u8 room, list; u16 n; u32 len, fnv; u16 slot[48][2]; } ArkMask;   /* combined room, 0 pri / 1 sec, stock DL size + fnv, (G_TRI4 byte offset, slot 0..3; slot 4 = the G_TRI1 there) */')
+o.append('typedef struct { u8 room, list; u16 n; u32 len, fnv; u16 slot[96][2]; } ArkMask;   /* combined room, 0 pri / 1 sec, stock DL size + fnv, (G_TRI4 byte offset, slot 0..3; slot 4 = the G_TRI1 there) */')
 o.append('#define ARK_NMASKS %d' % len(MASKOUT))
 o.append('static const ArkMask kArkMasks[ARK_NMASKS] = {')
 for m in MASKOUT:
-    assert len(m['slots']) <= 48
+    assert len(m['slots']) <= 96, (m['stock'], len(m['slots']))
     o.append('  {%d,%d,%d,%du,0x%08xu,{%s}},   /* %s room %d */' % (m['room'], 0 if m['list'] == 'pri' else 1, len(m['slots']), m['len'], m['fnv'], ','.join('{%d,%d}' % s for s in m['slots']), LVN[m['lv']], m['stock']))
 o.append('};')
 o.append('#endif')
 (ROOT / 'port/src/port_ark_geo.h').write_text('\n'.join(o) + '\n')
 print('rooms', [(r['name'], r['id'], r['ntri'], r['nv']) for r in out['rooms']])
 print('tiles', len(keys), 'generated', len(TILES), 'edits', len(EDITS), 'portals new', len(PORTALS), 'masks', [(m['lv'], m['stock'], len(m['slots'])) for m in MASKOUT], 'stan bytes', size, 'fnv %08x' % FNV)
-print('room 17 tris masked', n17, 'runway panel tris', n_r1)
+print('room 17 tris masked', n17, 'rock trimmed', dict(TRIM), 'cap cells', NCAP, 'cap rects', NCAPQ, 'rock proxy portals', NROCKP, 'drops', len(DROPS))
+print('boxes', [(r, [round(float(c), 1) for c in b[0]], [round(float(c), 1) for c in b[1]]) for r, b in zip(BOX_ROOMS, BOXES)])

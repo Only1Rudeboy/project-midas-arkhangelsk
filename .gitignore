@@ -279,3 +279,6 @@ docs/devnotes/
 /docs/
 port/tools/surbunk/build/
 port/tools/surbunk/__pycache__/
+
+# Arkhangelsk: merged setup image is built from ROM data - never commit
+port/tools/arkhangelsk/build/ark_setup.bin

@@ -44,6 +44,7 @@ extern s32 romfileBgConvert(u8 *data, u32 size, const char *name);
 extern u32 obGetFileRomSize(s32 index);
 
 #define ARK "ark"
+s32 portArkNoTrim(void);
 enum { SD_ = 1, SF_ = 2, SR_ = 3, SG_ = 4 };
 static const char *const kBg[4] = { NULL, NULL, "bg/bg_ark_all_p.seg", "bg/bg_run_all_p.seg" };
 static const char *const kStan[4] = { NULL, NULL, "Tbg_ark_all_p_stanZ", "Tbg_run_all_p_stanZ" };
@@ -102,7 +103,7 @@ static s32 arkRnd(double v) { return (s32)floor(v + 0.5); }
 void portArkT(s32 lv, const double p[3], double o[3])
 {
     if (lv == SF_) { o[0] = ARK_AX + ARK_FA * (p[0] - ARK_FSX); o[1] = ARK_FY + ARK_FA * p[1]; o[2] = ARK_AZ + ARK_FA * (p[2] - ARK_FSZ); }
-    else if (lv == SR_) { o[0] = ARK_BX - ARK_FR * (p[0] - ARK_RSX); o[1] = ARK_RY + ARK_FR * p[1]; o[2] = ARK_BZ - ARK_FR * (p[2] - ARK_RSZ); }
+    else if (lv == SR_) { o[0] = ARK_DX + ARK_FR * (p[0] - ARK_ROX); o[1] = ARK_DY + ARK_FR * (p[1] - ARK_ROY); o[2] = ARK_DZ + ARK_FR * (p[2] - ARK_ROZ); }   /* v0.2: no rotation, hut door hole -> Facility doorway */
     else { o[0] = p[0]; o[1] = p[1]; o[2] = p[2]; }
 }
 static void arkTi(s32 lv, s32 x, s32 y, s32 z, s32 out[3])
@@ -134,6 +135,11 @@ static s32 arkTileOfLink(StandTile **T, s32 n, u16 link)
     return -1;
 }
 typedef struct { u8 src; u16 idx; } ArkKey;
+static s32 arkDropped(s32 src, s32 i)
+{
+    for (s32 d = 0; d < ARK_NDROPS; d++) if (kArkDrops[d].lv == src && kArkDrops[d].idx == i) return 1;
+    return 0;
+}
 static struct { ArkKey key[ARK_MAXTILES]; s32 n; s32 idx[5][ARK_D_TILES > ARK_F_TILES ? ARK_D_TILES : ARK_F_TILES]; s16 pts[ARK_MAXTILES][10][3]; s32 lnk[ARK_MAXTILES][10]; u8 room[ARK_MAXTILES], cnt[ARK_MAXTILES]; } A;
 static u32 s_fnv;
 static void arkPut(u32 v) { s_fnv = (s_fnv ^ (v & 0xff)) * 0x01000193u; s_fnv = (s_fnv ^ ((v >> 8) & 0xff)) * 0x01000193u; }
@@ -174,7 +180,7 @@ static s32 arkPrepareStan(void *stanfile)
     for (s32 r = 1; r <= ARK_MAXROOM; r++)
         for (src = 1; src <= 4; src++)
             for (k = 0; k < arkNTiles(src); k++)
-                if (arkRoomOf(src, k) == r) { A.idx[src][k] = A.n; A.key[A.n].src = src; A.key[A.n].idx = k; A.room[A.n] = r; A.n++; }
+                if (arkRoomOf(src, k) == r && !(src != SG_ && arkDropped(src, k))) { A.idx[src][k] = A.n; A.key[A.n].src = src; A.key[A.n].idx = k; A.room[A.n] = r; A.n++; }
     if (A.n != ARK_STAN_TILES) { printf(ARK ": combined stan %d tiles, want %d\n", A.n, ARK_STAN_TILES); return arkFail("stan assembly"); }
     for (k = 0; k < A.n; k++) {
         s32 s = A.key[k].src, ix = A.key[k].idx, c;
@@ -403,12 +409,18 @@ void portArkBgReady(void)
                 }
                 s_portals[n].offset_portal = (bg_portal_entry *)&s_portal[m];
                 s_portals[n].connectedRoom1 = base + E->connectedRoom1; s_portals[n].connectedRoom2 = base + E->connectedRoom2;
+                for (i = 0; i < ARK_NPREMAP; i++) if (kArkPortalRemap[i].lv == lv && kArkPortalRemap[i].idx == k) {   /* v0.2: rooms 69 / 70 cut off */
+                    if (E->connectedRoom1 == kArkPortalRemap[i].from) s_portals[n].connectedRoom1 = kArkPortalRemap[i].to;
+                    else if (E->connectedRoom2 == kArkPortalRemap[i].from) s_portals[n].connectedRoom2 = kArkPortalRemap[i].to;
+                    else { printf(ARK ": portal remap %d: portal %d is %d-%d\n", i, k, E->connectedRoom1, E->connectedRoom2); arkFail("portal remap"); return; }
+                }
                 s_portals[n].controlbytes1 = E->controlbytes1; s_portals[n].controlbytes2 = E->controlbytes2;
                 n++; m++;
             }
         }
         for (k = 0; k < ARK_NPORTALS; k++) {
             const ArkPortal *P = &kArkPortals[k];
+            if (P->trim && portArkNoTrim()) continue;
             s_portal[m].n = 4; memcpy(s_portal[m].p, P->p, sizeof P->p);
             s_portals[n].offset_portal = (bg_portal_entry *)&s_portal[m];
             s_portals[n].connectedRoom1 = P->r1; s_portals[n].connectedRoom2 = P->r2;
@@ -445,6 +457,8 @@ s32 portArkRoomData(s32 room, s32 kind, u8 *dst, s32 len, s32 *size)
     if (size) *size = bytes;
     return 1;
 }
+static s32 s_vfixed;
+s32 portArkVtxFixed(void) { return s_vfixed; }
 s32 portArkRoomVtx(s32 room, u8 *dst, s32 len, s32 result)
 {   /* Facility / Runway rooms: vertices (host order) moved into Dam's space: absolute -> T -> minus the new origin */
     s32 lv, i;
@@ -452,20 +466,32 @@ s32 portArkRoomVtx(s32 room, u8 *dst, s32 len, s32 result)
     if (!N.live || !arkSrcRoom(room, &lv) || result <= 0) return result;
     for (i = 0; i + 16 <= result; i += 16) {
         s16 *v = (s16 *)(dst + i); s32 o[3];
-        arkTi(lv, (s32)v[0] + (s32)N.sOrg[room][0], (s32)v[1] + (s32)N.sOrg[room][1], (s32)v[2] + (s32)N.sOrg[room][2], o);
+        s32 a0 = (s32)v[0] + (s32)N.sOrg[room][0], a1 = (s32)v[1] + (s32)N.sOrg[room][1], a2 = (s32)v[2] + (s32)N.sOrg[room][2], f;
+        arkTi(lv, a0, a1, a2, o);
+        for (f = 0; f < ARK_NVFIX; f++)    /* v0.2: Runway room 4's door hole widened / heightened to the Facility doorway */
+            if (kArkVtxFix[f].room == room && kArkVtxFix[f].src[0] == a0 && kArkVtxFix[f].src[1] == a1 && kArkVtxFix[f].src[2] == a2) {
+                o[0] = kArkVtxFix[f].host[0]; o[1] = kArkVtxFix[f].host[1]; o[2] = kArkVtxFix[f].host[2]; s_vfixed++;
+            }
         v[0] = (s16)(o[0] - (s32)N.nOrg[room][0]); v[1] = (s16)(o[1] - (s32)N.nOrg[room][1]); v[2] = (s16)(o[2] - (s32)N.nOrg[room][2]);
     }
     return result;
 }
-/* DL masks: stock triangles cut out (the platform's terrain patch, the vent cap, room 69's far wall, Runway's ceiling
- * panel); their remains are re-emitted in the new rooms. The stock DL must match its FNV, else it stays stock. */
+/* DL masks: stock triangles cut out (the platform's terrain patch, the vent cap, the Runway rock inside the Facility
+ * hall); their remains are re-emitted in the new rooms. The stock DL must match its FNV, else it stays stock. */
 static s32 s_masked[ARK_NMASKS];
 s32 portArkMaskCount(s32 i) { return i >= 0 && i < ARK_NMASKS ? s_masked[i] : -1; }
+s32 portArkNoTrim(void)
+{   /* GE_ARK_NOTRIM=1: the Runway rock is left whole inside the Facility hall (no masks, no rock proxy) - comparison renders */
+    static s32 v = -1;
+    if (v < 0) { const char *e = getenv("GE_ARK_NOTRIM"); v = e && *e && *e != '0'; if (v) printf(ARK ": GE_ARK_NOTRIM: Runway rock untrimmed, no rock cap\n"); }
+    return v;
+}
 static s32 arkMask(s32 room, s32 list, u8 *dst, s32 expanded)
 {
     for (s32 m = 0; m < ARK_NMASKS; m++) {
         const ArkMask *M = &kArkMasks[m]; u32 h = 0x811c9dc5u; s32 i;
         if (M->room != room || M->list != list) continue;
+        if (portArkPart(room) == SR_ && portArkNoTrim()) continue;
         if ((u32)expanded != M->len) { printf(ARK ": room %d DL %d bytes (want %u): mask skipped\n", room, expanded, M->len); return expanded; }
         for (i = 0; i < expanded; i++) h = (h ^ dst[i]) * 0x01000193u;
         if (h != M->fnv) { printf(ARK ": room %d DL differs from stock: mask skipped\n", room); return expanded; }

@@ -61,12 +61,12 @@ static void padRec(s32 lv, const u8 *D, u32 o, s32 bound)
     if (lv == 0) memcpy(r, D + o, n);
     else {
         if (lv == 1) { q[0] = ARK_AX + ARK_FA * (p[0] - ARK_FSX); q[1] = ARK_FY + ARK_FA * p[1]; q[2] = ARK_AZ + ARK_FA * (p[2] - ARK_FSZ); }
-        else if (lv == 2) { q[0] = ARK_BX - ARK_FR * (p[0] - ARK_RSX); q[1] = ARK_RY + ARK_FR * p[1]; q[2] = ARK_BZ - ARK_FR * (p[2] - ARK_RSZ); }
+        else if (lv == 2) { q[0] = ARK_DX + ARK_FR * (p[0] - ARK_ROX); q[1] = ARK_DY + ARK_FR * (p[1] - ARK_ROY); q[2] = ARK_DZ + ARK_FR * (p[2] - ARK_ROZ); }
         else { q[0] = (double)ARK_PLAT_X + ARK_TRA_S * (p[0] - ARK_TRA_CX); q[1] = (double)ARK_PT + ARK_TRA_S * (p[1] - ARK_TRA_CY); q[2] = (double)ARK_PLAT_Z + ARK_TRA_S * (p[2] - ARK_TRA_CZ); }
         for (s32 k = 0; k < 3; k++) pbef(r + 4 * k, q[k]);
         for (s32 v = 0; v < 2; v++) {
             double a = bef(D + o + 12 + 12 * v), b = bef(D + o + 16 + 12 * v), c = bef(D + o + 20 + 12 * v);
-            pbef(r + 12 + 12 * v, lv == 2 ? -a : a); pbef(r + 16 + 12 * v, b); pbef(r + 20 + 12 * v, lv == 2 ? -c : c);
+            pbef(r + 12 + 12 * v, a); pbef(r + 16 + 12 * v, b); pbef(r + 20 + 12 * v, c);
         }
         if (bound) for (s32 i = 0; i < 6; i++) pbef(r + 44 + 4 * i, bef(D + o + 44 + 4 * i) * sc);
     }
