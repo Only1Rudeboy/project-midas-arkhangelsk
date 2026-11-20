@@ -640,6 +640,7 @@ static void fullStart(void)
                    sqrtf(dx * dx + dz * dz), d->openPosition, d->maxFrac, d->openstate, d->keyflags);
         }
     }
+    extern s32 portArkSpawnGashall(void);
     if (!portArkSpawnGashall()) {   /* the stock AI's music slot 0 in the Dam part (Dam's bungee cinema is not in the level): must change nothing
                                     * (a gas-hall spawn starts in the Facility part: slot 0 is Facility X there, as it must be) */
         extern void musicPlaySlot(s32 slot, s32 min, s32 sec); extern s32 portArkMusicStockX(void);
@@ -1401,7 +1402,7 @@ void portArkCheckTick(void)
             for (s32 i = 0; i < g_NumChrSlots && nsel < 6; i++) { ChrRecord *c = &g_ChrSlots[i]; s32 sec, o;
                 if (!c->model || !c->prop || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD) continue;
                 sec = GSEC(c); o = ord[sec]++;
-                if (want && !strchr(want, "dfr"[sec])) continue;
+                if (want) { s32 hit = 0; for (const char *w = want; *w; w++) hit |= *w == "dfr"[sec]; if (!hit) continue; }
                 if (o == cnt[sec] / 3 || o == (2 * cnt[sec]) / 3) sel[nsel++] = i; }
             lg("guard shots: %d guards picked", nsel);
         }
