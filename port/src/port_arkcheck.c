@@ -366,28 +366,55 @@ static void fullStuck(const f32 p[3], f32 x, f32 z)
         if (dd < 90.0f) lg("stuck: door propdef %d at %.0f, state %d, open %.2f/%.2f, keyflags %02x", i, dd, d->openstate, d->openPosition, d->maxFrac, d->keyflags);
     }
 }
-static void fullDoors(const f32 p[3], f32 x, f32 z)
-{
+static s32 fullDoors(const f32 p[3], f32 x, f32 z)
+{   /* 1 = a door ahead decides this tick (wait / use), 0 = walk on */
     extern s32 g_PortTrainUse;
     static s32 lastUse = -1000;
     f32 sc = SC(), tx = x - p[0], tz = z - p[2], tl = sqrtf(tx * tx + tz * tz);
     g_PortTrainUse = 0;
-    if (tl < 1.0f) return;
+    if (tl < 1.0f) return 0;
     for (s32 i = 0; i < ARK_NPDX; i++) {
         DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
         if (!d || d->type != PROPDEF_DOOR || i == ARKS_HATCH_PD || !propOk(d->prop, d)) continue;   /* the laser plate is no door to walk through */
         f32 dx = d->prop->pos.f[0] / sc - p[0], dz = d->prop->pos.f[2] / sc - p[2], dist = sqrtf(dx * dx + dz * dz);
         if (dist > 70.0f || fabsf(d->prop->pos.f[1] / sc - p[1]) > 120.0f) continue;
-        if ((dx * tx + dz * tz) / (tl * (dist > 1.0f ? dist : 1.0f)) < 0.3f) continue;   /* not ahead */
-        if (d->openstate != 0) { g_PortGotoStickY = 0; return; }   /* moving: wait */
-        if (fabsf(d->openPosition) < 0.01f) {   /* shut: up to it (use range), look at it, use/B once in 45 ticks */
-            face(d->prop->pos.f[0] / sc, p[1] + 50.0f, d->prop->pos.f[2] / sc);
-            if (d->keyflags && !bondinvCheckHasKeyFlags(d->keyflags)) return;   /* locked, no key: it stays shut - walk on, as a player bumps it */
-            g_PortGotoStickY = dist > 24.0f ? 40 : 0;
-            if (K.total - lastUse > 45) { lastUse = K.total; lg("door: use/B at door propdef %d (layer %d, keyflags %02x, dist %.0f)", i, arkPdLayer(i), d->keyflags, dist); }
-            if (K.total - lastUse < 3) g_PortTrainUse = 1;
-            return;
+        f32 ahead = (dx * tx + dz * tz) / (tl * (dist > 1.0f ? dist : 1.0f));
+        if (ahead < (dist < 20.0f ? -0.2f : 0.3f)) continue;   /* not ahead (one Bond stands in counts unless it is behind him) */
+        if (d->keyflags && !bondinvCheckHasKeyFlags(d->keyflags) && fabsf(d->openPosition) < 0.01f && d->openstate == 0) continue;   /* locked, no key: it stays shut - walk on, as a player bumps it */
+        if (d->openstate == DOORSTATE_OPENING) {   /* opening: through once it is half open, else wait */
+            if (d->openPosition >= 0.5f * d->maxFrac) continue;
+            g_PortGotoStickY = 0; return 1;
         }
+        if (d->openstate == DOORSTATE_CLOSING || fabsf(d->openPosition) < 0.01f) {
+            /* shut, or closing on Bond: up to it (use range), look at it, use/B once in 45 ticks (B on a closing door turns it round) */
+            if (d->openstate == DOORSTATE_CLOSING && dist > 50.0f) { g_PortGotoStickY = 0; return 1; }
+            face(d->prop->pos.f[0] / sc, p[1] + 50.0f, d->prop->pos.f[2] / sc);
+            g_PortGotoStickY = dist > 24.0f && d->openstate == 0 ? 40 : 0;
+            if (K.total - lastUse > 45) { lastUse = K.total; lg("door: use/B at door propdef %d (layer %d, keyflags %02x, dist %.0f, %s)", i, arkPdLayer(i), d->keyflags, dist, d->openstate ? "closing" : "shut"); }
+            if (K.total - lastUse < 3) g_PortTrainUse = 1;
+            return 1;
+        }
+        if (d->openstate != 0) { g_PortGotoStickY = 0; return 1; }   /* other motion: wait */
+    }
+    return 0;
+}
+/* v0.3 full: guards are back and follow Bond - when the walk makes no headway for 0.75 s (a guard or a door edge in
+ * the way), step round it: walk 0.5 s at 60 deg to the side, alternating sides */
+static void fullNudge(const f32 p[3], f32 x, f32 z)
+{
+    static f32 lx, lz; static s32 still, side = 1, nudge, lastWalk;
+    if (K.walkT < lastWalk || K.walkT <= g_ClockTimer) { lx = p[0]; lz = p[2]; still = nudge = 0; }
+    lastWalk = K.walkT;
+    if ((p[0] - lx) * (p[0] - lx) + (p[2] - lz) * (p[2] - lz) > 2.0f * 2.0f) { lx = p[0]; lz = p[2]; still = 0; }
+    else if ((still += g_ClockTimer) > 45 && nudge <= 0) {
+        nudge = 30; side = -side; still = 0;
+        lg("stuck: no headway for 0.75 s at %.0f %.0f (room %d) - stepping %s", p[0], p[2], bondRoom(), side > 0 ? "left" : "right");
+    }
+    if (nudge > 0) {
+        f32 tx = x - p[0], tz = z - p[2], tl = sqrtf(tx * tx + tz * tz);
+        if (tl > 0.01f) { tx /= tl; tz /= tl; }
+        face(p[0] + (tx * 0.5f - side * tz * 0.866f) * 30.0f, p[1] + 50.0f, p[2] + (tz * 0.5f + side * tx * 0.866f) * 30.0f);
+        g_PortGotoStickY = 70; nudge -= g_ClockTimer;
     }
 }
 /* walk: stick forward, facing the target; 1 = arrived, -1 = timed out */
@@ -399,7 +426,7 @@ static s32 walk(f32 x, f32 z, f32 r, s32 maxT)
     if ((K.walkT += g_ClockTimer) > maxT) { g_PortGotoActive = 0; g_PortGotoStickY = 0; return -1; }
     face(x, p[1] + 50.0f, z); g_CurrentPlayer->vv_verta = 0;
     g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
-    if (K.full) fullDoors(p, x, z);   /* v0.3: the stock doors are back - open them with use/B like a player */
+    if (K.full && !fullDoors(p, x, z)) fullNudge(p, x, z);   /* v0.3: the stock doors are back - open them with use/B like a player; step round guards */
     return 0;
 }
 /* walk a waypoint path (x, z authored); 1 = at the last point, -1 = timed out */
