@@ -4,8 +4,8 @@
  *            soft spring-damped bob (1-2) onto the stock ledge (room 59, pad 366); no rope, no cutscene, no fade, no damage
  *   drop     after the bolts are lasered Bond pushes the plate aside (use/B); it slides onto the ledge and the
  *            Facility vent is open under the hole -> ~1.2 s drop down the vent
- *   door     Facility exit doors 57 / 58 ARE the Runway hut door (one portal); held open for good (KEEPOPEN, a
- *            closing door is re-opened at once) - Bond can walk back into the Facility any time
+ *   door     Facility exit doors 57 / 58 ARE the Runway hut door (one portal); held open (KEEPOPEN) except during
+ *            the film scene from alec_caught until barrels_landed, when they stay shut with the belt
  *   gas      like stock Facility: nothing until a gas tank (PROPDEF_GAS_RELEASING, the bottling room tanks) is
  *            destroyed - the stock trigger (init_trigger_toxic_gas_effect) still fires, but the stock level-wide
  *            handle_gas_damage is skipped here (propobj.c). Once released: while Bond is in a Facility room, stock
@@ -43,6 +43,7 @@ extern u16 musicTrack2GetVolume(void);
 extern void musicTrack2ApplySeqpVol(u16);
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
+#include "port_ark_scene.h"
 #include "bgfog.h"
 extern vec3d g_ForceBondMoveOffset;
 extern CurrentEnvironmentRecord g_CurrentEnvironment;
@@ -556,6 +557,7 @@ void portArkRtTick(void)
     room = bp->stan->room;
     setLayer(R.st == RT_FALL ? 1 : layerOf(room));
     portArkMusicTick(dt, room, hatchOpen(), R.st == RT_FALL || R.st == RT_DROP);
+    portArkSceneTick();
     if (R.envT > 0) { R.envT -= dt; if (R.envT < 0) R.envT = 0; if (R.envT == 0) envApplyLerp(R.envTo, R.envTo, 1.0f); }
     if (R.musT > 0) {
         R.musT -= dt;
@@ -587,12 +589,19 @@ void portArkRtTick(void)
         }
     }
     if (R.layer == 3 && !R.done[3]) { R.done[3] = 1; printf(ARK ": Runway reached through the shared door\n"); }
-    {   /* the shared door: Facility exit doors 57 / 58 stay open for good */
+    {   /* shared door 57/58: KEEPOPEN, except locked from alec_caught until barrels_landed */
+        s32 lock = portArkSceneDoorsLocked();
         for (s32 k = 0; k < 2; k++) {
             DoorRecord *d = door(kArksExitDoors[k]);
             if (!d || !d->prop) continue;
-            d->flags |= PROPFLAG_DOOR_KEEPOPEN;
-            if (d->openstate == DOORSTATE_CLOSING || (d->openstate == DOORSTATE_STATIONARY && d->openPosition < d->maxFrac - 0.001f)) doorActivate(d, DOORSTATE_OPENING);
+            if (lock) {
+                d->flags &= ~PROPFLAG_DOOR_KEEPOPEN;
+                if (d->openstate == DOORSTATE_OPENING || (d->openstate == DOORSTATE_STATIONARY && d->openPosition > 0.001f))
+                    doorActivate(d, DOORSTATE_CLOSING);
+            } else {
+                d->flags |= PROPFLAG_DOOR_KEEPOPEN;
+                if (d->openstate == DOORSTATE_CLOSING || (d->openstate == DOORSTATE_STATIONARY && d->openPosition < d->maxFrac - 0.001f)) doorActivate(d, DOORSTATE_OPENING);
+            }
         }
     }
     /* after the 20 bolts are cut, Bond pushes the plate aside with use/B; it slides onto the ledge. A 20 s
@@ -864,11 +873,32 @@ void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *
     extern stagesetup g_CurrentSetup;
     extern f32 bondviewYPositionRelated(StandTile *tile, f32 x, f32 z);
     extern s32 portArkSpawnBungee(void);
+    extern s32 portArkSpawnGashall(void);
     PadRecord *pd;
     f32 sc, lx, lz, len, ax, ay, az, feet;
     StandTile *t = NULL;
     s32 d;
-    if (!portArkSpawnBungee() || !portArkSelected() || !pos || !stan) return;
+    if ((!portArkSpawnBungee() && !portArkSpawnGashall()) || !portArkSelected() || !pos || !stan) return;
+    if (portArkSpawnGashall()) {
+        /* Hall south of the tanks, facing north, before mines are placed. */
+        f32 x = 1920.0f, y = -6725.6f + 40.0f, z = -1220.0f, fl;
+        sc = get_room_data_float2();
+        t = tileBelow(x, y, z, NULL);
+        if (!t) {
+            printf(ARK ": gashall spawn: no floor at %.0f %.0f %.0f; keeping the normal start\n", x, y, z);
+            return;
+        }
+        fl = bondviewYPositionRelated(t, x * sc, z * sc) / sc;
+        pos->x = x * sc; pos->z = z * sc;
+        *stan = t;
+        *stanh = fl * sc;
+        pos->y = g_CurrentPlayer->eyeheight + *stanh;
+        g_CurrentPlayer->field_70 = *stanh;
+        *look = 0.0f; /* face +Z / north, toward the tanks and the cart */
+        g_CurrentPlayer->vv_verta = 0.0f;
+        printf(ARK ": gashall spawn: Bond at %.1f %.1f %.1f (room %d), facing the tanks\n", x, fl, z, (s32)t->room);
+        return;
+    }
     if (!g_CurrentSetup.pads || 330 >= ARKS_NP_D) return;
     pd = &g_CurrentSetup.pads[330];
     sc = get_room_data_float2();

@@ -70,24 +70,42 @@ s32 portArkLevel(void) { return N.level; }
 /* ------------------------------------------------------------------ gating */
 static s32 s_menuPicked;
 static s32 s_spawnBungee;
+static s32 s_spawnGashall;
 void portArkMenuPicked(s32 on) { s_menuPicked = on; }
-s32 portArkSpawnBungee(void) { return s_spawnBungee; }
+s32 portArkSpawnBungee(void) { return s_spawnBungee || s_spawnGashall; }
+s32 portArkSpawnGashall(void) { return s_spawnGashall; }
 /* --ark-spawn-bungee (or GE_ARK_SPAWN_BUNGEE=1): start Arkhangelsk directly and
- * spawn on the dam walkway a few steps before pad 330, facing the jump. Default off. */
+ * spawn on the dam walkway a few steps before pad 330, facing the jump. Default off.
+ * --ark-spawn-gashall (or GE_ARK_SPAWN_GASHALL=1): start in the Facility gas hall
+ * before mines are placed, for film-scene testing. */
 void portArkSpawnInit(int argc, char **argv)
 {
     extern void b3sSetEnv(const char *name, const char *value);
     const char *e = getenv("GE_ARK_SPAWN_BUNGEE");
-    s32 on = (e && e[0] && e[0] != '0'), i;
+    const char *g = getenv("GE_ARK_SPAWN_GASHALL");
+    s32 on = (e && e[0] && e[0] != '0'), gas = (g && g[0] && g[0] != '0'), i;
     for (i = 1; argv && i < argc; i++) {
         if (!strcmp(argv[i], "--ark-spawn-bungee") || !strcmp(argv[i], "--ark-spawn-test") || !strcmp(argv[i], "--ark-audit"))
             on = 1;
+        if (!strcmp(argv[i], "--ark-spawn-gashall") || !strcmp(argv[i], "--ark-scene-test") || !strcmp(argv[i], "--ark-scene-fails"))
+            gas = 1;
     }
-    if (!on) return;
-    s_spawnBungee = 1;
-    b3sSetEnv("GE_ARK", "1");
-    b3sSetEnv("GE_STAGE", "dam");
-    printf(ARK ": --ark-spawn-bungee: spawn on the dam walkway before the jump platform, Arkhangelsk starts directly\n");
+    if (!on && !gas) return;
+    if (gas) {
+        s_spawnGashall = 1;
+        b3sSetEnv("GE_ARK", "1");
+        b3sSetEnv("GE_STAGE", "dam");
+        printf(ARK ": --ark-spawn-gashall: spawn in the Facility gas hall (before mines), Arkhangelsk starts directly\n");
+    }
+    if (on && !gas) {
+        s_spawnBungee = 1;
+        b3sSetEnv("GE_ARK", "1");
+        b3sSetEnv("GE_STAGE", "dam");
+        printf(ARK ": --ark-spawn-bungee: spawn on the dam walkway before the jump platform, Arkhangelsk starts directly\n");
+    } else if (on && gas) {
+        /* gashall placement wins; still mark bungee so older callers start the stage */
+        s_spawnBungee = 0;
+    }
 }
 s32 portArkSelected(void)
 {

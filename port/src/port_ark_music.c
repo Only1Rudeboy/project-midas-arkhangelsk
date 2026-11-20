@@ -23,6 +23,7 @@ extern s32 musicTrack3PlayRaw(const u8 *data, s32 len, s32 volTrack);
 extern void musicTrack1PlayFromBar(s32 track, s32 bar);
 extern s32 alarm_timer;
 extern s32 portArkGasReleased(void);
+extern s32 portArkSceneAlecCaught(void);
 extern s32 portArkHatchOpen(void);
 
 #define DM_BAR_TICKS 1536
@@ -286,9 +287,9 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 falling)
         }
     }
     if (!DM.armedX && DM.phase >= DM_FAC) {
-        if (alarm_timer > 0 || portArkGasReleased()) {
+        if (alarm_timer > 0 || portArkGasReleased() || portArkSceneAlecCaught()) {
             DM.armedX = 1;
-            request(DM_FACX, alarm_timer > 0 ? "alarm" : "tank destroyed / escape start");
+            request(DM_FACX, alarm_timer > 0 ? "alarm" : portArkSceneAlecCaught() ? "alec caught" : "tank destroyed / escape start");
         }
     }
     /* Runway is armed by NotifyLayer(3) when crossing door 57/58. */

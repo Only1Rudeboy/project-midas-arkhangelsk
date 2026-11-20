@@ -49,6 +49,7 @@ extern void currentPlayerAdjustCrouchPos(s32 value);
 extern EnvironmentRecord *g_EnvironmentFoundp;
 extern f32 bgGetLevelVisibilityScale(void);
 extern s32 portArkLive(void);
+#include "port_ark_scene.h"
 extern s32 portArkPart(s32 room);
 extern s32 portArkRtState(s32 *layer, s32 *done);
 extern s32 g_PortArkQuads;
@@ -63,7 +64,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_DONE };
 static struct {
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
@@ -71,7 +72,7 @@ static struct {
     s32 shotWait, shotsOk, shotsBlank, midShot, bolt, nBolts, walkT, laserShots, laserFail;
     s32 dsPick[3], dsN, dsK, dsSub, dsT, dsShots, dsPass; f32 dsA[3], dsB[3];
     s32 aimLogged, lspot;
-    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest, audit, film, filmN, filmAt;
+    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest, audit, film, filmN, filmAt, sceneTest, sceneFail, sceneShot;
     char issueText[40][200];
     f32 tgt[3];
 } K;
@@ -117,15 +118,20 @@ void portArkCheckInit(int argc, char **argv)
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
     { const char *s = getenv("GE_ARK_SPAWNTEST"); K.spawnTest = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_AUDIT"); K.audit = (s && s[0] && s[0] != '0'); }
+    { const char *s = getenv("GE_ARK_SCENETEST"); K.sceneTest = (s && s[0] && s[0] != '0'); }
+    { const char *s = getenv("GE_ARK_SCENEFAILS"); K.sceneFail = (s && s[0] && s[0] != '0'); }
     for (int i = 1; i < argc; i++) {
         if (!argv[i]) continue;
         if (!strcmp(argv[i], "--ark-spawn-test")) K.spawnTest = 1;
         if (!strcmp(argv[i], "--ark-audit")) K.audit = 1;
+        if (!strcmp(argv[i], "--ark-scene-test")) K.sceneTest = 1;
+        if (!strcmp(argv[i], "--ark-scene-fails")) K.sceneFail = 1;
     }
     if (K.audit) { K.film = 1; K.spawnTest = 0; }
-    if (K.spawnTest || K.audit) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
-    lg("Arkhangelsk walkthrough check ON, build %s%s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
-       K.spawnTest ? " (bungee spawn test)" : "", K.audit ? " (shaft audit + drop film)" : "");
+    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
+    lg("Arkhangelsk walkthrough check ON, build %s%s%s%s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
+       K.spawnTest ? " (bungee spawn test)" : "", K.audit ? " (shaft audit + drop film)" : "",
+       K.sceneTest ? " (film scene test)" : "", K.sceneFail ? " (film scene fail states)" : "");
     b3sStartWatchdog(900, 30, wdSoft, wdHard);
 }
 s32 portArkCheckEnabled(void) { return K.enabled; }
@@ -440,6 +446,64 @@ static void filmTick(s32 every)
     shot(nm); K.filmAt = K.total;
 }
 
+
+/* Shared film-scene walker (007 P_BACK subs 10-12, and --ark-scene-test).
+ * K.sub: 10 plant + to cart, 11 scripted beats + shots, 12 detonate/fuse/door_open.
+ * Returns 1 when door_open is reached and the last shot is free. */
+static s32 filmSceneTick(void)
+{
+    extern void portArkSceneTestPlantMines(s32 n);
+    extern void portArkSceneTestDetonate(void);
+    extern void portArkSceneTestHitFuse(void);
+    if (portArkSceneFailed()) {
+        issue("film scene failed: %s", portArkSceneLastFail());
+        return -1;
+    }
+    switch (K.sub) {
+    case 10:
+        if (!placeAt(2061.4f, -6725.6f + 40.0f, -1032.8f, NULL))
+            placeAt(1920.0f, -6725.6f + 40.0f, -1220.0f, NULL);
+        portArkSceneTestPlantMines(4);
+        if (!portArkSceneHasEvent("mines_done")) {
+            /* one tick for the scene driver to log mines_done */
+            if (K.t > 2 * TPS) issue("film scene: mines_done not logged after planting 4 remotes");
+            return 0;
+        }
+        lg("film scene: 4 remote mines planted (pads/tanks)");
+        if (!placeAt(1920.0f, -6725.6f + 40.0f, -900.0f, NULL))
+            issue("film scene: no floor at the cart");
+        face(1850.0f, -6700.0f, -1100.0f);
+        K.sub = 11; K.t = 0; K.sceneShot = 0; return 0;
+    case 11:
+        if (shotBusy()) return 0;
+        face(1850.0f, -6700.0f, -1100.0f);
+        if (portArkSceneHasEvent("alec_caught") && K.sceneShot == 0) { shot("scene_cover"); K.sceneShot = 1; return 0; }
+        if (portArkSceneHasEvent("guard_shot") && K.sceneShot == 1) { shot("scene_guard_shot"); K.sceneShot = 2; return 0; }
+        if (portArkSceneHasEvent("ourumov_kills_guard") && K.sceneShot == 2) { shot("scene_ourumov_kills"); K.sceneShot = 3; return 0; }
+        if (portArkSceneHasEvent("countdown_n") && K.sceneShot == 3) { shot("scene_countdown"); K.sceneShot = 4; return 0; }
+        if (portArkSceneHasEvent("alec_shot") && K.sceneShot >= 4) { K.sub = 12; K.t = 0; return 0; }
+        if (K.t > 20 * TPS) { issue("film scene: did not reach alec_shot in 20 s (events 0x path, shot %d)", K.sceneShot); return -1; }
+        return 0;
+    case 12:
+        if (shotBusy()) return 0;
+        if (!portArkSceneHasEvent("mine_detonated")) { portArkSceneTestDetonate(); return 0; }
+        if (portArkSceneHasEvent("guards_look_around") && !portArkSceneHasEvent("fuse_hit")) {
+            face(1780.0f, -6580.0f, -1080.0f);
+            portArkSceneTestHitFuse();
+            return 0;
+        }
+        if (portArkSceneHasEvent("door_open")) {
+            if (K.sceneShot < 5) { shot("scene_barrels_door"); K.sceneShot = 5; return 0; }
+            lg("film scene: door_open reached");
+            return 1;
+        }
+        if (K.t > 25 * TPS) { issue("film scene: did not reach door_open after detonation"); return -1; }
+        return 0;
+    default:
+        K.sub = 10; K.t = 0; return 0;
+    }
+}
+
 void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
@@ -477,6 +541,8 @@ void portArkCheckTick(void)
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
         if (K.audit) { lg("shaft audit: start at the bungee walkway, film + 360 stills"); next(P_BSPAWN); return; }
         if (K.spawnTest) { lg("bungee spawn test: already at the crest walkway"); next(P_BSPAWN); return; }
+        if (K.sceneFail) { g_PlayerInvincible = 1; lg("film scene fail-state test: start in the gas hall"); next(P_SCENEFAIL); return; }
+        if (K.sceneTest) { g_PlayerInvincible = 1; lg("film scene test: start in the gas hall"); next(P_SCENE); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_DAM:
         if (shotBusy()) return;
@@ -872,43 +938,19 @@ void portArkCheckTick(void)
             K.gasChecks++;
             if (gas || coughs != K.c0) { K.gasBad++; issue("gas: active after walking back although no tank was shot (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
             else lg("gas: still none back in the Facility (no tank shot)");
-            K.sub = 10; K.tank = -1; K.tankTry = 0; return;
-        case 10: {   /* find the next gas tank and a floor spot near it */
-            f32 s = SC();
-            if (K.tankTry == 0) {
-                for (s32 i = K.tank + 1; i < ARKS_NPD; i++) { ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(i); if (o && o->type == PROPDEF_GAS_RELEASING && o->prop) { K.tank = i; break; } else if (i == ARKS_NPD - 1) K.tank = ARKS_NPD; }
-                if (K.tank < 0 || K.tank >= ARKS_NPD) { issue("gas: no shootable gas tank found in the Facility"); K.gasBad++; placeAt(cx, fl + 40, dz + 90.0f, NULL); K.sub = 2; K.walkT = 0; K.wp = 0; return; }
-            }
-            {
-                ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(K.tank);
-                f32 tx = o->prop->pos.x / s, ty = o->prop->pos.y / s, tz = o->prop->pos.z / s;
-                while (K.tankTry < 16) {
-                    f32 a = K.tankTry * 0.785398f, r = K.tankTry < 8 ? 40.0f : 55.0f, fl2;
-                    K.tankTry++;
-                    if (placeAt(tx + r * cosf(a), ty + 40.0f, tz + r * sinf(a), &fl2) && portArkPart(bondRoom()) == 2 && fabsf(fl2 - ty) < 60.0f) {
-                        lg("gas: tank propdef %d at %.0f %.0f %.0f (room %d), shooting from %.0f / %.0f", K.tank, tx, ty, tz, o->prop->rooms[0], r, a * 57.3f);
-                        currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER); K.sub = 11; K.t = 0; return;
-                    }
-                }
-                K.tankTry = 0;   /* no spot: next tank */
-            }
+            K.sub = 10; K.tank = -1; K.tankTry = 0; K.t = 0; return;
+        case 10:
+        case 11:
+        case 12: {
+            s32 r = filmSceneTick();
+            if (r < 0) { K.sub = 13; K.t = 0; return; }
+            if (r > 0) { K.c0 = coughs; K.sub = 20; K.t = 0; return; }
             return; }
-        case 11: {
-            ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(K.tank); f32 w[3];
-            if (drawnAt(o, w)) face(w[0], w[1] + 3.0f, w[2]); else { f32 s = SC(); face(o->prop->pos.x / s, o->prop->pos.y / s + 10.0f, o->prop->pos.z / s); }
-            if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WATCHLASER && K.t % 60 < g_ClockTimer) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER);
-            g_PortTrainFire = K.t > 30 && (K.t / 6) % 2 == 0;
-            if (portArkGasReleased()) {
-                g_PortTrainFire = 0; lg("gas: tank propdef %d destroyed after %d ticks - gas released", K.tank, K.t);
-                shot("gas_tank_destroyed"); K.c0 = coughs; K.sub = 12; K.t = 0; return;
-            }
-            if (K.t > 6 * TPS) { g_PortTrainFire = 0; lg("gas: tank %d not destroyed from this spot - next spot", K.tank); K.sub = 10; if (K.tankTry >= 16) K.tankTry = 0; }
-            return; }
-        case 12:
+        case 20:
             if (shotBusy() || K.t < 5 * TPS) return;
             K.gasChecks++;
-            if (!gas || coughs <= K.c0) { K.gasBad++; issue("gas: not active in the Facility after the tank was destroyed (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
-            else lg("gas: ON after the tank, %d cough(s) in 5 s, damage %.3f, health %.3f, entry %d", coughs - K.c0, dmg, g_CurrentPlayer->bondhealth, ent);
+            if (!gas || coughs <= K.c0) { K.gasBad++; issue("gas: not active in the Facility after the mines detonated (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
+            else lg("gas: ON after the film scene, %d cough(s) in 5 s, damage %.3f, health %.3f, entry %d", coughs - K.c0, dmg, g_CurrentPlayer->bondhealth, ent);
             shot("facility_gas_haze"); K.sub = 13; return;
         case 13:
             if (shotBusy()) return;
@@ -948,6 +990,51 @@ void portArkCheckTick(void)
             next(P_RUN); return;
         }
         return; }
+
+    case P_SCENE: {
+        s32 r;
+        if (K.sub == 0) {
+            if (!placeAt(1920.0f, -6725.6f + 40.0f, -1220.0f, NULL))
+                issue("scene test: no floor in the gas hall");
+            face(2061.4f, -6700.0f, -1032.8f);
+            stopCheck("gas hall (scene test)", 2);
+            shot("scene_gashall"); K.sub = 10; K.t = 0; return;
+        }
+        r = filmSceneTick();
+        if (r < 0) { finish("film scene failed"); return; }
+        if (r > 0) { finish("film scene test complete"); return; }
+        return; }
+    case P_SCENEFAIL: {
+        static const char *const kFails[] = {
+            "early_shot", "early_detonate", "miss_cover", "leave_cover",
+            "kill_guard", "player_death", "timed_mine"
+        };
+        if (K.sub == 0) {
+            if (!placeAt(1920.0f, -6725.6f + 40.0f, -1220.0f, NULL))
+                issue("scene fail test: no floor in the gas hall");
+            portArkSceneTestPlantMines(4);
+            K.sub = 1; K.t = 0; K.tank = 0; return;
+        }
+        if (K.sub == 1) {
+            const char *kind;
+            if (K.tank >= (s32)(sizeof kFails / sizeof kFails[0])) {
+                lg("film scene: all %d fail states triggered", K.tank);
+                finish("film scene fail-state test complete");
+                return;
+            }
+            portArkSceneTestReset();
+            portArkSceneTestPlantMines(4);
+            kind = kFails[K.tank];
+            portArkSceneTestFail(kind);
+            if (!portArkSceneFailed() || !strstr(portArkSceneLastFail(), kind))
+                issue("fail state %s was not logged (got '%s')", kind, portArkSceneLastFail());
+            else lg("fail state ok: %s", portArkSceneLastFail());
+            K.tank++;
+            K.t = 0;
+            return;
+        }
+        return; }
+
     case P_RUN: {
         if (shotBusy()) return;
         if (K.sub == 0) { probePads("Runway pads", ARKS_NP_D + ARKS_NP_F, ARKS_NPAD, 11, 3); doorSpotsBegin(3, 2); K.sub = 1; return; }
