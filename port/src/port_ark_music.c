@@ -337,29 +337,34 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
     }
 }
 
-/* v0.2.8 console teleports (ark_bungee / ark_gashall): jump the music straight to that section's theme -
- * no bridge (a teleport has no musical transition to follow), any running bridge / queue is dropped and the
- * triggers re-armed for the section, so the later drop / alarm / door transitions still play their bridges. */
+/* v0.2.12 console teleports (ark_bungee / ark_gashall). Rudi: "die musik soll ganz normal weiterlaufen, nicht
+ * resetten". v0.2.8 stopped all three tracks and restarted the theme from bar 0 on every teleport. Now nothing is
+ * stopped or restarted:
+ *  - already in (or on the way to) that section's theme: it simply keeps playing; on the Dam the drop trigger is
+ *    re-armed so the Dam -> Facility bridge still comes with the real drop;
+ *  - Dam theme and ark_gashall (Facility): the normal quantized 8-bar bridge to Facility on the next downbeat
+ *    (without the bridge .bins the layer crossfade in port_ark_rt.c setLayer does it);
+ *  - a later theme (Facility / Facility X / Runway) and ark_bungee (Dam): the score is one-way, so the running
+ *    theme just continues - no jump back, no restart. */
 void portArkMusicJumpTo(s32 layer)
 {
-    s32 vol = DM.volSticky > 1000 ? DM.volSticky : (s32)musicTrack1GetVolume();
-    s32 noBins = DM.noBins;
+    s32 want = layer == 2 ? DM_FAC : DM_DAM;
     if (!portArkLive()) return;
-    if (vol < 1000) vol = 22936;
-    musicTrack3Stop();
-    musicTrack2Stop();
-    musicTrack1Stop();
-    memset(&DM, 0, sizeof DM);
-    DM.noBins = noBins; DM.volSticky = vol;
-    if (layer == 2) {
-        DM.phase = DM.pending = DM_FAC; DM.armedFac = 1;
-        musicTrack1Play(M_FACILITY);
-    } else {
-        DM.phase = DM.pending = DM_DAM;
-        musicTrack1Play(M_DAM);
-        musicTrack2Play(M_WIND);
+    if (want == DM_DAM) {
+        if (DM.phase == DM_DAM && DM.st == DM_IDLE) {
+            DM.armedFac = 0;
+            printf(ARK ": music: console teleport -> Dam theme keeps playing (ticks %d, drop trigger re-armed)\n", musicTrack1GetTicks());
+        } else
+            printf(ARK ": music: console teleport to the Dam - %s keeps playing (one-way score, no restart)\n", kPhaseName[DM.st == DM_IDLE ? DM.phase : DM.pending]);
+        return;
     }
-    g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
-    musicTrack1ApplySeqpVol((u16)vol);
-    printf(ARK ": music: console teleport -> %s theme directly (vol %d, triggers re-armed)\n", kPhaseName[DM.phase], vol);
+    if (DM.phase >= DM_FAC || (DM.st != DM_IDLE && DM.pending >= DM_FAC)) {
+        DM.armedFac = 1;
+        printf(ARK ": music: console teleport -> %s keeps playing (no restart)\n", kPhaseName[DM.st == DM_IDLE ? DM.phase : DM.pending]);
+        return;
+    }
+    DM.armedFac = 1; DM.dropTick = DM.tick;
+    request(DM_FAC, "console ark_gashall");
+    if (DM.st == DM_IDLE)
+        printf(ARK ": music: console teleport -> Facility via the layer crossfade (no bridge bins), Dam theme not restarted\n");
 }
