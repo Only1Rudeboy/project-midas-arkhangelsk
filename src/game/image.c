@@ -2550,6 +2550,10 @@ void texLoad(s32 *updateword, struct texpool *pool)
     if (tex == NULL)
     {
 #ifndef TARGET_N64
+        { /* v-piton: own model pictures 0xD00.. (port_modeltex.c, Data/Models/*.bmp) */
+            extern s32 portModelTexServe(s32 num, struct texpool *pool, s32 *updateword);
+            if (portModelTexServe(g_TexNumToLoad, pool, updateword)) return;
+        }
         { /* Train v2: room-54 material IDs above the ROM table (port_trainpatch.c) */
             extern s32 portTrainTexLoad(s32 num, struct texpool *pool, s32 *updateword);
             if (portTrainTexLoad(g_TexNumToLoad, pool, updateword)) return;
