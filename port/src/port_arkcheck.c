@@ -19,6 +19,8 @@ extern char *strstr(const char *, const char *);
 extern s32 portArkHatchIsOpen(void);
 #include "bondtypes.h"
 #include "bondconstants.h"
+#include "game/objective_status.h"
+#define ARKS3_PLANE_TAG (3 + 66)   /* Runway tag 3 (the plane, list 0x1008) + the R tag offset */
 #include "game/bg.h"
 #include "game/stan.h"
 #include "game/lv.h"
@@ -346,6 +348,21 @@ static s32 propOk(PropRecord *pr, void *rec) { return pr >= g_Props && pr < g_Pr
  * frame (low fps, several ticks per frame) jumps over the 4-tick window - otherwise the press is never seen */
 static s32 s_pressSeen;
 static s32 pressWin(s32 at) { if (K.t < at) { s_pressSeen = 0; return 0; } if (K.t < at + 4 || !s_pressSeen) { s_pressSeen = 1; return 1; } return 0; }
+/* v0.3 full: who stands near Bond - guards within 1500 by source section (D < 0x40, F 0x40..0x8F, R 0x90..) */
+static void guardCensus(const char *when)
+{
+    extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots;
+    f32 sc = SC(), p[3]; s32 n[3] = { 0 }, dead = 0; bondAuth(p);
+    for (s32 i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        if (!c->model || !c->prop) continue;
+        f32 dx = c->prop->pos.f[0] / sc - p[0], dz = c->prop->pos.f[2] / sc - p[2];
+        if (dx * dx + dz * dz > 1500.0f * 1500.0f) continue;
+        if (c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD) { dead++; continue; }
+        n[c->chrnum < 0x40 ? 0 : c->chrnum < 0x90 ? 1 : 2]++;
+    }
+    lg("guards near Bond (%s, within 1500): Dam %d, Facility %d, Runway %d alive, %d down", when, n[0], n[1], n[2], dead);
+}
 /* v0.3 full: a walk ran out of time - log what stands around Bond (guards, doors) so a stuck walk can be told apart */
 static void fullStuck(const f32 p[3], f32 x, f32 z)
 {
@@ -812,6 +829,16 @@ void portArkCheckTick(void)
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     st = portArkRtState(&L, done);
     if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);
+    if (K.full) {   /* v0.3: log every objective status change (phase, tick, Bond) and the plane's state */
+        extern OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum);
+        static s32 ost[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }; static s32 pst = -1;
+        s32 n = objectiveGetCount(); f32 p[3]; bondAuth(p);
+        for (s32 i = 0; i < n && i < 16; i++) { s32 s2 = (s32)get_status_of_objective(i);
+            if (ost[i] >= 0 && s2 != ost[i]) lg("objective %d: %d -> %d (phase %d, t %d, Bond %.0f %.0f %.0f room %d)", i, ost[i], s2, K.phase, K.total, p[0], p[1], p[2], bondRoom());
+            ost[i] = s2; }
+        { ObjectRecord *pl = objFindByTagId(ARKS3_PLANE_TAG); s32 s3 = !pl ? 9 : !pl->prop ? 8 : (s32)(pl->state & PROPSTATE_DESTROYED ? 1 : 0);
+          if (s3 != pst) { lg("plane (tag %d): state %d (9 no obj, 8 no prop, 1 destroyed, 0 ok) damage %d/%d phase %d t %d Bond %.0f %.0f %.0f room %d", ARKS3_PLANE_TAG, s3, pl ? (s32)pl->damage : -1, pl ? (s32)pl->maxdamage : -1, K.phase, K.total, p[0], p[1], p[2], bondRoom()); if (s3 == 1) guardCensus("plane destroyed"); pst = s3; } }
+    }
     switch (K.phase) {
     case P_WAIT:
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
@@ -1353,7 +1380,7 @@ void portArkCheckTick(void)
         BoundPadRecord *bp = &g_CurrentSetup.boundpads[ARKS_NB_D + ARKS_NB_F + 2]; f32 s = SC(), x = bp->pos.x / s, y = bp->pos.y / s, z = bp->pos.z / s;
         s32 w = K.sub ? 1 : walk(x, z, 120.0f, 40 * TPS);
         if (w < 0) { f32 p[3]; bondAuth(p); lg("aircraft: walk stopped %.0f away after 40 s (room %d): placed in front", sqrtf((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z)), bondRoom()); placeAt(x, y + 30, z + 150, NULL); K.sub = 1; K.t = 0; return; }
-        if (w > 0 && !K.sub) { lg("aircraft: reached after %d ticks of walking", K.walkT); K.sub = 1; K.t = 0; return; }
+        if (w > 0 && !K.sub) { lg("aircraft: reached after %d ticks of walking", K.walkT); if (K.full) guardCensus("at the plane"); K.sub = 1; K.t = 0; return; }
         if (K.sub == 1 && K.t > 30) { face(x, y + 10, z); stopCheck("aircraft", 3); shot("airplane"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) finish("route complete");
         return; }
