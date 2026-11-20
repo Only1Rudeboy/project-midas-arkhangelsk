@@ -345,6 +345,27 @@ static s32 propOk(PropRecord *pr, void *rec) { return pr >= g_Props && pr < g_Pr
  * frame (low fps, several ticks per frame) jumps over the 4-tick window - otherwise the press is never seen */
 static s32 s_pressSeen;
 static s32 pressWin(s32 at) { if (K.t < at) { s_pressSeen = 0; return 0; } if (K.t < at + 4 || !s_pressSeen) { s_pressSeen = 1; return 1; } return 0; }
+/* v0.3 full: a walk ran out of time - log what stands around Bond (guards, doors) so a stuck walk can be told apart */
+static void fullStuck(const f32 p[3], f32 x, f32 z)
+{
+    extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots;
+    f32 sc = SC(), best = 1e9f; s32 bi = -1, i;
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        if (!c->model || !c->prop) continue;
+        f32 dx = c->prop->pos.f[0] / sc - p[0], dz = c->prop->pos.f[2] / sc - p[2], d = sqrtf(dx * dx + dz * dz);
+        if (d < best) { best = d; bi = i; }
+    }
+    lg("stuck: Bond %.0f %.0f %.0f room %d -> target %.0f %.0f (%.0f away); nearest guard chr %d at %.0f (action %d)",
+       p[0], p[1], p[2], bondRoom(), x, z, sqrtf((x - p[0]) * (x - p[0]) + (z - p[2]) * (z - p[2])),
+       bi >= 0 ? g_ChrSlots[bi].chrnum : -1, bi >= 0 ? best : -1.0f, bi >= 0 ? (s32)g_ChrSlots[bi].actiontype : -1);
+    for (i = 0; i < ARK_NPDX; i++) {
+        DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
+        if (!d || d->type != PROPDEF_DOOR || !propOk(d->prop, d)) continue;
+        f32 dx = d->prop->pos.f[0] / sc - p[0], dz = d->prop->pos.f[2] / sc - p[2], dd = sqrtf(dx * dx + dz * dz);
+        if (dd < 90.0f) lg("stuck: door propdef %d at %.0f, state %d, open %.2f/%.2f, keyflags %02x", i, dd, d->openstate, d->openPosition, d->maxFrac, d->keyflags);
+    }
+}
 static void fullDoors(const f32 p[3], f32 x, f32 z)
 {
     extern s32 g_PortTrainUse;
@@ -374,6 +395,7 @@ static s32 walk(f32 x, f32 z, f32 r, s32 maxT)
 {
     f32 p[3]; bondAuth(p);
     if ((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z) < r * r) { g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; return 1; }
+    if (K.full && K.walkT <= maxT && K.walkT + g_ClockTimer > maxT) fullStuck(p, x, z);
     if ((K.walkT += g_ClockTimer) > maxT) { g_PortGotoActive = 0; g_PortGotoStickY = 0; return -1; }
     face(x, p[1] + 50.0f, z); g_CurrentPlayer->vv_verta = 0;
     g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
