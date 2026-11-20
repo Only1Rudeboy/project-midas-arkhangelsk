@@ -102,7 +102,7 @@ static struct {
     s32 press, magenta, stills, approach; f32 lookV; s32 conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
-    s32 gunShow, gsStep; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
+    f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
 } K;
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
@@ -147,6 +147,7 @@ void portArkCheckInit(int argc, char **argv)
     { char p[700]; snprintf(p, sizeof p, "%sarkcheck.log", K.dir); K.log = fopen(p, "w"); }
     K.phase = P_WAIT;
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
+    { const char *g = getenv("GE_ARK_PLATEWALK"); K.plateWalk = (g && g[0] && g[0] != '0'); }   /* v0.3.1: walk over the bolted plate */
     { const char *g = getenv("GE_ARK_GUNSHOTS"); K.gunShow = (g && g[0] && g[0] != '0'); }   /* v0.3.1: Piton Gun in-hand stills */
     { const char *r = getenv("GE_ARK_RESTARTS"); K.rstN = r ? atoi(r) : 0; { const char *d = getenv("GE_DIFF"); K.rstDiff0 = d ? d[0] - '0' : 0; } }
     { const char *s = getenv("GE_ARK_SPAWNTEST"); K.spawnTest = (s && s[0] && s[0] != '0'); }
@@ -1038,9 +1039,30 @@ void portArkCheckTick(void)
                 lg("plate: bolted top %.3f bottom %.3f (ledge %.1f), centre %.2f %.2f, seated %d", py + hi, py + lo, ARK_PT, px, pz, seated);
                 if (!seated || fabsf(py + hi - ARK_PT) > 0.05f) issue("plate: bolted top %.3f, expected %.1f (flush with the moss)", py + hi, ARK_PT);
             }
-            shot("plate_bolted"); K.sub = 20; K.bolt = 0; K.t = 0; return;
+            shot("plate_bolted"); K.sub = K.plateWalk ? 30 : 20; K.bolt = 0; K.t = 0; K.pwLeg = 0; return;
         }
         if (shotBusy()) return;
+        if (K.sub == 30) {   /* v0.3.1 GE_ARK_PLATEWALK: walk over the bolted plate (N->S, W->E, diagonal) like a player: no snag, no bump */
+            static const f32 L[3][4] = { { 0, 22, 0, -22 }, { -22, 0, 22, 0 }, { -17, 17, 17, -17 } };
+            f32 p[3], ax, az, bx, bz, dx, dz, n, dev; s32 w;
+            if (K.pwLeg >= 3) { lg("plate walk: done"); finish("plate walk complete"); return; }
+            ax = ARK_PLAT_X + L[K.pwLeg][0]; az = ARK_PLAT_Z + L[K.pwLeg][1]; bx = ARK_PLAT_X + L[K.pwLeg][2]; bz = ARK_PLAT_Z + L[K.pwLeg][3];
+            if (K.t < 6) { placeAt(ax, ARK_PT + 20.0f, az, NULL); K.walkT = 0; K.pwYmin = 1e9f; K.pwYmax = -1e9f; K.pwDev = 0; return; }
+            if (K.t < 40) { face(bx, ARK_PT + 5.0f, bz); return; }
+            bondAuth(p);
+            {   f32 fy = p[1];   /* ground under Bond (field_70) */
+                if (fabsf(p[0] - ARK_PLAT_X) < 11.0f && fabsf(p[2] - ARK_PLAT_Z) < 11.0f) { if (fy < K.pwYmin) K.pwYmin = fy; if (fy > K.pwYmax) K.pwYmax = fy; } }
+            dx = bx - ax; dz = bz - az; n = sqrtf(dx * dx + dz * dz);
+            dev = fabsf((p[0] - ax) * dz - (p[2] - az) * dx) / n; if (dev > K.pwDev) K.pwDev = dev;
+            w = walk(bx, bz, 2.0f, 6 * TPS);
+            if (w == 0) return;
+            lg("plate walk %d: %s after %d ticks at %.2f %.2f, feet over the plate y %.3f .. %.3f (ledge %.1f), max side deviation %.2f",
+               K.pwLeg, w > 0 ? "arrived" : "TIMED OUT", K.walkT, p[0], p[2], K.pwYmin, K.pwYmax, ARK_PT, K.pwDev);
+            if (w < 0) issue("plate walk %d: Bond did not get across the bolted plate", K.pwLeg);
+            if (K.pwYmax > -1e8f && (K.pwYmax - K.pwYmin > 0.6f)) issue("plate walk %d: feet bob %.2f over the plate", K.pwLeg, K.pwYmax - K.pwYmin);
+            if (K.pwDev > 1.5f) issue("plate walk %d: pushed %.2f off the line", K.pwLeg, K.pwDev);
+            K.pwLeg++; K.t = 0; return;
+        }
         if (K.sub == 20) {   /* v0.2.8 negative test: use/B on the still-bolted plate must do nothing */
             extern s32 g_PortTrainUse; extern s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks);
             if (K.t < 6) { placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + 25.0f, NULL); face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); }
@@ -1669,9 +1691,17 @@ void portArkCheckTick(void)
             if (K.sub == 1) { if (K.t < (i == total - 1 ? 90 : 8) || shotBusy()) return;   /* duct pose: let the stock low-ceiling duck settle */
                 { f32 sc = SC(); K.eyeY = g_CurrentPlayer->field_3C8 / sc;
                   if (K.stLog) { fprintf(K.stLog, "%02d_%s A eye %.2f %.2f %.2f theta %.1f verta %.1f room %d\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, K.eyeY, g_CurrentPlayer->field_3CC / sc, theta, verta, bondRoom()); fflush(K.stLog); } }
+                K.stA[0] = g_CurrentPlayer->prop->pos.x; K.stA[1] = g_CurrentPlayer->prop->pos.z;   /* v0.3.1: B is render-only - keep the A pose */
                 { char n2[64]; snprintf(n2, sizeof n2, "%s_A", nm); shot(n2); } K.stillN++; K.sub = 2; K.t = 0; return; }
             if (K.sub == 2) { if (shotBusy()) return; portArkPlateProbe(1); K.sub = 3; K.t = 0; return; }
-            if (K.sub == 3) { if (K.t < 3 || shotBusy()) return;
+            if (K.sub == 3) {
+                /* v0.3.1: the plate is put back over the hole for B while Bond's body crosses its plane; its collision
+                 * (now the real mesh with the hub ring) must not shove him - B has to be the same pose as A */
+                if (g_CurrentPlayer->prop->pos.x != K.stA[0] || g_CurrentPlayer->prop->pos.z != K.stA[1]) {
+                    g_CurrentPlayer->prop->pos.x = K.stA[0]; g_CurrentPlayer->prop->pos.z = K.stA[1];
+                    g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = 0.0f;
+                    g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f; }
+                if (K.t < 3 || shotBusy()) return;
                 if (K.stLog) { f32 sc = SC(); fprintf(K.stLog, "%02d_%s B eye %.2f %.2f %.2f theta %.1f verta %.1f room %d\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, g_CurrentPlayer->field_3C8 / sc, g_CurrentPlayer->field_3CC / sc, theta, verta, bondRoom()); fflush(K.stLog); }
                 { char n2[64]; snprintf(n2, sizeof n2, "%s_B", nm); shot(n2); } K.stillN++; K.sub = 4; K.t = 0; return; }
             if (K.sub == 4) { if (shotBusy()) return; portArkPlateProbe(0); K.si++; K.sub = 1; K.sj = 0; K.t = 0; return; }
