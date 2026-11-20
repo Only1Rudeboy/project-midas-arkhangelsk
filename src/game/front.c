@@ -4736,6 +4736,7 @@ static const struct PortSheetRow port_sheet_rows_portopts[] = {
     { SHROW_OPT, "true_enemy_rockets" },
     { SHROW_OPT, "unlimited_explosions" },   /* default ON */
     { SHROW_OPT, "silencer_removable" },     /* v13, default ON */
+    { SHROW_OPT, "piton_gloves", NULL, 0 },  /* v-piton: "Piton Gun Gloves", default OFF = Bond's hand */
     { SHROW_OPT, "watch_static" },           /* the watch's fuzz, default ON (vanilla) */
     { SHROW_OPT, "mouse_auto_aim" },         /* off: no Auto-Aim on the mouse, above every other Auto-Aim setting */
     { SHROW_OPT, "high_lod", "High Detail Models\n" },   /* moved from GRAPHICS */
