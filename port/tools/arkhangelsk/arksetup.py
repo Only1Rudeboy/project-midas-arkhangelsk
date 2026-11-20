@@ -1,7 +1,7 @@
 """Arkhangelsk v0.2 walkthrough setup: ONE setup built at runtime from the stock Dam / Facility / Runway setups (+ the
 Train floor hatch), straight from the ROM (raw N64 bytes, FNV-checked). Walkthrough = level geometry only: doors (all
 unlocked), props, glass, monitors, the aircraft; NO guards, AI lists, objectives, collectables, radio. Bond spawns at
-Dam's start (Dam intro kept: swirl + start loadout) and gets the watch laser + 300 rounds for the laser plate.
+Dam's start (Dam intro kept: swirl + start loadout) and gets the Piton Gun (Grapple Laser, item 36) + a full charge (1000) for the laser plate (v0.2.11; was the watch laser + 300).
 This tool writes the recipe (port/src/port_ark_setup.h: which records, which patches) and builds the very same image
 the C builder (port_ark_setup.c) makes, for its length + FNV. No ROM bytes are written into the build."""
 import sys, struct, re, math
@@ -126,7 +126,7 @@ def build():
     in0 = len(img); DD = P['D']['D']
     it = P['D']['intro']; e = it[-1]['off']; assert it[-1]['type'] == 9
     put(DD[P['D']['h']['intro']:e])
-    put(struct.pack('>IiiI', 1, 23, -1, 0)); put(struct.pack('>IIII', 2, 24, 300, 0)); put(struct.pack('>I', 9))
+    put(struct.pack('>IiiI', 1, 36, -1, 0)); put(struct.pack('>IIII', 2, 18, 1000, 0)); put(struct.pack('>I', 9))  # v0.2.11: Piton Gun + full charge (was watch laser 23 + 300)
     seen = {}
     for at, s in fix:
         if s not in seen: seen[s] = len(img); put(s.encode('latin1') + b'\0')

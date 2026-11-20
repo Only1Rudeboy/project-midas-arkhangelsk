@@ -10,7 +10,7 @@ extern struct mission_folder_setup mission_folder_setup_entries[];
 #define ARK_TEXT_PAGE 0x3F3
 static const char *const kPage[4] = {
     "Arkhangelsk - WALKTHROUGH BUILD v0.1.\n\nDam, Facility and Runway stacked as one level. No guards, no objectives, no radio: walk the route.\n",
-    "Route: dam crest bungee - the laser plate at the dam foot (cut the 20 bolts with the watch laser) - rappel down shaft 1 into the Facility vent.\n",
+    "Route: dam crest bungee - the laser plate at the dam foot (cut the 20 bolts with the Piton Gun) - rappel down shaft 1 into the Facility vent.\n",
     "Facility: the exit doors are open. Behind room 69's far wall the freight lift takes you down shaft 2 onto the Runway.\n",
     "Walk to the aircraft. The shafts are one-way.\n",
 };

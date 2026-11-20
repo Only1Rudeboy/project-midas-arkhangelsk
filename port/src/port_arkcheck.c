@@ -36,6 +36,7 @@ extern double atof(const char *);
 extern int atoi(const char *);
 extern int strcmp(const char *, const char *); extern void *memset(void *, int, size_t);
 #include "game/bondinv.h"
+extern s32 check_cur_player_ammo_amount_in_inventory(AMMOTYPE type); extern s32 bondinvHasInvItem(ITEM_IDS item); /* v0.2.11 loadout check */
 extern float atan2f(float, float); extern float sqrtf(float); extern float fabsf(float);
 extern f32 get_room_data_float2(void);
 extern vec3d g_ForceBondMoveOffset;
@@ -591,8 +592,9 @@ void portArkCheckTick(void)
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
         if (!portArkLive()) { issue("Arkhangelsk not live (stock Dam loaded)"); finish("not live"); return; }
         { s32 n = 0; for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
-          lg("start: %d guard records in the setup (want 0), watch laser %d", n, bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
-          if (!bondinvItemAvailable(ITEM_WATCHLASER)) issue("no watch laser at the start"); }
+          lg("start: %d guard records in the setup (want 0), piton gun %d, watch laser %d", n, bondinvItemAvailable(ITEM_PITONGUN), bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
+          if (!bondinvItemAvailable(ITEM_PITONGUN)) issue("no Piton Gun at the start");   /* v0.2.11: the Piton Gun replaces the watch laser */
+          if (bondinvItemAvailable(ITEM_WATCHLASER)) issue("watch laser in the start inventory (v0.2.11: Piton Gun only)"); }
         if (getenv("GE_ARK_LASERONLY")) { placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z - 40, NULL); lg("laser-only test"); next(P_LASER); return; }
         if (getenv("GE_ARK_SHAFTSHOTS")) { g_PlayerInvincible = 1; lg("shaft option shots"); next(P_SOPT); return; }
         if (getenv("GE_ARK_DEPTHSHOTS")) {
@@ -690,14 +692,22 @@ void portArkCheckTick(void)
             else lg("plate: use/B with 20 bolts in place -> plate stays (as it must)");
             K.sub = 1; K.t = 0; return;
         }
-        if (K.sub == 1) { currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER); K.sub = 2; K.t = 0; lg("laser: %d bolts on the hatch", boltCount()); return; }
+        if (K.sub == 1) {   /* v0.2.11: Bond's loadout has the Piton Gun (36), not the watch laser (23); GE_ARK_LASERGUN=23 gives
+                             * the watch laser like the All Weapons cheat would and cuts the bolts with it */
+            s32 want = getenv("GE_ARK_LASERGUN") ? atoi(getenv("GE_ARK_LASERGUN")) : ITEM_PITONGUN;
+            s32 has23 = bondinvHasInvItem(ITEM_WATCHLASER), has36 = bondinvHasInvItem(ITEM_PITONGUN);
+            lg("loadout: piton gun %d (charge %d), watch laser %d (charge %d)", has36, check_cur_player_ammo_amount_in_inventory(AMMO_PITON), has23, check_cur_player_ammo_amount_in_inventory(AMMO_WATCH_LASER));
+            if (has23) issue("loadout: the watch laser is in Bond's normal Arkhangelsk inventory");
+            if (!has36 || check_cur_player_ammo_amount_in_inventory(AMMO_PITON) < 1000) issue("loadout: no Piton Gun with a full charge");
+            if (want == ITEM_WATCHLASER && !has23) { bondinvAddInvItem(ITEM_WATCHLASER); give_cur_player_ammo(AMMO_WATCH_LASER, 1000); lg("loadout: watch laser given for the test (as with the All Weapons cheat)"); }
+            currentPlayerEquipWeaponWrapper(GUNRIGHT, want); K.sub = 2; K.t = 0; lg("laser: %d bolts on the hatch, cutting with item %d", boltCount(), want); return; }
         if (K.bolt >= boltCount()) { g_PortTrainFire = 0; lg("laser: %d of %d bolts cut", K.nBolts, boltCount()); next(P_HATCH); return; }
         {
             ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * K.bolt);
             s32 t0 = K.t - g_ClockTimer;
             if (!o || o->type != PROPDEF_PROP) { issue("laser: bolt %d record missing", K.bolt); K.bolt++; return; }
             if (!o->prop || !objIsHealthy(o)) { s32 w = getCurrentPlayerWeaponId(GUNRIGHT);
-                if (w != ITEM_WATCHLASER) { K.gunHit = 1; K.gunTried = 1; lg("gun: bolt %d cut with item %d (not the laser)", K.bolt, w); }
+                if (w != ITEM_WATCHLASER && w != ITEM_PITONGUN) { K.gunHit = 1; K.gunTried = 1; issue("gun: bolt %d cut with item %d (only the Piton Gun / watch laser may)", K.bolt, w); }
                 lg("laser: bolt %d cut after %d ticks (spot %d, weapon %d)", K.bolt, K.t, K.lspot, w); K.aimLogged = 0; K.lspot = 0; K.nBolts++; K.bolt++; K.t = 0; K.sub = 2; g_PortTrainFire = 0; return; }
             if (K.sub == 2) {   /* stand beside the bolt, outside the plate, like a player would */
                 f32 s = SC(), bx = o->prop->pos.x / s, bz = o->prop->pos.z / s, dx = bx - ARK_PLAT_X, dz = bz - ARK_PLAT_Z, n = sqrtf(dx * dx + dz * dz);
@@ -732,11 +742,11 @@ void portArkCheckTick(void)
                 f32 s = SC(), w[3], up = getenv("GE_ARK_AIMUP") ? (f32)atof(getenv("GE_ARK_AIMUP")) : 0.3f;
                 if (drawnAt(o, w)) { if (!K.aimLogged) { K.aimLogged = 1; lg("laser: bolt %d drawn at %.1f %.1f %.1f (prop pos %.1f %.1f %.1f)", K.bolt, w[0], w[1], w[2], o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); } face(w[0], w[1] + up, w[2]); }
                 else face(o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); }
-            { s32 want = getenv("GE_ARK_LASERGUN") ? atoi(getenv("GE_ARK_LASERGUN")) : ITEM_WATCHLASER;
-              /* v0.2.8: the last bolt first with the PP7 (stock: bolts are plain damageable props, no laser-only rule) */
+            { s32 want = getenv("GE_ARK_LASERGUN") ? atoi(getenv("GE_ARK_LASERGUN")) : ITEM_PITONGUN;
+              /* v0.2.8: the last bolt first with the PP7 - v0.2.11: negative test, the PP7 must NOT cut it (lasers only) */
               s32 gun = bondinvItemAvailable(ITEM_WPPKSIL) ? ITEM_WPPKSIL : bondinvItemAvailable(ITEM_WPPK) ? ITEM_WPPK : 0;
               if (K.bolt == boltCount() - 1 && gun && !K.gunTried) {
-                  if (K.t > 4 * TPS) { K.gunTried = 1; lg("gun: bolt %d not cut by the PP7 (item %d) in 4 s - laser instead", K.bolt, gun); K.t = 0; }
+                  if (K.t > 4 * TPS) { K.gunTried = 1; lg("gun: bolt %d not cut by the PP7 (item %d) in 4 s, damage %.2f (as it must) - laser instead", K.bolt, gun, o->damage); K.t = 0; }
                   else want = gun;
               }
               if (getCurrentPlayerWeaponId(GUNRIGHT) != want && K.t % 60 < g_ClockTimer) currentPlayerEquipWeaponWrapper(GUNRIGHT, want); }

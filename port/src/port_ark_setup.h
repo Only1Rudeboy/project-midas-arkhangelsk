@@ -20,7 +20,7 @@ static const char *const kArksName[4] = {"UsetupdamZ","UsetuparkZ","UsetuprunZ",
 #define ARKS_NBPAD 267
 #define ARKS_PLATE_NAME "p11040c1"
 #define ARKS_M_LEN 129596u
-#define ARKS_M_FNV 0xfd572668u
+#define ARKS_M_FNV 0x5b1109c1u
 #define ARKS_HATCH_BPAD 242   /* merged bound pad of the hatch */
 static const u16 kArksTBpad[25] = {167,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,151,152};   /* Train bound pads taken: the hatch, its 24 bolt pads */
 typedef struct { u8 src, np; u16 words; u32 off; u16 p0; } ArksPd;

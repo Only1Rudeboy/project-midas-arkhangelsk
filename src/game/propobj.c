@@ -9711,6 +9711,10 @@ void objApplyDamage(ObjectRecord *obj, f32 damage, coord3d *pos, ITEM_IDS itemnu
         extern s32 portB3vObjDamageAllowed(ObjectRecord *obj, s32 item);
         if (!portB3vObjDamageAllowed(obj, itemnum)) return;
     }
+    {   /* v0.2.11 Arkhangelsk: the plate bolts take only the Piton Gun and the watch laser (port_ark_rt.c) */
+        extern s32 portArkBoltDamageAllowed(ObjectRecord *obj, s32 item);
+        if (!portArkBoltDamageAllowed(obj, itemnum)) return;
+    }
 #endif
     
     /**

@@ -1362,3 +1362,15 @@ void portArkPlateProbe(s32 on)
     else if (on == 2) hatchPlace(h, HF.x0 + 20000.0f * sc, HF.y0, HF.z0);
     else if (saved) { saved = 0; hatchPlace(h, keep.x, keep.y, keep.z); }
 }
+
+/* v0.2.11 (Rudi): the 20 plate bolts are cut by the lasers only - the Piton Gun ("Grapple Laser", item 36, Bond's
+ * Arkhangelsk loadout) and the watch laser (item 23, e.g. with the All Weapons cheat); bullets, explosions and
+ * other weapons leave them whole. propobj.c objApplyDamage; 1 = the damage goes through. Not a bolt: always. */
+s32 portArkBoltDamageAllowed(struct ObjectRecord *obj, s32 item)
+{
+    if (!obj || !portArkLive()) return 1;
+    for (s32 b = 0; b < 20; b++)
+        if (obj == setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b))
+            return item == ITEM_PITONGUN || item == ITEM_WATCHLASER;
+    return 1;
+}
