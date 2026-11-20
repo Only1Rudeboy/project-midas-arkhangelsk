@@ -147,6 +147,10 @@ if not SHAFTOPT:
     Y_TOP = A.PT - 0.15
     Y_SLEEVE = A.PT - 4.0          # short hole-sized collar through the lip
     Y_FLARE = A.PT - 12.0          # short closed bevel to S1, then a straight well
+    VENT_FLOOR = A.TF((137, 272, -1154))[1]
+    Y_CRAWL = -6536.25
+    X_MOUTH = -37.2
+    Y_MOUTH = A.CAPY - 1.0
     M_STEEL = material('D', 59, 922)
     M_DARK = material('D', 59, 229)
     n0 = len(S.mesh.t)
@@ -182,15 +186,6 @@ if not SHAFTOPT:
     funnel(Y_SLEEVE, (hx0, hx1, hz0, hz1), Y_FLARE, (A.S1X0, A.S1X1, A.S1Z0, A.S1Z1), M_VENT, True)
     # hole-sized sleeve, plate lip down to the flare mouth
     box(hx0, hx1, hz0, hz1, Y_SLEEVE, Y_TOP, M_VENT, True)
-    # vertex colours: stay close to the F13 well at the cap (no near-black mid-shaft),
-    # a little Dam light only right under the plate
-    for tri in S.mesh.t[n0:]:
-        vs = []
-        for v in tri['v']:
-            u = 0.0 if Y_TOP <= A.CAPY else max(0.0, min(1.0, (v[1] - A.CAPY) / (Y_TOP - A.CAPY)))
-            r = int(96 + u * 50); g = int(100 + u * 48); b = int(108 + u * 40)
-            vs.append(list(v[:5]) + [r, g, b, 255])
-        tri['v'] = vs
     # short steel lip flush with the moss hole (no S1-sized shelf under the plate)
     n1 = len(S.mesh.t)
     for s, x in ((1, hx0), (-1, hx1)):
@@ -207,10 +202,6 @@ if not SHAFTOPT:
     # reads as a grey 672 floor-box, not an open vent. Open the west wall and
     # raise the first bay so the Facility duct is obvious from above; Bond still
     # lands on the stock well floor and crawls west.
-    VENT_FLOOR = A.TF((137, 272, -1154))[1]
-    Y_CRAWL = -6536.25
-    X_MOUTH = -37.2
-    Y_MOUTH = A.CAPY - 1.0
     def f13_pts(t_):
         return [A.TF(v[:3]) for v in t_['v']]
     def is_west_well_wall(t_):
@@ -235,6 +226,24 @@ if not SHAFTOPT:
     S.wall_z(A.S1Z1, X_MOUTH, A.S1X0, VENT_FLOOR, Y_MOUTH, M_MOUTH, -1)
     S.wall_x(X_MOUTH, A.S1Z0, A.S1Z1, Y_CRAWL, Y_MOUTH, M_MOUTH, 1)
     print('F13 vent mouth: masked west %d + ceil %d, added %d tris, opening y %.1f .. %.1f' % (nwest, nceil, len(S.mesh.t) - n2, VENT_FLOOR, Y_MOUTH))
+    # Depth cue: bright just under the plate, falling off to a dark well so a look
+    # down the hole shows a small, darker floor several metres below.
+    # The short steel lip (y >= Y_TOP) stays as already painted.
+    span = Y_TOP - VENT_FLOOR
+    n_col = 0
+    for tri in S.mesh.t[n0:]:
+        ys = [v[1] for v in tri['v']]
+        if min(ys) >= Y_TOP - 0.05:
+            continue
+        vs = []
+        for v in tri['v']:
+            t = 0.0 if span <= 0 else max(0.0, min(1.0, (v[1] - VENT_FLOOR) / span))
+            t = t ** 1.55
+            r = int(22 + t * 148); g = int(24 + t * 144); b = int(30 + t * 134)
+            vs.append(list(v[:5]) + [r, g, b, 255])
+        tri['v'] = vs
+        n_col += 1
+    print('shaft 1: depth colours on %d tris, luma %.0f at plate to %.0f at vent floor' % (n_col, 22+148, 22))
     # Keep the room origin at the well centre (not pulled west/down by the mouth).
     # Mid-fall camera is ~y -6330; a cap-centred origin left that view empty (sky).
     S.fixed_org = (0.0, float(rnd((Y_FLARE + A.CAPY) * 0.5)), float(rnd((A.S1Z0 + A.S1Z1) * 0.5)))

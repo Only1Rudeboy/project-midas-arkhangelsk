@@ -433,6 +433,7 @@ static void gasTick(s32 room, s32 dt)
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
 static s32 s_auditOn; static f32 s_ae[3], s_al[3];
+static s32 s_auditKeepLedge;   /* hold stan on room 59 so the moss rim and plate still draw */
 static void snapEye(StandTile *tt)
 {
     /* hold() sets feet/prop, but the rendered eye lags on field_3B8 / 3C4-3CC */
@@ -454,7 +455,7 @@ void portArkDebugHold(s32 on, f32 x, f32 y, f32 z)
 {
     s_dbgHold = on;
     s_dbgH[0] = x; s_dbgH[1] = y; s_dbgH[2] = z;
-    if (!on) s_auditOn = 0;
+    if (!on) { s_auditOn = 0; s_auditKeepLedge = 0; }
 }
 static void applyAuditLook(void)
 {
@@ -468,15 +469,27 @@ static void applyAuditLook(void)
     g_CurrentPlayer->vv_verta = atan2f(dy, dhz > 0.05f ? dhz : 0.05f) * 57.29578f;
     if (g_CurrentPlayer->vv_verta > 89.0f) g_CurrentPlayer->vv_verta = 89.0f;
     if (g_CurrentPlayer->vv_verta < -89.0f) g_CurrentPlayer->vv_verta = -89.0f;
+    /* A look target below the eye must pitch down: force-draw of shaft 1 / F13
+     * and the depth-acceptance cameras key off verta < -20. */
+    if (s_al[1] < s_ae[1] - 1.0f && g_CurrentPlayer->vv_verta > -20.0f)
+        g_CurrentPlayer->vv_verta = -89.0f;
     g_CurrentPlayer->speedtheta = 0.0f;
     g_CurrentPlayer->speedverta = 0.0f;
 }
 void portArkAuditEye(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz)
 {
     s_auditOn = on;
+    if (!on) s_auditKeepLedge = 0;
     s_ae[0] = x; s_ae[1] = y; s_ae[2] = z;
     s_al[0] = lx; s_al[1] = ly; s_al[2] = lz;
     applyAuditLook();
+}
+/* Same scripted eye, but stan stays on the ledge (room 59) so Dam moss and the
+ * pushed plate remain in the drawn set while the camera leans over the hole. */
+void portArkAuditEyeLedge(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz)
+{
+    s_auditKeepLedge = on ? 1 : 0;
+    portArkAuditEye(on, x, y, z, lx, ly, lz);
 }
 /* Re-apply the scripted eye after bondviewMovePlayerUpdateViewport, which otherwise
  * rebuilds field_3B8/3C4 from collision and can leave the render camera on the ledge
@@ -492,7 +505,11 @@ void portArkAfterViewport(void)
             f32 eh = sc > 0.01f ? (g_CurrentPlayer->eyeheight / sc) : 39.1f;
             hx = s_ae[0]; hy = s_ae[1] - eh; hz = s_ae[2];
         }
-        if (hy > ARK_VENT_FLOOR + 6.0f)
+        if (s_auditKeepLedge) {
+            static const u8 kLedgeHold[] = { ARK_LEDGE_ROOM, 0xff };
+            tt = tileBelow(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 4.0f, kLedgeHold);
+            if (!tt) tt = tileBelow(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, kLedgeHold);
+        } else if (hy > ARK_VENT_FLOOR + 6.0f)
             tt = portArkTile(4, ARK_T_S1);
         else {
             static const u8 kVentHold[] = { ARK_F_BASE + 13, 0xff };
@@ -598,7 +615,7 @@ void portArkRtTick(void)
         if (room == 64 && !R.done[1] && g_CameraMode == CAMERAMODE_FP) {
             f32 a[3] = { fx, fy, fz }, b[3] = { ARK_LAND_X, ARK_PT, ARK_LAND_Z };   /* stock pad 366 on the ledge */
             startRide(RT_FALL, a, b, "jump");
-        } else if (!s_dbgHold && hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 2.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 2.0f && fabsf(fy - ARK_PT) < 30.0f) {
+        } else if (!s_dbgHold && !s_auditOn && hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 2.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 2.0f && fabsf(fy - ARK_PT) < 30.0f) {
             f32 a[3] = { ARK_PLAT_X, ARK_PT, ARK_PLAT_Z }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z };
             startRide(RT_DROP, a, b, "shaft drop");
         }

@@ -467,6 +467,13 @@ void portArkCheckTick(void)
           if (!bondinvItemAvailable(ITEM_WATCHLASER)) issue("no watch laser at the start"); }
         if (getenv("GE_ARK_LASERONLY")) { placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z - 40, NULL); lg("laser-only test"); next(P_LASER); return; }
         if (getenv("GE_ARK_SHAFTSHOTS")) { g_PlayerInvincible = 1; lg("shaft option shots"); next(P_SOPT); return; }
+        if (getenv("GE_ARK_DEPTHSHOTS")) {
+            g_PlayerInvincible = 1;
+            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z + 22.0f, NULL))
+                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            lg("depth-shot mode: start on the ledge, hatch + drop frames only");
+            next(P_HATCH); return;
+        }
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
         if (K.audit) { lg("shaft audit: start at the bungee walkway, film + 360 stills"); next(P_BSPAWN); return; }
         if (K.spawnTest) { lg("bungee spawn test: already at the crest walkway"); next(P_BSPAWN); return; }
@@ -629,17 +636,39 @@ void portArkCheckTick(void)
             return;
         }
         if (K.sub == 2) {
+            /* North rim, same proven recipe as shaft1_drop: a -50 deg stance 22 units
+             * north hit the near 671 wall and read as a lid. From the lip at -72 the
+             * centre of the hole shows receding walls and the distant vent floor. */
+            extern void portArkAuditEye(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz);
+            extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
             if (shotBusy()) return;
-            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z + 22.0f, NULL))
+            portArkAuditEye(0, 0, 0, 0, 0, 0, 0);
+            portArkDebugHold(0, 0, 0, 0);
+            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 3.0f, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
-            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = -50.0f;
+            face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
             g_CurrentPlayer->speedverta = 0.0f;
+            g_CurrentPlayer->vv_verta = -72.0f;
             if (K.t < 50) return;
-            shot("rudi_after"); K.sub = 4; K.t = 0; return;
+            shot("rudi_after"); K.sub = 5; K.t = 0; return;
+        }
+        if (K.sub == 5) {
+            /* Steeper look down from the same plate rim (straight-down / top-down frame). */
+            if (shotBusy()) return;
+            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 3.0f, NULL))
+                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
+            g_CurrentPlayer->speedverta = 0.0f;
+            g_CurrentPlayer->vv_verta = -80.0f;
+            if (K.t < 40) return;
+            shot("rudi_topdown"); K.sub = 4; K.t = 0; return;
         }
         if (K.sub == 4) {
+            extern void portArkAuditEye(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz);
+            extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
             if (shotBusy()) return;
+            portArkAuditEye(0, 0, 0, 0, 0, 0, 0);
+            portArkDebugHold(0, 0, 0, 0);
             /* south of the hole, looking north: open shaft, plate on the ledge to +X */
             if (!placeAt(8.0f, ARK_PT + 20.0f, ARK_PLAT_Z - 22.0f, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
@@ -674,15 +703,20 @@ void portArkCheckTick(void)
         if (K.t > 14 * TPS) { issue("shaft drop did not start"); finish("drop"); }
         return;
     case P_DROP:
-        if (st == 2) { g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->vv_verta = -80.0f; }
-        if (K.midShot == 0 && K.t > 42 && !shotBusy()) {
-            g_CurrentPlayer->vv_verta = -85.0f;
-            g_CurrentPlayer->vv_theta = 90.0f;   /* look down toward the west vent mouth */
+        /* Late in the drop (~50 auth above the vent floor) a -80 look still
+         * threads the well and shows the distant floor; earlier mid-height
+         * looks at -72/-84 hit a side wall and filled the frame. */
+        if (K.midShot <= 1) {
+            g_CurrentPlayer->vv_verta = -80.0f;
             g_CurrentPlayer->speedverta = 0.0f;
             g_CurrentPlayer->speedtheta = 0.0f;
+        }
+        if (K.midShot == 0 && K.t > 64 && !shotBusy()) {
             shot("rudi_midshaft"); K.midShot = 1; return;
         }
+        if (st == 2 && K.midShot >= 2) { g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->vv_verta = -80.0f; }
         if (K.midShot == 1 && !shotBusy()) { shot("shaft1_midfall"); K.midShot = 2; }
+        if (getenv("GE_ARK_DEPTHSHOTS") && K.midShot >= 2 && !shotBusy()) { finish("depth shots"); return; }
         if (st == 2) { if (K.t > 10 * TPS) { issue("shaft drop: still falling after 10 s"); finish("drop"); } return; }
         if (!done[2]) { issue("shaft drop: ended without landing"); finish("drop"); return; }
         if (K.sub == 0) {
