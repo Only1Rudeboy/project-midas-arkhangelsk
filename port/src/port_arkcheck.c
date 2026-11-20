@@ -1176,15 +1176,15 @@ void portArkCheckTick(void)
         return; }
     case P_FLICK: {
         /* v0.2.10 flicker sequences: Bond on the ledge, eye at stand height, looking at the plate centre from 4
-         * sides at 7 distances (steep 8 .. shallow 200 auth), each pose 8 frames while he strafes 0.08 auth per
+         * sides + 4 diagonals at 6 distances (steep 8 .. shallow 64 auth, the ledge ends there), each pose 8 frames while he strafes 0.08 auth per
          * frame across the view - z-fighting / texture swimming shows as frame-to-frame sparkle on the plate,
          * rim, bolts or floor edge (tools: flickcheck.py). Bolted plate first, then the plate resting on the ledge. */
         extern s32 portArkHatchPush(void);
-        static const f32 kD[] = { 8, 15, 30, 45, 60, 110, 200 };
-        static const f32 kDir[4][2] = { { 1, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 } };
-        static const char *kDirN[4] = { "E", "N", "S", "W" };
+        static const f32 kD[] = { 8, 15, 30, 45, 55, 64 };   /* the stock ledge is x -50..50, z -329..-242: 64 on the diagonal ~ 31 deg */
+        static const f32 kDir[8][2] = { { 1, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 }, { 0.75f, 0.66f }, { 0.75f, -0.66f }, { -0.75f, 0.66f }, { -0.75f, -0.66f } };
+        static const char *kDirN[8] = { "E", "N", "S", "W", "NE", "SE", "NW", "SW" };
         enum { ND = sizeof kD / sizeof kD[0], NF = 8 };
-        s32 nb = ND * 4, nr = 3, nu = 7, n = nb + nr + nu;
+        s32 nb = ND * 8, nr = 3, nu = 7, n = nb + nr + nu;
         if (K.sub == 0) {
             char p[700]; snprintf(p, sizeof p, "%sflick.txt", K.dir); K.fLog = fopen(p, "w");
             K.fpose = getenv("GE_ARK_FLICKUP") ? nb : 0; K.fframe = 0; K.sub = 1; K.t = 0; return;
@@ -1193,7 +1193,7 @@ void portArkCheckTick(void)
         if (K.fpose >= n) { K.magenta = 0; if (K.fLog) fclose(K.fLog); K.fLog = NULL; lg("flicker: %d poses x %d frames", n, NF); finish("flicker sequences complete"); return; }
         {
             s32 i = K.fpose, di, ri; f32 d, ux, uz, x, z, st; char nm[64];
-            if (i < nb) { di = i % 4; ri = i / 4; d = kD[ri]; }
+            if (i < nb) { di = i % 8; ri = i / 8; d = kD[ri]; }
             else { /* plate at rest on the ledge (pushed aside): 3 poses around it */
                 di = (i - nb) % 4; d = (i - nb) == 0 ? 12 : (i - nb) == 1 ? 30 : 80;
                 if (K.sub == 1 && !portArkHatchIsOpen()) { portArkHatchPush(); if (K.t > 8 * TPS) { issue("flicker: plate did not open"); K.fpose = n; } return; }
@@ -1227,12 +1227,15 @@ void portArkCheckTick(void)
                 ux = vx * cosf(a) - vz * sinf(a); uz = vx * sinf(a) + vz * cosf(a);
                 di = 0;
             }
-            if (i < nb && di == 3 && d > 45) { K.fpose++; K.fframe = 0; K.sub = 1; K.t = 0; return; }   /* the ledge ends 50 west of the plate */
+            if (0) { K.fpose++; K.fframe = 0; K.sub = 1; K.t = 0; return; }   /* the ledge ends 50 west of the plate */
             st = (K.fframe - NF / 2) * 0.08f;
             {   f32 cx = ARK_PLAT_X, cz = ARK_PLAT_Z;
                 if (i >= nb) { extern void portArkPlateRestXZ(f32 *x, f32 *z); portArkPlateRestXZ(&cx, &cz); }
                 x = cx + ux * d - uz * st; z = cz + uz * d + ux * st;
-                placeAt(x, ARK_PT + 20.0f, z, NULL);
+                {   f32 fl = 0;
+                    if (!placeAt(x, ARK_PT + 20.0f, z, &fl) || fabsf(fl - ARK_PT) > 1.0f) {   /* off the ledge: no such view */
+                        if (K.fframe == 0) lg("flicker: pose %s %.0f off the ledge (floor %.1f) - skipped", i < nb ? kDirN[di] : "rest", d, fl);
+                        K.fpose++; K.fframe = 0; K.sub = 1; K.t = 0; return; } }
                 face(cx, ARK_PT, cz); }
             g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
             if (K.sub == 1) { K.sub = 2; K.t = 0; return; }   /* settle one tick */
