@@ -828,10 +828,12 @@ static void dropTrace(const char *what, f32 x, f32 y, f32 z)
 /* verification still: hold the RT_DROP pose of tick t (t < 0: off). Bond stays frozen there, camera free (verta /
  * theta set by the caller); runs the identical pose / stan code as the live drop. */
 static s32 s_still = -1;
+static f32 s_stillH;   /* v0.2.12b diag: still pose this far above the plate (feet), t must be 0 */
+void portArkDropStillH(f32 h) { s_stillH = h; }
 void portArkDropStill(s32 t, f32 ax, f32 az)
 {
     s_still = t;
-    if (t >= 0) { R.a[0] = ax; R.a[1] = ARK_PT; R.a[2] = az; R.b[0] = ARK_PLAT_X; R.b[1] = ARK_VENT_FLOOR; R.b[2] = ARK_PLAT_Z; R.v0[0] = R.v0[1] = 0; }
+    if (t >= 0) { R.a[0] = ax; R.a[1] = ARK_PT + (t == 0 ? s_stillH : 0.0f); R.a[2] = az; R.b[0] = ARK_PLAT_X; R.b[1] = ARK_VENT_FLOOR; R.b[2] = ARK_PLAT_Z; R.v0[0] = R.v0[1] = 0; }
 }
 static void dropStillApply(void)
 {
@@ -1319,9 +1321,19 @@ void portArkForceShaftRooms(void)
     inwell = (cam == ARK_R_SHAFT1 || cam == vent);
     sc = get_room_data_float2();
     ex = g_CurrentPlayer->field_3C4 / sc; ey = g_CurrentPlayer->field_3C8 / sc; ez = g_CurrentPlayer->field_3CC / sc;
-    if (sideOf(cam) == 0 && hatchOpen() && fabsf(ex - ARK_PLAT_X) < ARK_HOLE_X + 6.0f && fabsf(ez - ARK_PLAT_Z) < ARK_HOLE_Z + 6.0f
-        && ey > ARK_PT - 2.0f && ey < ARK_PT + 120.0f)
-        s_ventFromDam = 1;
+    /* v0.2.12b: F13 whenever a line of sight through the open hole can reach below the seam (CAPY), at ANY eye
+     * height. Before, the eye had to be within 120 of the plate: falling / looking down from higher up drew shaft 1
+     * without F13, so the well ended in a clear-colour (sky) patch at the seam that vanished only on the way in.
+     * From eye height h above the plate at horizontal offset d from the hole centre, the deepest point seen on the
+     * far wall is h * 2 * HOLE / (d - HOLE) below the plate -> F13 can show while d < HOLE + 2 * HOLE * h / (PT - CAPY)
+     * (per axis, + 4 margin). Inside that cone the ledge still hides F13's crawl duct (it runs out under the ledge). */
+    if (sideOf(cam) == 0 && hatchOpen() && ey > ARK_PT - 2.0f) {
+        f32 h = ey - ARK_PT, D = ARK_PT - ARK_CAPY;
+        if (h < 0.0f) h = 0.0f;
+        if (fabsf(ex - ARK_PLAT_X) < ARK_HOLE_X + 2.0f * ARK_HOLE_X * h / D + 4.0f
+            && fabsf(ez - ARK_PLAT_Z) < ARK_HOLE_Z + 2.0f * ARK_HOLE_Z * h / D + 4.0f)
+            s_ventFromDam = 1;
+    }
     if (inwell || (sideOf(cam) == 0 && g_BgRoomInfo[ARK_LEDGE_ROOM].room_rendered)) {
         /* always (not only when missing): the portal walk adds shaft 1 clipped to the hole's screen rect, which
          * would cut the moss ring outside it; this widens the rect to the full view (bgRectOutersect) */
