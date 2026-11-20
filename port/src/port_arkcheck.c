@@ -72,7 +72,7 @@ static struct {
     s32 shotWait, shotsOk, shotsBlank, midShot, bolt, nBolts, walkT, laserShots, laserFail;
     s32 dsPick[3], dsN, dsK, dsSub, dsT, dsShots, dsPass; f32 dsA[3], dsB[3];
     s32 aimLogged, lspot;
-    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest, audit, film, filmN, filmAt, sceneTest, sceneFail, sceneShot;
+    s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest, audit, film, filmN, filmAt, sceneTest, sceneFail, sceneShot, sceneHold;
     char issueText[40][200];
     f32 tgt[3];
 } K;
@@ -470,30 +470,63 @@ static s32 filmSceneTick(void)
             return 0;
         }
         lg("film scene: 4 remote mines planted (pads/tanks)");
-        if (!placeAt(1920.0f, -6725.6f + 40.0f, -900.0f, NULL))
-            issue("film scene: no floor at the cart");
-        face(1850.0f, -6700.0f, -1100.0f);
-        K.sub = 11; K.t = 0; K.sceneShot = 0; return 0;
+        {
+            f32 px, py, pz, lx, ly, lz;
+            portArkSceneGetPeek(&px, &py, &pz);
+            if (!placeAt(px, py, pz, NULL))
+                issue("film scene: no floor at the peek/cover");
+            portArkSceneGetLook(ARKSC_LOOK_GROUP, &lx, &ly, &lz);
+            face(lx, ly, lz);
+        }
+        K.sub = 11; K.t = 0; K.sceneShot = 0; K.sceneHold = 0; return 0;
     case 11:
         if (shotBusy()) return 0;
-        face(1850.0f, -6700.0f, -1100.0f);
+        {
+            f32 lx, ly, lz;
+            portArkSceneGetLook(ARKSC_LOOK_GROUP, &lx, &ly, &lz);
+            face(lx, ly, lz);
+        }
+        if (K.sceneHold > 0) { K.sceneHold -= 1; return 0; }
         if (portArkSceneHasEvent("alec_caught") && K.sceneShot == 0) { shot("scene_cover"); K.sceneShot = 1; return 0; }
         if (portArkSceneHasEvent("guard_shot") && K.sceneShot == 1) { shot("scene_guard_shot"); K.sceneShot = 2; return 0; }
-        if (portArkSceneHasEvent("ourumov_kills_guard") && K.sceneShot == 2) { shot("scene_ourumov_kills"); K.sceneShot = 3; return 0; }
-        if (portArkSceneHasEvent("countdown_n") && K.sceneShot == 3) { shot("scene_countdown"); K.sceneShot = 4; return 0; }
-        if (portArkSceneHasEvent("alec_shot") && K.sceneShot >= 4) { K.sub = 12; K.t = 0; return 0; }
+        if (portArkSceneHasEvent("ourumov_kills_guard") && K.sceneShot == 2) { shot("scene_ourumov_kills"); K.sceneShot = 3; K.sceneHold = 10; return 0; }
+        if (portArkSceneHasEvent("countdown_n") && K.sceneShot == 3) { K.sceneHold = 70; K.sceneShot = 30; return 0; }
+        if (K.sceneShot == 30 && K.sceneHold <= 0) { shot("scene_countdown"); K.sceneShot = 4; return 0; }
+        if (portArkSceneHasEvent("alec_shot") && K.sceneShot >= 4 && K.sceneShot != 30) { K.sub = 12; K.t = 0; K.sceneHold = 0; return 0; }
         if (K.t > 20 * TPS) { issue("film scene: did not reach alec_shot in 20 s (events 0x path, shot %d)", K.sceneShot); return -1; }
         return 0;
     case 12:
         if (shotBusy()) return 0;
         if (!portArkSceneHasEvent("mine_detonated")) { portArkSceneTestDetonate(); return 0; }
         if (portArkSceneHasEvent("guards_look_around") && !portArkSceneHasEvent("fuse_hit")) {
-            face(1780.0f, -6580.0f, -1080.0f);
+            f32 lx, ly, lz;
+            portArkSceneGetLook(ARKSC_LOOK_GROUP, &lx, &ly, &lz);
+            face(lx, ly, lz);
+            /* Rack sits in the group look; keep that frame for before / fall / after. */
+            if (K.sceneShot < 5) { shot("scene_barrels_before"); K.sceneShot = 5; K.sceneHold = 6; return 0; }
+            if (K.sceneHold > 0) { K.sceneHold -= 1; return 0; }
             portArkSceneTestHitFuse();
             return 0;
         }
+        if (portArkSceneHasEvent("fuse_hit") && !portArkSceneHasEvent("door_open")) {
+            f32 lx, ly, lz, u = portArkSceneBarrelU();
+            portArkSceneGetLook(ARKSC_LOOK_GROUP, &lx, &ly, &lz);
+            face(lx, ly, lz);
+            if (u >= 0.35f && u <= 0.80f && K.sceneShot < 6) {
+                shot("scene_barrels_fall"); K.sceneShot = 6; return 0;
+            }
+            return 0;
+        }
         if (portArkSceneHasEvent("door_open")) {
-            if (K.sceneShot < 5) { shot("scene_barrels_door"); K.sceneShot = 5; return 0; }
+            f32 lx, ly, lz;
+            portArkSceneGetLook(ARKSC_LOOK_GROUP, &lx, &ly, &lz);
+            face(lx, ly, lz);
+            if (K.sceneShot < 7) {
+                if (K.sceneHold == 0) { K.sceneHold = 8; return 0; }
+                K.sceneHold -= 1;
+                if (K.sceneHold > 0) return 0;
+                shot("scene_barrels_after"); K.sceneShot = 7; return 0;
+            }
             lg("film scene: door_open reached");
             return 1;
         }

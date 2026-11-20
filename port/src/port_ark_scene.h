@@ -24,6 +24,31 @@
 #define ARKSC_NRING         4
 #define ARKSC_NBARREL       4
 
+/* Host / authored units. 100 auth ≈ 4.3 m. Bond peeks from ~6.2 m north of the group. */
+#define ARKSC_HALL_Y        (-6725.6f)
+#define ARKSC_PEEK_X        1865.0f
+#define ARKSC_PEEK_Z        (-955.0f)
+#define ARKSC_CART_X        1800.0f
+#define ARKSC_CART_Z        (-990.0f)
+#define ARKSC_ALEC_X        1888.0f
+#define ARKSC_ALEC_Z        (-1100.0f)
+#define ARKSC_OURU_X        1838.0f
+#define ARKSC_OURU_Z        (-1100.0f)
+#define ARKSC_SHOOT_X       1865.0f
+#define ARKSC_SHOOT_Z       (-1070.0f)
+#define ARKSC_RACK_X        1845.0f
+#define ARKSC_RACK_Z        (-1065.0f)
+#define ARKSC_LOOK_X        1863.0f
+#define ARKSC_LOOK_Z        (-1100.0f)
+#define ARKSC_COVER_R       70.0f
+
+enum {
+    ARKSC_LOOK_GROUP = 0,
+    ARKSC_LOOK_RACK,
+    ARKSC_LOOK_FALL,
+    ARKSC_LOOK_LAND
+};
+
 void portArkSceneTick(void);
 s32  portArkSceneDoorsLocked(void);
 s32  portArkSceneAlecCaught(void);
@@ -38,5 +63,8 @@ void portArkSceneTestHitFuse(void);
 void portArkSceneTestFail(const char *kind);
 void portArkSceneTestReset(void);
 s32  portArkScenePhase(void);
+void portArkSceneGetPeek(f32 *x, f32 *y, f32 *z);
+void portArkSceneGetLook(s32 which, f32 *x, f32 *y, f32 *z);
+f32  portArkSceneBarrelU(void);
 
 #endif

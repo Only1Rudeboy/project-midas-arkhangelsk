@@ -38,6 +38,7 @@ extern void chrStopFiring(ChrRecord *self);
 extern void hudmsgTopShow(char *text);
 extern s32 objIsHealthy(ObjectRecord *obj);
 extern void modelSetScale(Model *model, f32 scale);
+extern void matrix_scalar_multiply(f32 scalar, f32 *matrix);
 extern f32 modelGetAnimEndFrame(Model *model);
 extern f32 modelGetAnimFrame(Model *model);
 extern ModelAnimation *objecthandlerGetModelAnim(Model *model);
@@ -46,24 +47,28 @@ extern ModelAnimation *objecthandlerGetModelAnim(Model *model);
 #define TPS 60
 #define SC() get_room_data_float2()
 
-/* Hall floor (authored / host units), same space as arkcheck placeAt. */
-#define HALL_Y     (-6725.6f)
-#define CART_X     1920.0f
-#define CART_Z     (-900.0f)
-#define ALEC_X     1850.0f
-#define ALEC_Z     (-1080.0f)
-#define OURU_X     1850.0f
-#define OURU_Z     (-1120.0f)
-#define SHOOT_X    1900.0f
-#define SHOOT_Z    (-1040.0f)
-#define RACK_X     1780.0f
-#define RACK_Z     (-1080.0f)
-#define FUSE_Y     (-6580.0f)
+/* Hall / staging (host units) come from port_ark_scene.h. */
+#define HALL_Y     ARKSC_HALL_Y
+#define PEEK_X     ARKSC_PEEK_X
+#define PEEK_Z     ARKSC_PEEK_Z
+#define CART_X     ARKSC_CART_X
+#define CART_Z     ARKSC_CART_Z
+#define ALEC_X     ARKSC_ALEC_X
+#define ALEC_Z     ARKSC_ALEC_Z
+#define OURU_X     ARKSC_OURU_X
+#define OURU_Z     ARKSC_OURU_Z
+#define SHOOT_X    ARKSC_SHOOT_X
+#define SHOOT_Z    ARKSC_SHOOT_Z
+#define RACK_X     ARKSC_RACK_X
+#define RACK_Z     ARKSC_RACK_Z
+#define FUSE_Y     (ARKSC_HALL_Y + 58.0f)   /* on top of the mid-height stack, in the peek look */
 #define DOOR_X     1835.7f
 #define DOOR_Z     (-1269.3f)
 #define BELT_X     1565.7f
 #define BELT_Z     (-1269.0f)
-#define COVER_R    90.0f
+#define COVER_R    ARKSC_COVER_R
+#define LOOK_X     ARKSC_LOOK_X
+#define LOOK_Z     ARKSC_LOOK_Z
 
 /* Stock Ourumov pistol set (Silo / Frigate / Depot / Train AI PlayAnimation).
  * Statue AI 1042 (body 10) is dialogue/walk and does not itself play these;
@@ -90,8 +95,8 @@ static const f32 kTank[ARKSC_NTANK][2] = {
     { 2061.4f, -1195.5f }, { 2135.8f, -1195.5f }
 };
 static const f32 kRing[ARKSC_NRING][2] = {
-    { 1780.0f, -1050.0f }, { 1920.0f, -1050.0f },
-    { 1780.0f, -1140.0f }, { 1920.0f, -1140.0f }
+    { 1815.0f, -1075.0f }, { 1910.0f, -1075.0f },
+    { 1815.0f, -1130.0f }, { 1910.0f, -1130.0f }
 };
 
 static struct {
@@ -184,24 +189,66 @@ static ModelAnimation *stockAnim(s32 id)
     return (ModelAnimation *)animation_table_ptrs1[id];
 }
 
+static void pinFeet(ChrRecord *c)
+{
+    if (c && c->model && c->prop) setsuboffset(c->model, &c->prop->pos);
+}
+
+/* loop=1: freeze after the opening step (aimed / standing hold). loop=2: play and loop. loop=0: one-shot.
+ * Do not snap to the last frame: many stock clips end with a large root drop that buries the mesh
+ * or blows a huge polygon across the camera. noTranslate keeps the feet on the spawn tile. */
 static void playAnim(ChrRecord *c, s32 id, s32 loop, f32 speed)
 {
     ModelAnimation *a;
+    f32 end, hold;
     if (!c || !c->model) return;
     a = stockAnim(id);
     if (!a) return;
     chrStopFiring(c);
     modelSetAnimation(c->model, a, 0, 0.0f, speed, 16.0f);
-    if (loop) portAnimExtStartLoop(c->model, a);
+    end = modelGetAnimEndFrame(c->model);
+    if (loop == 1 && end > 2.0f) {
+        hold = end * 0.55f;
+        if (hold < 8.0f && end > 8.0f) hold = 8.0f;
+        if (hold > end - 2.0f) hold = end * 0.5f;
+        modelSetAnimation(c->model, a, 0, hold, 0.0f, 0.0f);
+    } else if (loop == 2)
+        portAnimExtStartLoop(c->model, a);
     c->chrflags &= ~CHRFLAG_02000000;
     c->actiontype = ACT_ANIM;
     c->act_anim.unk02c = 0;
-    c->act_anim.holdLastFrame = loop ? 1 : 1;
+    c->act_anim.holdLastFrame = 1;
+    c->act_anim.playSfx = 0;
+    c->act_anim.idleOnEnd = 0;
+    c->act_anim.noTranslate = (loop == 1) ? 1 : 0;
+    c->sleep = 0;
+}
+
+/* Freeze a character at a fraction of the clip (kneeling surrender, not a collapse). */
+static void playAnimFrac(ChrRecord *c, s32 id, f32 frac)
+{
+    ModelAnimation *a;
+    f32 end, frame;
+    if (!c || !c->model) return;
+    a = stockAnim(id);
+    if (!a) return;
+    chrStopFiring(c);
+    modelSetAnimation(c->model, a, 0, 0.0f, 0.5f, 16.0f);
+    end = modelGetAnimEndFrame(c->model);
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    frame = end * frac;
+    modelSetAnimation(c->model, a, 0, frame, 0.0f, 0.0f);
+    c->chrflags &= ~CHRFLAG_02000000;
+    c->actiontype = ACT_ANIM;
+    c->act_anim.unk02c = 0;
+    c->act_anim.holdLastFrame = 1;
     c->act_anim.playSfx = 0;
     c->act_anim.idleOnEnd = 0;
     c->act_anim.noTranslate = 1;
     c->sleep = 0;
 }
+
 
 static void faceYaw(ChrRecord *c, f32 yaw)
 {
@@ -255,7 +302,7 @@ static ChrRecord *spawnChr(s32 body, s32 chrnum, f32 x, f32 z, f32 yaw, s32 pad)
         return NULL;
     }
     pos.x = x * s;
-    pos.y = fy;
+    pos.y = fy + 22.0f * s; /* idle/noTranslate clips a pelvis-rooted mesh at mid-shin otherwise */
     pos.z = z * s;
     np = chrSpawnAtCoord(body, -1, &pos, t, yaw, (AIListRecord *)kSceneAi, 0x10);
     if (!np || !np->chr) {
@@ -296,15 +343,23 @@ static ObjectRecord *spawnObj(s32 propid, f32 x, f32 y, f32 z, f32 yaw, s32 pad,
     memset(obj, 0, sizeof *obj);
     obj->type = PROPDEF_PROP;
     obj->obj = (s16)propid;
-    obj->pad = (s16)pad;
+    obj->pad = -1; /* no pad bbox (864+ would scale drums to room size) */
     obj->flags = PROPFLAG_00000100 | PROPFLAG_ENABLED;
-    if (!shootable) obj->flags2 = PROPFLAG2_00000004; /* treat as not a normal pickup */
+    obj->flags2 = PROPFLAG2_NOFALL;
+    if (!shootable) obj->flags2 |= PROPFLAG2_00000004; /* not a normal pickup */
     obj->maxdamage = shootable ? 1.0f : 9999.0f;
     obj->damage = 0.0f;
     p = objInitWithAutoModel(obj);
     if (!p) {
         printf(ARK ": objInit failed prop %d pad %d\n", propid, pad);
         return NULL;
+    }
+    /* PitemZ scale 0.1 is a ~14 m drum here (header radius ~745 * 0.1 live).
+     * Multiply by SC() (~0.23) and a further 0.3 so a drum is about 1 m tall. */
+    if (obj->model) {
+        f32 sc = PitemZ_entries[propid].scale * SC() * 0.30f;
+        if (sc < 0.003f) sc = 0.003f;
+        modelSetScale(obj->model, sc);
     }
     t = tileAt(x, HALL_Y + 80.0f, z, &fy);
     pos.x = x * s;
@@ -315,8 +370,32 @@ static ObjectRecord *spawnObj(s32 propid, f32 x, f32 y, f32 z, f32 yaw, s32 pad,
     matrix_4x4_set_identity(&mtx);
     matrix_4x4_set_rotation_around_y(yaw, &mtx);
     objChangeShading(obj, &pos, &mtx, t);
+    if (t) {
+        p->stan = t;
+        p->rooms[0] = (u8)t->room;
+        p->rooms[1] = 0xff;
+        chrpropRegisterRooms(p);
+    }
     chrpropActivateThisFrame(p);
     chrpropEnable(p);
+    /* model->scale is reset to PitemZ 0.1 on render; bake the size into the mtx.
+     * 0.05 * (0.1 default / 0.1) gives a ~0.7 m drum (0.1 alone is ~14 m). */
+    {
+        f32 sc = 0.05f;
+        memset(&mtx, 0, sizeof mtx);
+        matrix_4x4_set_identity(&mtx);
+        matrix_4x4_set_rotation_around_y(yaw, &mtx);
+        matrix_scalar_multiply(sc, mtx.m[0]);
+        objChangeShading(obj, &pos, &mtx, t);
+        if (obj->model) modelSetScale(obj->model, PitemZ_entries[propid].scale);
+        printf(ARK ": prop %d mtx-scale %.4f (pitemz %.4f)\n", propid, sc,
+               PitemZ_entries[propid].scale);
+    }
+    if (p->rooms[0] == 0 || p->rooms[0] == 0xff)
+        printf(ARK ": prop %d pad %d has no room (stan %p)\n", propid, pad, (void *)t);
+    else
+        printf(ARK ": prop %d pad %d room %d at %.0f %.0f %.0f\n",
+               propid, pad, (s32)p->rooms[0], x, y, z);
     return obj;
 }
 
@@ -329,11 +408,11 @@ static void moveObj(ObjectRecord *obj, f32 x, f32 y, f32 z)
     f32 fy = 0;
     if (!obj || !obj->prop) return;
     pos.x = x * s; pos.y = y * s; pos.z = z * s;
-    t = obj->prop->stan;
-    if (!t) t = tileAt(x, y + 40.0f, z, &fy);
+    t = tileAt(x, HALL_Y + 80.0f, z, &fy);
+    if (!t) t = obj->prop->stan;
     memset(&mtx, 0, sizeof mtx);
     matrix_4x4_set_identity(&mtx);
-    matrix_4x4_copy(&obj->mtx, &mtx);
+    matrix_scalar_multiply(0.05f, mtx.m[0]);
     objChangeShading(obj, &pos, &mtx, t);
 }
 
@@ -342,70 +421,98 @@ static void spawnProps(void)
     s32 i;
     if (S.props) return;
     S.props = 1;
-    /* Cart: wooden table frame + gas barrels. */
-    S.cart[0] = spawnObj(PROP_WOODEN_TABLE1, CART_X, HALL_Y + 8.0f, CART_Z, 0.0f, ARKSC_PAD_CART, 0);
-    S.cart[1] = spawnObj(PROP_GASBARREL, CART_X - 12.0f, HALL_Y + 20.0f, CART_Z - 8.0f, 0.2f, ARKSC_PAD_CART, 0);
-    S.cart[2] = spawnObj(PROP_GASBARREL, CART_X + 12.0f, HALL_Y + 20.0f, CART_Z - 8.0f, -0.2f, ARKSC_PAD_CART, 0);
-    S.cart[3] = spawnObj(PROP_GASBARRELS, CART_X, HALL_Y + 20.0f, CART_Z + 14.0f, 1.57f, ARKSC_PAD_CART, 0);
-    /* Rack: missile rack + oil drums that will fall. */
-    S.rack = spawnObj(PROP_MISSILE_RACK, RACK_X, HALL_Y + 10.0f, RACK_Z, 1.57f, ARKSC_PAD_RACK, 0);
+    /* Cart: low crate bed + a tight cluster of upright gas bottles to Bond's right
+     * (west of the peek). No table or other large untextured face in front of the lens. */
+    {
+        /* Textured oil drums stand in for the film's gas bottles.
+         * Do not use PROP_GASBARREL / PROP_GASBARRELS / PROP_WOODEN_TABLE1:
+         * those are untextured white/grey faces that filled the cover frame. */
+        static const s32 kBotProp[5] = {
+            PROP_OIL_DRUM1, PROP_OIL_DRUM2, PROP_OIL_DRUM3, PROP_OIL_DRUM5, PROP_OIL_DRUM6
+        };
+        static const f32 kBot[5][3] = {
+            { -10.0f, -8.0f,  0.15f },
+            {   0.0f, -9.0f, -0.10f },
+            {  10.0f, -7.0f,  0.20f },
+            {  -6.0f,  7.0f, -0.25f },
+            {   6.0f,  8.0f,  0.05f }
+        };
+        S.cart[0] = spawnObj(PROP_WOOD_SM_CRATE4, CART_X, HALL_Y + 4.0f, CART_Z, 0.0f, ARKSC_PAD_CART, 0);
+        for (i = 0; i < 5; i++)
+            S.cart[i + 1] = spawnObj(kBotProp[i],
+                CART_X + kBot[i][0], HALL_Y + 28.0f, CART_Z + kBot[i][1],
+                kBot[i][2], ARKSC_PAD_CART, 0);
+    }
+    /* Rack: a small crate frame + oil drums stacked at mid height (visible from cover). */
+    S.rack = spawnObj(PROP_METAL_CRATE1, RACK_X, HALL_Y + 6.0f, RACK_Z, 0.4f, ARKSC_PAD_RACK, 0);
     for (i = 0; i < ARKSC_NBARREL; i++) {
         f32 x = RACK_X + (i % 2) * 18.0f - 9.0f;
-        f32 y = HALL_Y + 80.0f + (i / 2) * 30.0f;
-        f32 z = RACK_Z + (i / 2) * 16.0f - 8.0f;
-        S.barrel[i] = spawnObj(PROP_OIL_DRUM1 + (i % 3), x, y, z, 0.1f * i, ARKSC_PAD_RACK, 0);
+        f32 y = HALL_Y + 18.0f + (i / 2) * 24.0f;
+        f32 z = RACK_Z + (i / 2) * 14.0f - 7.0f;
+        S.barrel[i] = spawnObj(PROP_OIL_DRUM1 + (i % 3), x, y, z, 0.15f * i, ARKSC_PAD_RACK, 0);
         S.barrel0[i][0] = x; S.barrel0[i][1] = y; S.barrel0[i][2] = z;
-        /* land on the ring (short curve onto the guards) */
+        /* land on the standing ring */
         S.barrel1[i][0] = kRing[i][0];
-        S.barrel1[i][1] = HALL_Y + 12.0f;
+        S.barrel1[i][1] = HALL_Y + 14.0f;
         S.barrel1[i][2] = kRing[i][1];
     }
-    /* Shootable fuse / bracket: a hatch bolt, own tag (pad 866), not a barrel. */
+    /* Shootable fuse / bracket sits on the top of the stack, own tag (pad 866). */
     S.fuse = spawnObj(PROP_HATCHBOLT, RACK_X, FUSE_Y, RACK_Z, 0.0f, ARKSC_PAD_FUSE, 1);
     if (S.fuse) {
         S.fuse->maxdamage = 1.0f;
         S.fuse->damage = 0.0f;
         S.fuse->flags2 &= ~PROPFLAG2_00000004;
+        S.fuse->flags2 |= PROPFLAG2_NOFALL;
         printf(ARK ": fuse/bracket tagged pad %d at %.0f %.0f %.0f\n", ARKSC_PAD_FUSE, RACK_X, FUSE_Y, RACK_Z);
     }
-    printf(ARK ": kitbash cart + rack placed (stock table/barrels + rack/drums + hatch-bolt fuse)\n");
+    printf(ARK ": kitbash cart (crate + gas bottles) and drum rack placed\n");
+    if (S.cart[1] && S.cart[1]->prop)
+        printf(ARK ": cart bottle 0 at %.0f %.0f %.0f\n",
+               S.cart[1]->prop->pos.x / SC(), S.cart[1]->prop->pos.y / SC(), S.cart[1]->prop->pos.z / SC());
+    if (S.barrel[0] && S.barrel[0]->prop)
+        printf(ARK ": rack drum 0 at %.0f %.0f %.0f\n",
+               S.barrel[0]->prop->pos.x / SC(), S.barrel[0]->prop->pos.y / SC(), S.barrel[0]->prop->pos.z / SC());
 }
 
 static void spawnCast(void)
 {
     s32 i;
-    f32 yawN = 0.0f; /* face +Z (north, toward the cart) */
+    /* Profile staging: Ourumov aims east at Alec, readable from the peek. */
     if (S.chrs) return;
     S.chrs = 1;
-    S.ouru = spawnChr(BODY_Ourumov, ARKSC_CHR_OURUMOV, OURU_X, OURU_Z, yawN, ARKSC_PAD_OURUMOV);
-    S.alec = spawnChr(BODY_Trevelyan_006, ARKSC_CHR_ALEC, ALEC_X, ALEC_Z, 3.14159f, ARKSC_PAD_ALEC); /* face Ourumov (south) */
+    /* Profile to the camera: Ourumov (west) aims east at Alec. */
+    S.ouru = spawnChr(BODY_Ourumov, ARKSC_CHR_OURUMOV, OURU_X, OURU_Z,
+                      atan2f(ALEC_X - OURU_X, ALEC_Z - OURU_Z), ARKSC_PAD_OURUMOV);
+    S.alec = spawnChr(BODY_Trevelyan_006, ARKSC_CHR_ALEC, ALEC_X, ALEC_Z,
+                      atan2f(OURU_X - ALEC_X, OURU_Z - ALEC_Z), ARKSC_PAD_ALEC);
     S.shooter = spawnChr(BODY_Russian_Infantry, ARKSC_CHR_SHOOTER, SHOOT_X, SHOOT_Z,
-                         atan2f(CART_X - SHOOT_X, CART_Z - SHOOT_Z), ARKSC_PAD_SHOOTER);
+                         atan2f(PEEK_X - SHOOT_X, PEEK_Z - SHOOT_Z), ARKSC_PAD_SHOOTER);
     for (i = 0; i < ARKSC_NRING; i++) {
-        f32 yaw = atan2f(OURU_X - kRing[i][0], OURU_Z - kRing[i][1]);
+        f32 yaw = atan2f(LOOK_X - kRing[i][0], LOOK_Z - kRing[i][1]);
         S.ring[i] = spawnChr(i & 1 ? BODY_Russian_Soldier : BODY_Russian_Infantry,
                              ARKSC_CHR_RING0 + i, kRing[i][0], kRing[i][1], yaw, ARKSC_PAD_RING0 + i);
-        if (S.ring[i]) playAnim(S.ring[i], ANIM_idle, 1, 0.5f);
+        if (S.ring[i]) playAnim(S.ring[i], ANIM_idle, 2, 0.5f); /* looping stand, not a frozen last frame */
     }
     armChr(S.ouru, PROP_CHRTT33, ITEM_TT33);
     armChr(S.shooter, PROP_CHRKALASH, ITEM_AK47);
     for (i = 0; i < ARKSC_NRING; i++) if (S.ring[i]) armChr(S.ring[i], PROP_CHRKALASH, ITEM_AK47);
     if (S.ouru) {
-        playAnim(S.ouru, ANIM_OURU_DRAW, 0, 0.5f);
+        playAnim(S.ouru, ANIM_OURU_STAND, 1, 0.5f); /* stock 105 held after the step, feet pinned */
         faceAt(S.ouru, ALEC_X, ALEC_Z);
     }
-    if (S.alec) playAnim(S.alec, ANIM_surrendering_armed, 1, 0.5f);
-    if (S.shooter) playAnim(S.shooter, ANIM_idle, 1, 0.5f);
+    if (S.alec) {
+        playAnimFrac(S.alec, ANIM_surrendering_armed, 0.45f);
+        faceAt(S.alec, OURU_X, OURU_Z);
+    }
+    if (S.shooter) playAnim(S.shooter, ANIM_idle, 2, 0.5f);
     printf(ARK ": cast on pads %d-%d (Ourumov, Alec, shooter, %d ring guards)\n",
            ARKSC_PAD_OURUMOV, ARKSC_PAD_RING0 + ARKSC_NRING - 1, ARKSC_NRING);
 }
 
 static void holdOurumovAim(void)
 {
-    if (S.ouru) {
-        playAnim(S.ouru, ANIM_OURU_STAND, 1, 0.5f);
-        faceAt(S.ouru, ALEC_X, ALEC_Z);
-    }
+    /* Do not replay anim 105 here: a second start walks Ourumov (or covers the camera). Just re-face Alec. */
+    if (S.ouru) faceAt(S.ouru, ALEC_X, ALEC_Z);
 }
 
 static void killChr(ChrRecord *c, s32 anim)
@@ -567,9 +674,9 @@ static void checkFails(void)
     if (S.phase == SC_CAUGHT && S.ticks > 3 * TPS && !S.failed) {
         static s32 wasIn;
         bondAuth(b);
-        if (nearXZ(b[0], b[2], CART_X, CART_Z, COVER_R)) wasIn = 1;
+        if (nearXZ(b[0], b[2], PEEK_X, PEEK_Z, COVER_R)) wasIn = 1;
         if (!wasIn) fail("miss_cover", "did not reach the cart in 3 seconds");
-        else if (!nearXZ(b[0], b[2], CART_X, CART_Z, COVER_R + 15.0f))
+        else if (!nearXZ(b[0], b[2], PEEK_X, PEEK_Z, COVER_R + 15.0f))
             fail("leave_cover", "left cover before alec_shot");
     }
     if (g_CurrentPlayer && (g_CurrentPlayer->bonddead || g_CurrentPlayer->bondhealth <= 0.0f) && S.phase < SC_DONE)
@@ -589,7 +696,7 @@ static void tickCaught(s32 dt)
         evlog(EV_GUARD_SHOT, "guard_shot");
         if (S.shooter) {
             playAnim(S.shooter, ANIM_fire_standing, 0, 0.5f);
-            faceAt(S.shooter, CART_X, CART_Z);
+            faceAt(S.shooter, PEEK_X, PEEK_Z);
         }
     }
     if (sec >= 6.5f && !(S.ev & EV_OURUMOV_KILLS)) {
@@ -600,27 +707,29 @@ static void tickCaught(s32 dt)
         }
         if (S.shooter) killChr(S.shooter, ANIM_death_head);
     }
-    if (sec >= 7.2f && S.ouru && !(S.ev & EV_COUNTDOWN_START)) {
-        /* Aim back at Alec for the countdown (Train 0x6400 pose). */
-        playAnim(S.ouru, ANIM_OURU_AIM, 1, 0.5f);
+    if (sec >= 7.2f && S.ouru && !(S.ev & EV_COUNTDOWN_START))
+        holdOurumovAim();
+    if (sec >= 8.5f && S.ouru)
         faceAt(S.ouru, ALEC_X, ALEC_Z);
-    }
     if (sec >= 8.5f && !(S.ev & EV_COUNTDOWN_START)) {
         evlog(EV_COUNTDOWN_START, "countdown_start");
         evlog(EV_COUNTDOWN_3, "countdown_n");
         S.countN = 3;
+        faceAt(S.ouru, ALEC_X, ALEC_Z);
         hudmsgTopShow("3");
-        printf(ARK ": ark_scene_countdown_n 3\n");
+        printf(ARK ": ark_scene_countdown_n 3 (Ourumov aims the TT33 at Alec, ANIM 105 held)\n");
     }
     if (sec >= 9.5f && !(S.ev & EV_COUNTDOWN_2)) {
         evlog(EV_COUNTDOWN_2, "countdown_n");
         S.countN = 2;
+        faceAt(S.ouru, ALEC_X, ALEC_Z);
         hudmsgTopShow("2");
         printf(ARK ": ark_scene_countdown_n 2\n");
     }
     if (sec >= 10.5f && !(S.ev & EV_COUNTDOWN_1)) {
         evlog(EV_COUNTDOWN_1, "countdown_n");
         S.countN = 1;
+        faceAt(S.ouru, ALEC_X, ALEC_Z);
         hudmsgTopShow("1");
         printf(ARK ": ark_scene_countdown_n 1\n");
     }
@@ -639,6 +748,83 @@ static void tickCaught(s32 dt)
         printf(ARK ": player control restored; Ourumov stays standing\n");
     }
     (void)buf;
+}
+
+
+/* barrel progress is used by GetLook */
+f32 portArkSceneBarrelU(void);
+
+static f32 yawToXZ(f32 fx, f32 fz, f32 tx, f32 tz)
+{
+    f32 a = atan2f(-(tx - fx), (tz - fz)) * 57.29578f;
+    if (a < 0.0f) a += 360.0f;
+    return a;
+}
+
+static void lookAtAuth(f32 x, f32 y, f32 z)
+{
+    f32 a[3], dx, dz, d, eye;
+    if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    bondAuth(a);
+    {
+        f32 th, ve;
+        th = yawToXZ(a[0], a[2], x, z);
+        dx = x - a[0]; dz = z - a[2];
+        d = sqrtf(dx * dx + dz * dz);
+        eye = g_CurrentPlayer->prop->pos.y / SC();
+        if (d < 1.0f) d = 1.0f;
+        ve = atan2f(y - eye, d) * 57.29578f;
+        if (th != th || ve != ve || th > 3600.0f || th < -3600.0f || ve > 89.0f || ve < -89.0f)
+            return;
+        g_CurrentPlayer->vv_theta = th;
+        g_CurrentPlayer->vv_verta = ve;
+        g_CurrentPlayer->speedtheta = 0.0f;
+        g_CurrentPlayer->speedverta = 0.0f;
+    }
+}
+
+void portArkSceneGetPeek(f32 *x, f32 *y, f32 *z)
+{
+    if (x) *x = PEEK_X;
+    if (y) *y = HALL_Y + 40.0f;
+    if (z) *z = PEEK_Z;
+}
+
+void portArkSceneGetLook(s32 which, f32 *x, f32 *y, f32 *z)
+{
+    f32 lx = LOOK_X, ly = HALL_Y + 34.0f, lz = LOOK_Z;
+    f32 u, sx = 0, sy = 0, sz = 0;
+    s32 i, n = 0;
+    if (which == ARKSC_LOOK_RACK) {
+        lx = RACK_X; ly = HALL_Y + 50.0f; lz = RACK_Z;
+    } else if (which == ARKSC_LOOK_FALL || which == ARKSC_LOOK_LAND) {
+        u = portArkSceneBarrelU();
+        for (i = 0; i < ARKSC_NBARREL; i++) {
+            f32 e, bx, by, bz;
+            e = u * u * (3.0f - 2.0f * u);
+            bx = S.barrel0[i][0] + (S.barrel1[i][0] - S.barrel0[i][0]) * e;
+            by = S.barrel0[i][1] + (S.barrel1[i][1] - S.barrel0[i][1]) * e;
+            by += 40.0f * 4.0f * u * (1.0f - u);
+            bz = S.barrel0[i][2] + (S.barrel1[i][2] - S.barrel0[i][2]) * e;
+            sx += bx; sy += by; sz += bz; n++;
+        }
+        if (n) { lx = sx / n; ly = sy / n; lz = sz / n; }
+        if (which == ARKSC_LOOK_LAND) ly = HALL_Y + 18.0f;
+    }
+    if (x) *x = lx;
+    if (y) *y = ly;
+    if (z) *z = lz;
+}
+
+f32 portArkSceneBarrelU(void)
+{
+    f32 u;
+    if (S.phase < SC_FUSE) return 0.0f;
+    if (S.phase > SC_FUSE) return 1.0f;
+    u = S.barrelT / (1.5f * TPS);
+    if (u > 1.0f) u = 1.0f;
+    if (u < 0.0f) u = 0.0f;
+    return u;
 }
 
 void portArkSceneTick(void)
@@ -679,7 +865,6 @@ void portArkSceneTick(void)
     if (S.phase == SC_ALEC_SHOT && S.ouru && S.ticks < 30) {
         S.ticks += dt;
         if (S.ticks >= 20) {
-            playAnim(S.ouru, ANIM_OURU_STAND, 1, 0.5f);
             faceAt(S.ouru, ALEC_X, ALEC_Z);
             if (S.ouru) S.ouru->chrflags |= CHRFLAG_INVINCIBLE; /* no longer a target */
         }
@@ -709,13 +894,13 @@ void portArkSceneTick(void)
         if (S.ticks >= (s32)(1.5f * TPS) && !(S.ev & EV_GUARDS_LOOK)) {
             evlog(EV_GUARDS_LOOK, "guards_look_around");
             for (i = 0; i < ARKSC_NRING; i++) if (S.ring[i] && S.ring[i]->actiontype != ACT_DIE && S.ring[i]->actiontype != ACT_DEAD)
-                playAnim(S.ring[i], ANIM_look_around, 1, 0.5f);
+                playAnim(S.ring[i], ANIM_look_around, 2, 0.5f);
         }
         if (S.fuse && !objIsHealthy(S.fuse) && (S.ev & EV_GUARDS_LOOK)) hitFuse();
         if (S.ticks > 20 * TPS && !(S.ev & EV_GUARDS_HOSTILE) && !(S.ev & EV_FUSE_HIT)) {
             evlog(EV_GUARDS_HOSTILE, "guards_hostile");
             for (i = 0; i < ARKSC_NRING; i++) if (S.ring[i] && S.ring[i]->actiontype != ACT_DIE)
-                playAnim(S.ring[i], ANIM_fire_standing, 1, 0.5f);
+                playAnim(S.ring[i], ANIM_fire_standing, 2, 0.5f);
             printf(ARK ": guards hostile after a long fuse wait (still solvable)\n");
             hudmsgTopShow("The guards are onto you - shoot the fuse!");
         }
