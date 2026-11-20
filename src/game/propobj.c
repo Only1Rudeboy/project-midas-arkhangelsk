@@ -6489,6 +6489,27 @@ s32 objTick(struct PropRecord *prop)
 		}
 
 		modelUpdateRelationsQuick(model, model->obj->RootNode);
+#ifndef TARGET_N64
+		{	/* Arkhangelsk v0.2.10: depth pull for the floor plate and its bolts (the SurBunk decal technique: every
+			 * vertex moved toward the eye by a fixed world distance). Done as a uniform scale of the view-space
+			 * matrices about the eye, which leaves every vertex on its own eye ray - same pixels, only nearer. */
+			extern f32 portArkDepthPull(PropRecord *prop);
+			const f32 pull = portArkDepthPull(prop);
+			if (pull > 0.0f)
+			{
+				Mtxf *pm = (Mtxf *) model->render_pos;
+				const f32 dist = sqrtf(pm[0].m[3][0] * pm[0].m[3][0] + pm[0].m[3][1] * pm[0].m[3][1] + pm[0].m[3][2] * pm[0].m[3][2]);
+				if (dist > 4.0f * pull)
+				{
+					const f32 k = 1.0f - pull / dist;
+					s32 mi, r, c;
+					for (mi = 0; mi < model->obj->numMatrices; mi++)
+						for (r = 0; r < 4; r++)
+							for (c = 0; c < 3; c++) pm[mi].m[r][c] *= k;
+				}
+			}
+		}
+#endif
 
 		prop->zDepth = -((Mtxf *) model->render_pos)[0].m[3][2];
 

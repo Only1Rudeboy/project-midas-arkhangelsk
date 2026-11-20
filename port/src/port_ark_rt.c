@@ -98,6 +98,7 @@ static struct {
     f32 jvy;                   /* unused (kept for struct layout); was spring vy */
     s32 jphase;                /* unused (kept for struct layout) */
     s32 envFrom, envTo, envT;  /* soft fog blend between layers */
+    s32 envL;                  /* v0.2.10: the environment's layer (= layer, but Dam in the open shaft / F13 well) */
     s32 musFrom, musTo, musT;  /* music crossfade ticks remaining */
     s32 musDoor;               /* Facility bleed under the open door from Runway */
     s32 musDropLogged;
@@ -114,7 +115,7 @@ void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); 
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
 s32 portArkRtState(s32 *layer, s32 *done) { if (layer) *layer = R.layer; if (done) for (s32 i = 0; i < 4; i++) done[i] = R.done[i]; return R.st; }
-s32 portArkEnvLevel(s32 level) { return portArkLive() && R.layer >= 1 && R.layer <= 3 ? kLayerLevel[R.layer] : level; }
+s32 portArkEnvLevel(s32 level) { s32 L = R.envL ? R.envL : R.layer; return portArkLive() && L >= 1 && L <= 3 ? kLayerLevel[L] : level; }
 
 static f32 sm(f32 t) { if (t <= 0) return 0; if (t >= 1) return 1; return t * t * (3 - 2 * t); }
 static StandTile *tileBelow(f32 x, f32 y, f32 z, const u8 *rooms)
@@ -226,14 +227,29 @@ extern void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping);
 extern s32 portArkMusicFallback(void);
 extern s32 portArkMusicPhase(void);
 extern void portArkMusicStartIn(s32 layer);
+/* v0.2.10 (Rudi: looking up from the vent the open hole showed only a dark rock square): with the plate pushed
+ * aside, Bond in shaft 1 or the F13 well sees the Dam through the hole - the Dam environment (sky, Dam
+ * visibility scale and far clip) is used there, so the dam wall and the sky are drawn like a real opening.
+ * Only the environment follows; the layer (music, gas, scene) stays Facility. */
+static s32 s_envRoom;
+static s32 envLayerFor(s32 L)
+{
+    if (L == 2 && HF.cleared && (s_envRoom == ARK_R_SHAFT1 || s_envRoom == ARK_F_BASE + 13)) return 1;
+    return L;
+}
 static void setLayer(s32 L)
 {
+    s32 E = envLayerFor(L);
+    if (E != R.envL) {
+        printf(ARK ": environment %d -> %d (%s%s)\n", R.envL, E, E == 1 ? "Dam" : E == 2 ? "Facility" : "Runway", E != L ? ", open hole above" : "");
+        R.envFrom = R.envL >= 1 ? R.envL : E;
+        R.envTo = E;
+        R.envT = ARK_ENV_BLEND;
+        R.envL = E;
+    }
     if (L == R.layer && R.envT <= 0) return;
     if (L != R.layer) {
         printf(ARK ": layer %d -> %d (%s)\n", R.layer, L, L == 1 ? "Dam" : L == 2 ? "Facility" : "Runway");
-        R.envFrom = R.layer >= 1 ? R.layer : L;
-        R.envTo = L;
-        R.envT = ARK_ENV_BLEND;
         R.layer = L;
         if (R.started) {
             /* Dam->Facility->Facility X->Runway: quantized 8-bar bridges on Track 3
@@ -266,7 +282,7 @@ static void setLayer(s32 L)
         f32 u = 1.0f - (f32)R.envT / (f32)ARK_ENV_BLEND;
         envApplyLerp(R.envFrom, R.envTo, u);
     } else {
-        portBgSetVisibilityForLevel(kLayerLevel[L]);
+        portBgSetVisibilityForLevel(kLayerLevel[R.envL]);
         fogLoadLevelEnvironment(LEVELID_DAM, 0);
     }
 }
@@ -331,6 +347,7 @@ static void hatchClearHole(DoorRecord *h)
  * its thickness so it comes to rest lying ON the moss (bottom = PT). */
 extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
 static const s32 s_boltDbg = 1;
+#define ARK_BOLT_RIM 0.25f   /* v0.2.10: bolt bars end this far inside the plate edge (auth units) */
 static void hatchExtent(DoorRecord *h, f32 lo[3], f32 hi[3])
 {   /* world-space offsets of the model bbox from the origin (row vectors: world = pos + sum_i local[i] * m[i]) */
     struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord((ObjectRecord *)h);
@@ -383,6 +400,30 @@ static void hatchSeatFlush(void)
                 o->prop->pos.x += ddx; o->runtime_pos.x += ddx;
                 o->prop->pos.z += ddz; o->runtime_pos.z += ddz;
                 if (s_boltDbg) printf(ARK ": bolt %d placed at %.1f %.1f (ring stretched %+.1f %+.1f)\n", b, o->runtime_pos.x / sc, o->runtime_pos.z / sc, ddx / sc, ddz / sc);
+            }
+            {   /* v0.2.10 (Rudi: the bolt bars stuck out past the plate rim and hovered over the moss): seat every bar
+                 * by its own model box - bottom on the plate top (y = PT, coplanar with the moss) and pulled in until
+                 * the whole bar lies on the plate rim (ARK_BOLT_RIM inside the plate edge). */
+                f32 bl[3], bh[3], pcx = h->runtime_pos.x + 0.5f * (lo[0] + hi[0]), pcz = h->runtime_pos.z + 0.5f * (lo[2] + hi[2]);
+                f32 hx = 0.5f * (hi[0] - lo[0]) - ARK_BOLT_RIM * sc, hz = 0.5f * (hi[2] - lo[2]) - ARK_BOLT_RIM * sc, mx = 0, mz = 0, my;
+                hatchExtent((DoorRecord *)o, bl, bh);
+                if (o->runtime_pos.x + bh[0] > pcx + hx) mx = pcx + hx - (o->runtime_pos.x + bh[0]);
+                if (o->runtime_pos.x + bl[0] < pcx - hx) mx = pcx - hx - (o->runtime_pos.x + bl[0]);
+                if (o->runtime_pos.z + bh[2] > pcz + hz) mz = pcz + hz - (o->runtime_pos.z + bh[2]);
+                if (o->runtime_pos.z + bl[2] < pcz - hz) mz = pcz - hz - (o->runtime_pos.z + bl[2]);
+                my = ARK_PT * sc - (o->runtime_pos.y + bl[1]);
+                o->prop->pos.x += mx; o->runtime_pos.x += mx;
+                o->prop->pos.y += my; o->runtime_pos.y += my;
+                o->prop->pos.z += mz; o->runtime_pos.z += mz;
+                if (s_boltDbg && b == 0) { struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord(o);
+                    if (bb) printf(ARK ": bolt 0 model bbox x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f, mtx rows %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f\n",
+                        bb->Bounds.xmin, bb->Bounds.xmax, bb->Bounds.ymin, bb->Bounds.ymax, bb->Bounds.zmin, bb->Bounds.zmax,
+                        o->mtx.m[0][0], o->mtx.m[0][1], o->mtx.m[0][2], o->mtx.m[1][0], o->mtx.m[1][1], o->mtx.m[1][2], o->mtx.m[2][0], o->mtx.m[2][1], o->mtx.m[2][2]); }
+                if (s_boltDbg && b == 0) printf(ARK ": bolt 0 prop parent %s (drawn %s)\n", o->prop->parent == h->prop ? "= the hatch" : o->prop->parent ? "other" : "none", o->prop->parent == h->prop ? "inside the hatch's draw" : "on its own");
+                if (s_boltDbg) printf(ARK ": bolt %d seated: box x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f (plate x %.2f..%.2f z %.2f..%.2f), moved %+.2f %+.2f %+.2f\n", b,
+                                      (o->runtime_pos.x + bl[0]) / sc, (o->runtime_pos.x + bh[0]) / sc, (o->runtime_pos.y + bl[1]) / sc, (o->runtime_pos.y + bh[1]) / sc,
+                                      (o->runtime_pos.z + bl[2]) / sc, (o->runtime_pos.z + bh[2]) / sc, (pcx + 0.5f * (lo[0] - hi[0])) / sc, (pcx + 0.5f * (hi[0] - lo[0])) / sc,
+                                      (pcz + 0.5f * (lo[2] - hi[2])) / sc, (pcz + 0.5f * (hi[2] - lo[2])) / sc, mx / sc, my / sc, mz / sc);
             }
             if (o->ptr_allocated_collisiondata_block) chrobjCollisionRelated(o);
         }
@@ -487,6 +528,34 @@ s32 portArkHatchPush(void)
 /* v0.2.9: the plate model's bottom / top relative to its origin (auth), for the test's flush checks */
 s32 portArkHatchExtentY(f32 *lo, f32 *hi) { f32 sc = get_room_data_float2(); if (lo) *lo = HF.ylo / sc; if (hi) *hi = HF.yhi / sc; return s_hatchSeated; }
 s32 portArkHatchIsOpen(void) { return portArkLive() && hatchOpen(); }
+void portArkPlateRestXZ(f32 *x, f32 *z)   /* harness: the plate's current footprint centre (auth) */
+{
+    DoorRecord *h = door(ARKS_HATCH_PD); f32 lo[3], hi[3], sc = get_room_data_float2();
+    if (!h) return;
+    hatchExtent(h, lo, hi);
+    *x = (h->runtime_pos.x + 0.5f * (lo[0] + hi[0])) / sc; *z = (h->runtime_pos.z + 0.5f * (lo[2] + hi[2])) / sc;
+}
+/* v0.2.10 (Rudi: the plate shimmered like the SurBunk hazard ring did): the floor plate and its bolt bars get the
+ * SurBunk decal technique - every vertex pulled toward the eye by a fixed world distance, depth only (propobj.c
+ * scales the prop's view-space matrices about the eye, so nothing moves on screen): plate a little, bolts more, so
+ * moss / plate top / bolts always resolve the same way. Geometry is not moved: the plate stays flush.
+ * Returns the pull in world units, 0 = none. GE_ARK_NOPULL=1 turns it off (comparison frames). */
+#define ARK_PULL_PLATE 0.25f   /* auth */
+#define ARK_PULL_BOLT  0.60f
+f32 portArkDepthPull(PropRecord *prop)
+{
+    static s32 off = -1;
+    ObjectRecord *o;
+    f32 a = 0;
+    s32 b;
+    if (off < 0) off = getenv("GE_ARK_NOPULL") != NULL;
+    if (off || !prop || (prop->type != PROP_TYPE_DOOR && prop->type != PROP_TYPE_OBJ) || !portArkLive()) return 0;
+    o = prop->obj;
+    if (!o) return 0;
+    if (o == (ObjectRecord *)door(ARKS_HATCH_PD)) a = ARK_PULL_PLATE;
+    else for (b = 0; b < 20; b++) if (o == setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b)) { a = ARK_PULL_BOLT; break; }
+    return a * get_room_data_float2();
+}
 
 static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
 {
@@ -770,6 +839,7 @@ void portArkRtTick(void)
     fx = bp->pos.x / sc; fy = g_CurrentPlayer->field_70 / sc; fz = bp->pos.z / sc;
     if (R.st != RT_WALK) fy = R.cur[1];   /* riding: the scripted feet, not the stan floor the engine re-snaps to */
     room = bp->stan->room;
+    s_envRoom = room;
     setLayer(R.st == RT_FALL ? 1 : layerOf(room));
     {   /* v0.2.8: Dam -> Facility music only once Bond really drops: scripted drop running and
          * his eye already below the plate opening (feet more than one eye height under PT) */
@@ -976,6 +1046,30 @@ static s32 sideOf(s32 room)
     return 1;                                                   /* Facility, Runway, loft, rock */
 }
 
+/* v0.2.10: the sky is drawn before the rooms, with g_CurrentEnvironment's colours - which the per-room fog below
+ * leaves at the LAST room drawn the frame before. In the Facility well that is a Facility room, so the Dam sky seen
+ * through the open hole came out Facility dark green. Before the sky, the environment's own colours are restored
+ * (the same blend as envApplyLerp). */
+void portArkSkyEnv(void)
+{
+    EnvironmentRecord *A, *B;
+    f32 u = 1.0f;
+    s32 L = R.envL ? R.envL : R.layer;
+    if (!portArkLive() || L < 1 || L > 3) return;
+    B = envRec(kLayerLevel[L]);
+    A = envRec(kLayerLevel[R.envT > 0 && R.envFrom >= 1 && R.envFrom <= 3 ? R.envFrom : L]);
+    if (!B) return;
+    if (!A) A = B;
+    if (R.envT > 0) u = 1.0f - (f32)R.envT / (f32)ARK_ENV_BLEND;
+    if (u < 0) u = 0;
+    if (u > 1) u = 1;
+    g_CurrentEnvironment.Red = (u8)(A->Sky.Red + u * (B->Sky.Red - A->Sky.Red)) & 0xf8;
+    g_CurrentEnvironment.Green = (u8)(A->Sky.Green + u * (B->Sky.Green - A->Sky.Green)) & 0xf8;
+    g_CurrentEnvironment.Blue = (u8)(A->Sky.Blue + u * (B->Sky.Blue - A->Sky.Blue)) & 0xf8;
+    g_CurrentEnvironment.DifferenceFromFarIntensity = (s32)(A->Fog.DifferenceFromFarIntensity + u * (B->Fog.DifferenceFromFarIntensity - A->Fog.DifferenceFromFarIntensity));
+    g_CurrentEnvironment.FarIntensity = (s32)(A->Fog.FarIntensity + u * (B->Fog.FarIntensity - A->Fog.FarIntensity));
+}
+
 /* ------------------------------------------------------------------ per-room fog (v0.2.2)
  * The global environment follows Bond (with a soft blend at layer changes). Each drawn room also gets its own
  * layer's fog colour / intensity so Facility stays green when seen from the Runway (and vice versa). Hooked from
@@ -1017,8 +1111,9 @@ void portArkRoomFogApply(s32 room)
                  * fog past the walls at some heights - the whole well faded out to the clear colour (empty
                  * blue / magenta frames mid-drop). */
                 {
-                    EnvironmentRecord *el = envRec((R.layer == 2 && R.gasReleased && R.gasOn) ? LEVELID_FACILITY + ENVIRONMENTDATA_ALT
-                                                   : kLayerLevel[R.layer >= 1 && R.layer <= 3 ? R.layer : 1]);
+                    s32 EL = R.envL ? R.envL : R.layer;   /* v0.2.10: the active environment's distances */
+                    EnvironmentRecord *el = envRec((EL == 2 && R.gasReleased && R.gasOn) ? LEVELID_FACILITY + ENVIRONMENTDATA_ALT
+                                                   : kLayerLevel[EL >= 1 && EL <= 3 ? EL : 1]);
                     if (el) {
                         g_CurrentEnvironment.FarIntensity = el->Fog.FarIntensity;
                         g_CurrentEnvironment.DifferenceFromFarIntensity = el->Fog.DifferenceFromFarIntensity;
@@ -1058,6 +1153,12 @@ s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)
         else if (cs == 2 || cam == vent) ok = rs != 0 || open;
         else ok = rs == 1;
         if (cs == 1 && cam != vent && r == ARK_R_SHAFT1) ok = 0;
+        {   /* diag: GE_ARK_SKIPROOMS=a,b,.. never draws those rooms (find what covers a pixel) */
+            static s32 nsk = -1, sk[16];
+            if (nsk < 0) { const char *e = getenv("GE_ARK_SKIPROOMS"); nsk = 0;
+                while (e && *e && nsk < 16) { sk[nsk++] = atoi(e); while (*e && *e != ',') e++; if (*e == ',') e++; } }
+            for (s32 q = 0; q < nsk; q++) if (sk[q] == r) ok = 0;
+        }
         keep[k] = (u8)ok;
         if (!ok) { s_visDrop[rs]++; s_visDropTotal[rs]++; anyDrop = 1; if (s_visNLast < 8) s_visLast[s_visNLast++] = r; }
     }
@@ -1237,8 +1338,9 @@ static void conTeleport(s32 kind)
     g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
     g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
     L = layerOf(t->room);
+    s_envRoom = t->room;
     setLayer(L);
-    R.envT = 0; envApplyLerp(R.layer, R.layer, 1.0f);
+    R.envT = 0; envApplyLerp(R.envL, R.envL, 1.0f);
     portArkMusicJumpTo(L == 2 ? 2 : 1);
     if (kind == 2) portArkSceneConsoleReset();
     printf(ARK ": console %s: Bond at %.1f %.1f %.1f (room %d, layer %d, yaw %.0f)\n", kind == 2 ? "ark_gashall" : "ark_bungee",

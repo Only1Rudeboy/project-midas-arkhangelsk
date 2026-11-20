@@ -66,7 +66,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_DONE };
 static struct {
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
@@ -77,6 +77,7 @@ static struct {
     s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest, audit, film, filmN, filmAt, sceneTest, sceneFail, sceneShot, sceneHold;
     char issueText[40][200];
     f32 tgt[3];
+    s32 flick, fpose, fframe; FILE *fLog;
     s32 press, magenta, stills, conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
 } K;
@@ -136,6 +137,7 @@ void portArkCheckInit(int argc, char **argv)
     }
     if (K.sceneTest || K.sceneFail) b3sSetEnv("GE_ARK_FILMSCENE", "1");   /* v0.2.8: the scene is off by default */
     { const char *s = getenv("GE_ARK_STILLS"); K.stills = (s && s[0] && s[0] != '0'); }
+    { const char *s = getenv("GE_ARK_FLICKER"); K.flick = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_CONTEST"); K.conTest = (s && s[0] && s[0] != '0'); }
     for (int i = 1; i < argc; i++) {
         if (argv[i] && !strcmp(argv[i], "--ark-shaft-stills")) K.stills = 1;
@@ -143,8 +145,8 @@ void portArkCheckInit(int argc, char **argv)
     }
     if (K.audit) { K.film = 1; K.spawnTest = 0; }
     { char p[700]; snprintf(p, sizeof p, "%sdroptrace.txt", K.dir); b3sSetEnv("GE_ARK_DROPTRACE", p); }
-    if (K.stills) b3sSetEnv("GE_ARK_SPAWN_BUNGEE", "1");   /* stills: bungee spawn + the real jump onto the ledge first */
-    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail || K.stills) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
+    if (K.stills || K.flick) b3sSetEnv("GE_ARK_SPAWN_BUNGEE", "1");   /* stills: bungee spawn + the real jump onto the ledge first */
+    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail || K.stills || K.flick) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
     lg("Arkhangelsk walkthrough check ON, build %s%s%s%s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
        K.spawnTest ? " (bungee spawn test)" : "", K.audit ? " (shaft audit + drop film)" : "",
        K.sceneTest ? " (film scene test)" : "", K.sceneFail ? " (film scene fail states)" : "");
@@ -291,8 +293,13 @@ static void stopCheck(const char *what, s32 want)
     lg("%s: Bond feet %.1f %.1f %.1f, room %d (part %d), layer %s, env %d, vis %.2f, floor %.1f", what, p[0], p[1], p[2], room, part, kLayer[L], env, vis, g_CurrentPlayer->stanHeight / SC());
     if (L != want) issue("%s: layer %s, expected %s", what, kLayer[L], kLayer[want]);
     if (part != want && part != 4) issue("%s: Bond's room %d is not in the %s layer", what, room, kLayer[want]);
-    if (env != kLayerLv[want]) issue("%s: fog environment %d, expected %d (%s)", what, env, kLayerLv[want], kLayer[want]);
-    if (fabsf(vis - kVis[want]) > 0.001f) issue("%s: visibility scale %.3f, expected %.3f", what, vis, kVis[want]);
+    {   /* v0.2.10: in shaft 1 / the F13 well under the open hole the environment is the Dam's (sky + dam wall through the hole) */
+        extern s32 portArkHatchIsOpen(void);
+        s32 we = (want == 2 && portArkHatchIsOpen() && (room == ARK_R_SHAFT1 || room == ARK_F_BASE + 13)) ? 1 : want;
+        if (we != want) lg("%s: under the open hole - Dam environment expected", what);
+        if (env != kLayerLv[we]) issue("%s: fog environment %d, expected %d (%s)", what, env, kLayerLv[we], kLayer[we]);
+        if (fabsf(vis - kVis[we]) > 0.001f) issue("%s: visibility scale %.3f, expected %.3f", what, vis, kVis[we]);
+    }
 }
 /* floor probes on every n-th pad of a layer (pads lo..hi of the merged list) */
 static void probePads(const char *what, s32 lo, s32 hi, s32 step, s32 want)
@@ -651,6 +658,7 @@ void portArkCheckTick(void)
         if (K.sub == 1 && K.t > 20 && !shotBusy()) { shot("jump_landing"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) {
             if (K.stills) { next(P_STILLS); return; }
+            if (K.flick) { g_PlayerInvincible = 1; next(P_FLICK); return; }
             if (K.spawnTest && !K.audit) { finish("bungee spawn test complete"); return; }
             if (!placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z - 5.0f, NULL);
@@ -1164,6 +1172,76 @@ void portArkCheckTick(void)
                 if (K.stLog) { f32 sc = SC(); fprintf(K.stLog, "%02d_%s B eye %.2f %.2f %.2f theta %.1f verta %.1f room %d\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, g_CurrentPlayer->field_3C8 / sc, g_CurrentPlayer->field_3CC / sc, theta, verta, bondRoom()); fflush(K.stLog); }
                 { char n2[64]; snprintf(n2, sizeof n2, "%s_B", nm); shot(n2); } K.stillN++; K.sub = 4; K.t = 0; return; }
             if (K.sub == 4) { if (shotBusy()) return; portArkPlateProbe(0); K.si++; K.sub = 1; K.sj = 0; K.t = 0; return; }
+        }
+        return; }
+    case P_FLICK: {
+        /* v0.2.10 flicker sequences: Bond on the ledge, eye at stand height, looking at the plate centre from 4
+         * sides at 7 distances (steep 8 .. shallow 200 auth), each pose 8 frames while he strafes 0.08 auth per
+         * frame across the view - z-fighting / texture swimming shows as frame-to-frame sparkle on the plate,
+         * rim, bolts or floor edge (tools: flickcheck.py). Bolted plate first, then the plate resting on the ledge. */
+        extern s32 portArkHatchPush(void);
+        static const f32 kD[] = { 8, 15, 30, 45, 60, 110, 200 };
+        static const f32 kDir[4][2] = { { 1, 0 }, { 0, 1 }, { 0, -1 }, { -1, 0 } };
+        static const char *kDirN[4] = { "E", "N", "S", "W" };
+        enum { ND = sizeof kD / sizeof kD[0], NF = 8 };
+        s32 nb = ND * 4, nr = 3, nu = 7, n = nb + nr + nu;
+        if (K.sub == 0) {
+            char p[700]; snprintf(p, sizeof p, "%sflick.txt", K.dir); K.fLog = fopen(p, "w");
+            K.fpose = getenv("GE_ARK_FLICKUP") ? nb : 0; K.fframe = 0; K.sub = 1; K.t = 0; return;
+        }
+        if (shotBusy()) return;
+        if (K.fpose >= n) { K.magenta = 0; if (K.fLog) fclose(K.fLog); K.fLog = NULL; lg("flicker: %d poses x %d frames", n, NF); finish("flicker sequences complete"); return; }
+        {
+            s32 i = K.fpose, di, ri; f32 d, ux, uz, x, z, st; char nm[64];
+            if (i < nb) { di = i % 4; ri = i / 4; d = kD[ri]; }
+            else { /* plate at rest on the ledge (pushed aside): 3 poses around it */
+                di = (i - nb) % 4; d = (i - nb) == 0 ? 12 : (i - nb) == 1 ? 30 : 80;
+                if (K.sub == 1 && !portArkHatchIsOpen()) { portArkHatchPush(); if (K.t > 8 * TPS) { issue("flicker: plate did not open"); K.fpose = n; } return; }
+            }
+            if (i >= nb + nr) {   /* up views (plate open): ledge straight up; F13 vent floor straight up / steep, as Rudi's shot */
+                static const f32 kU[7][4] = { { 20, ARK_PT + 20.0f, 0, 85 }, { 0, ARK_VENT_FLOOR + 10.0f, 178.3f, 85 }, { 0, ARK_VENT_FLOOR + 10.0f, 0, 88 },
+                                              { 0, ARK_VENT_FLOOR + 10.0f, 0, 75 }, { 3, ARK_VENT_FLOOR + 10.0f, 90, 80 },
+                                              { 0, ARK_CAPY + 10.0f, 0, 85 }, { 0, ARK_CAPY + 10.0f, 180, 70 } };   /* + shaft 1 ride tile (mid-shaft) */
+                s32 u = i - nb - nr;
+                st = (K.fframe - NF / 2) * 0.08f;
+                placeAt(ARK_PLAT_X + kU[u][0] + st, kU[u][1], ARK_PLAT_Z, NULL);
+                g_CurrentPlayer->vv_theta = kU[u][2]; g_CurrentPlayer->vv_verta = kU[u][3];
+                g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+                K.magenta = K.fframe >= NF - 2;   /* last 2 frames: magenta clear, no sky - what covers the hole is geometry */
+                if (K.sub == 1) { K.sub = 2; K.t = 0; return; }
+                if (K.t < (K.fframe == 0 ? 40 : 2)) return;
+                snprintf(nm, sizeof nm, "fl_up_%s_d%03.0f_f%d", u == 0 ? "L" : u >= 5 ? "S" : "V", (f32)(u * 10 + (s32)kU[u][3] % 10), K.fframe);
+                if (K.fLog) { f32 sc = SC(); fprintf(K.fLog, "%02d_%s eye %.3f %.3f %.3f theta %.2f verta %.2f room %d\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, g_CurrentPlayer->field_3C8 / sc, g_CurrentPlayer->field_3CC / sc, g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta, bondRoom()); fflush(K.fLog); }
+                if (K.fframe == 0 && u < 5) stopCheck(nm, u == 0 ? 1 : 2);
+                shot(nm); K.sub = 2; K.t = 0;
+                if (++K.fframe >= NF) { K.fframe = 0; K.fpose++; K.sub = 1; }
+                return;
+            }
+            ux = kDir[di][0]; uz = kDir[di][1];
+            if (i >= nb) {   /* resting plate: look at it from beyond it, away from the open hole (Bond must not fall in) */
+                extern void portArkPlateRestXZ(f32 *x, f32 *z);
+                f32 rx = ARK_PLAT_X, rz = ARK_PLAT_Z, l, a = ((i - nb) - 1) * 0.6f, vx, vz;
+                portArkPlateRestXZ(&rx, &rz);
+                vx = rx - ARK_PLAT_X; vz = rz - ARK_PLAT_Z; l = sqrtf(vx * vx + vz * vz); if (l < 1) { vx = 0; vz = 1; l = 1; }
+                vx /= l; vz /= l;
+                ux = vx * cosf(a) - vz * sinf(a); uz = vx * sinf(a) + vz * cosf(a);
+                di = 0;
+            }
+            if (i < nb && di == 3 && d > 45) { K.fpose++; K.fframe = 0; K.sub = 1; K.t = 0; return; }   /* the ledge ends 50 west of the plate */
+            st = (K.fframe - NF / 2) * 0.08f;
+            {   f32 cx = ARK_PLAT_X, cz = ARK_PLAT_Z;
+                if (i >= nb) { extern void portArkPlateRestXZ(f32 *x, f32 *z); portArkPlateRestXZ(&cx, &cz); }
+                x = cx + ux * d - uz * st; z = cz + uz * d + ux * st;
+                placeAt(x, ARK_PT + 20.0f, z, NULL);
+                face(cx, ARK_PT, cz); }
+            g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+            if (K.sub == 1) { K.sub = 2; K.t = 0; return; }   /* settle one tick */
+            if (K.t < (K.fframe == 0 ? 20 : 2)) return;
+            snprintf(nm, sizeof nm, "fl_%s_%s_d%03.0f_f%d", i < nb ? "bolted" : "rest", i < nb ? kDirN[di] : (i - nb) == 0 ? "A" : (i - nb) == 1 ? "B" : "C", d, K.fframe);
+            if (K.fLog) { f32 sc = SC(); fprintf(K.fLog, "%02d_%s eye %.3f %.3f %.3f theta %.2f verta %.2f\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, g_CurrentPlayer->field_3C8 / sc, g_CurrentPlayer->field_3CC / sc, g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); fflush(K.fLog); }
+            shot(nm);
+            K.sub = 2; K.t = 0;
+            if (++K.fframe >= NF) { K.fframe = 0; K.fpose++; K.sub = 1; }
         }
         return; }
     case P_CON: {

@@ -183,6 +183,16 @@ if not SHAFTOPT:
     print('ledge moss: %d stock tris -> %d tris around the %.2f x %.2f hole' % (nmoss, len(S.mesh.t) - n1, hx1 - hx0, hz1 - hz0))
     assert nmoss == 8, nmoss
     nmask59 += nmoss
+    # v0.2.10 (Rudi: looking up from the vent a dark grey square hid the hole): the stock dam face under the ledge
+    # (tex 307: the ledge's sloped underside and the downstream face below it) cuts straight through the well
+    # column at y -6407 .. -6560, so from inside the shaft it covered the opening. Those 3 tris are masked and
+    # re-emitted minus the well rectangle (stock UVs / colours), like the moss - the face is unchanged outside the
+    # column (where it was ever visible: under the ledge, behind its lip), and the well sees the sky through the hole.
+    n2 = len(S.mesh.t)
+    nface = take('D', LEDGE_ROOM, lambda t: t['tex'] == 307 and (t['off'], t['k']) in ((96, 2), (96, 3), (120, 1)), S, (hx0, hx1, hz0, hz1))
+    assert nface == 3, nface
+    print('dam face under the ledge: %d stock tris -> %d tris around the well column' % (nface, len(S.mesh.t) - n2))
+    nmask59 += nface
     S.fixed_org = (0.0, float(rnd((Y_TOP + A.CAPY) * 0.5)), float(rnd((hz0 + hz1) * 0.5)))
 else:
     # In-game design options (not the final shaft). Walls go ledge recess -> vent floor,
