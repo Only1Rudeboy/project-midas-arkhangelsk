@@ -243,22 +243,27 @@ s32 portPitonBeamStyle(const BeamRecord *b, f32 *radius, Vtx *tmpl)
     return 1;
 }
 
-/* v0.3.1: the film laser's green. ONE place: core = centre pixels, glow = halo pixels.
- * PITON_GREEN_MEASURED 0 = provisional values (reference not sampled yet). */
-#define PITON_GREEN_MEASURED 0
-#define PITON_CORE_RGB   190, 255, 170
-#define PITON_GLOW_RGB    30, 230,  60
+/* v0.3.1: the film laser's colour, measured on the reference frame (ref/beam_crop.png): a teal-green with no
+ * white-hot centre. core = median of the saturated core pixels (range 46,200,184 .. 62,199,180),
+ * glow = median of all beam pixels (same hue), drawn wider at a lower alpha. The impact is the film's
+ * hot spark flare (warm white), not green. */
+#define PITON_GREEN_MEASURED 1
+#define PITON_CORE_RGB    55, 200, 180
+#define PITON_GLOW_RGB    78, 198, 176
+#define PITON_HIT_RGB    255, 214, 150
 #define PITON_CORE_A     255
-#define PITON_GLOW_A     140
-#define PITON_GLOW_R     7.0f     /* 1/10 world units, as the stock beam radius */
-#define PITON_CORE_R     2.2f
-#define PITON_IMPACT_R  16.0f
-s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], f32 *glowR, f32 *coreR, f32 *impactR)
+#define PITON_GLOW_A     110
+#define PITON_HIT_A      190
+#define PITON_GLOW_R     6.0f     /* 1/10 world units, as the stock beam radius */
+#define PITON_CORE_R     2.6f
+#define PITON_IMPACT_R  18.0f
+s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], u8 hit[4], f32 *glowR, f32 *coreR, f32 *impactR)
 {
-    static const u8 c[3] = {PITON_CORE_RGB}, g[3] = {PITON_GLOW_RGB};
+    static const u8 c[3] = {PITON_CORE_RGB}, g[3] = {PITON_GLOW_RGB}, h[3] = {PITON_HIT_RGB};
     if (b->item_id != ITEM_PITONGUN || !portPitonOn()) return 0;
     core[0] = c[0]; core[1] = c[1]; core[2] = c[2]; core[3] = PITON_CORE_A;
     glow[0] = g[0]; glow[1] = g[1]; glow[2] = g[2]; glow[3] = PITON_GLOW_A;
+    hit[0] = h[0]; hit[1] = h[1]; hit[2] = h[2]; hit[3] = PITON_HIT_A;
     *glowR = PITON_GLOW_R; *coreR = PITON_CORE_R;
     *impactR = (b->unk1c < 9999.0f) ? PITON_IMPACT_R : 0.0f;  /* only where it hits something */
     return 1;

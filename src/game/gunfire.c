@@ -1325,20 +1325,20 @@ void gunCreateBeamForHand(enum GUNHAND hand)
 
 
 #ifndef TARGET_N64
-/* v0.3.1: the Piton Gun beam in the film's green. Glow quad + core quad + impact glow,
+/* v0.3.1: the Piton Gun beam in the film's teal-green. Glow quad + core quad + warm impact glow,
  * all on the white round flare (flareimage2) so the vertex RGB is the on-screen colour.
  * Colours/radii come from port_pitongun.c (portPitonBeamLook). */
-extern s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], f32 *glowR, f32 *coreR, f32 *impactR);
+extern s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], u8 hit[4], f32 *glowR, f32 *coreR, f32 *impactR);
 static s32 pitonBeamDraw(Gfx **pgdl, BeamRecord *flash, const coord3d *pos, f32 dist, const coord3d *dir, s32 arg2)
 {
-    u8 glow[4], core[4];
+    u8 glow[4], core[4], hit[4];
     f32 gr, cr, ir, side[3], up2[3], end[3], toeye[3], l;
     Vtx *v;
     s32 q, i, w, h;
     coord3d *eye = bondviewGetCurrentPlayersPosition();
     struct sImageTableEntry *img = flareimage2;
     Gfx *gdl = *pgdl;
-    if (!portPitonBeamLook(flash, glow, core, &gr, &cr, &ir) || img == NULL) return 0;
+    if (!portPitonBeamLook(flash, glow, core, hit, &gr, &cr, &ir) || img == NULL) return 0;
     if (dist > 3200.0f) dist = 3200.0f;  /* Vtx ob is s16 in 1/10 units */
     w = img->width << 5; h = img->height << 5;
     end[0] = dir->f[0] * dist; end[1] = dir->f[1] * dist; end[2] = dir->f[2] * dist;
@@ -1379,7 +1379,7 @@ static s32 pitonBeamDraw(Gfx **pgdl, BeamRecord *flash, const coord3d *pos, f32 
         o[i].v.ob[2] = (s16)(end[2] * 10.0f + side[2] * a + up2[2] * b);
         o[i].v.flag = 0;
         o[i].v.tc[0] = (i & 1) ? 0 : w; o[i].v.tc[1] = (i & 2) ? 0 : h;
-        o[i].v.cn[0] = glow[0]; o[i].v.cn[1] = glow[1]; o[i].v.cn[2] = glow[2]; o[i].v.cn[3] = (ir > 0.0f) ? glow[3] : 0;
+        o[i].v.cn[0] = hit[0]; o[i].v.cn[1] = hit[1]; o[i].v.cn[2] = hit[2]; o[i].v.cn[3] = (ir > 0.0f) ? hit[3] : 0;
     }
     texSelect(&gdl, img, 4, arg2, 2);
     gSPVertex(gdl++, osVirtualToPhysical(v), 12, 0);
