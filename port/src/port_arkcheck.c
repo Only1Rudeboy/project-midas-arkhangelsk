@@ -512,6 +512,10 @@ static void arrivalCheck(s32 lv)
     for (s32 i = 0; i < ARKS3_NARRIVE; i++) if (kArks3Arrive[i].lv == lv && kArks3Arrive[i].kind == 1) { n++; if (!bondinvItemAvailable((ITEM_IDS)kArks3Arrive[i].a)) { miss++; issue("arrival: %s item %d not in the inventory", lv == 2 ? "Facility" : "Runway", kArks3Arrive[i].a); } }
     lg("arrival: %s start loadout credited, %d item(s) checked, %d missing", lv == 2 ? "Facility" : "Runway", n, miss);
     { objLog(lv == 2 ? "Facility arrival" : "Runway arrival"); }
+    if (lv == 2) {   /* Dam's bungee objective (index 3) counts once Bond is down on the ledge - the chained stock end */
+        extern OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum);
+        if (get_status_of_objective(3) != OBJECTIVESTATUS_COMPLETE) issue("objectives: Dam bungee (3) not complete on arrival in the Facility");
+    }
 }
 /* v0.3 full: the objective list as the watch shows it (status 0 open, 1 complete, 2 failed) */
 static s32 objLog(const char *when)
