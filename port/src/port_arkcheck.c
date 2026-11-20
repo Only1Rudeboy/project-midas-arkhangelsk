@@ -78,7 +78,7 @@ static struct {
     char issueText[40][200];
     f32 tgt[3];
     s32 flick, fpose, fframe; FILE *fLog;
-    s32 press, magenta, stills, conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
+    s32 press, magenta, stills, approach; f32 lookV; s32 conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
 } K;
@@ -138,6 +138,8 @@ void portArkCheckInit(int argc, char **argv)
     }
     if (K.sceneTest || K.sceneFail) b3sSetEnv("GE_ARK_FILMSCENE", "1");   /* v0.2.8: the scene is off by default */
     { const char *s = getenv("GE_ARK_STILLS"); K.stills = (s && s[0] && s[0] != '0'); }
+    { const char *s = getenv("GE_ARK_LOOKV"); K.lookV = s ? (f32)atof(s) : 0.0f; }   /* v0.2.12b: look pitch for the walk-in + drop film */
+    { const char *s = getenv("GE_ARK_APPROACH"); K.approach = (s && s[0] && s[0] != '0'); if (K.approach) K.stills = 1; }   /* v0.2.12b */
     { const char *s = getenv("GE_ARK_FLICKER"); K.flick = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_CONTEST"); K.conTest = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_SMOOTHDROP"); K.smooth = (s && s[0] && s[0] != '0'); }   /* v0.2.12: player-like drop, per-frame trace */
@@ -473,8 +475,14 @@ static void doorPropsCheck(void)
 static void filmTick(s32 every)
 {
     char nm[24];
+    static u32 frame, lastFrame;
+    frame++;
     if (!K.film || every < 1 || shotBusy()) return;
     if (K.total - K.filmAt < every) return;
+    /* v0.2.12b: never on two frames in a row - on a loaded box (4 ticks per frame) a film shot every frame kept
+     * shotBusy() true for good and the phases that wait for a free shot slot (P_DROP after the landing) hung */
+    if (frame - lastFrame < 2) return;
+    lastFrame = frame;
     snprintf(nm, sizeof nm, "film_%03d", K.filmN++);
     shot(nm); K.filmAt = K.total;
 }
@@ -578,8 +586,8 @@ void portArkCheckTick(void)
     shotPoll();
     /* Film only the jump and the shaft drop. Laser/hatch named shots must own the
      * capture slot; a 10 fps film queue kept shotBusy() true and blocked the push. */
-    if ((K.film && K.phase == P_FALL) || K.phase == P_DROP) {   /* v0.2.8: the drop is always filmed (every 4 ticks) */
-        s32 f = K.film; K.film = 1; filmTick(K.phase == P_DROP ? 4 : 6); K.film = f; }
+    if ((K.film && K.phase == P_FALL) || K.phase == P_DROP || (K.lookV < 0 && K.phase == P_HOLE && K.sub == 1)) {   /* v0.2.8: the drop is always filmed (every 4 ticks) */
+        s32 f = K.film; K.film = 1; filmTick(K.phase == P_DROP || K.phase == P_HOLE ? (K.lookV < 0 ? 2 : 4) : 6); K.film = f; }
     if (K.wdSoft) { issue("watchdog: timed out in phase %d", K.phase); finish("timeout"); return; }
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
@@ -604,7 +612,7 @@ void portArkCheckTick(void)
             lg("depth-shot mode: start on the ledge, hatch + drop frames only");
             next(P_HATCH); return;
         }
-        if (K.stills) { g_PlayerInvincible = 1; lg("shaft stills: jump onto the ledge, then drop poses x angles, plate-edge sweep, vent (magenta gap probe)"); next(P_BSPAWN); return; }
+        if (K.stills) { g_PlayerInvincible = 1; if (K.approach) lg("approach stills: ledge -> hole, looking down the shaft"); lg("shaft stills: jump onto the ledge, then drop poses x angles, plate-edge sweep, vent (magenta gap probe)"); next(P_BSPAWN); return; }
         if (K.conTest) { g_PlayerInvincible = 1; lg("console test: ark_bungee / ark_gashall by scripted console input"); next(P_CON); return; }
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
         if (K.audit) { lg("shaft audit: start at the bungee walkway, film + 360 stills"); next(P_BSPAWN); return; }
@@ -811,7 +819,7 @@ void portArkCheckTick(void)
         if (K.sub == 3 && !shotBusy()) next(K.audit ? P_AUDIT : P_HOLE);
         return; }
     case P_HOLE:
-        if (shotBusy()) return;
+        if (shotBusy() && !(K.lookV < 0 && K.sub == 1)) return;   /* v0.2.12b: the look film must not stop the walk */
         if (K.sub == 0) {
             /* north lip of the open hole (the plate was pushed south), looking down the Facility shaft */
             if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 3.0f, NULL))
@@ -819,6 +827,7 @@ void portArkCheckTick(void)
             face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
             g_CurrentPlayer->speedverta = 0.0f;
             g_CurrentPlayer->vv_verta = K.smooth ? -35.0f : -72.0f;   /* v0.2.12 smooth: one constant look, as a player walks in */
+            if (K.lookV < 0) g_CurrentPlayer->vv_verta = K.lookV;
             if (K.t < 50) return;
             {
                 extern s32 portArkHatchIsOpen(void);
@@ -830,7 +839,7 @@ void portArkCheckTick(void)
                 else lg("hatch: on the ledge at %.1f %.1f %.1f - the hole is open", hx, hy, hz);
             }
             shot("shaft1_drop"); K.sub = 1; K.t = 0;
-            if (K.smooth) { extern void portArkFrameTraceOn(s32 on, const char *tag); K.walkVerta = -35.0f; portArkFrameTraceOn(1, "walk onto the hole"); lg("smooth drop: frame trace on, walking in at verta -35"); }
+            if (K.smooth) { extern void portArkFrameTraceOn(s32 on, const char *tag); K.walkVerta = K.lookV < 0 ? K.lookV : -35.0f; portArkFrameTraceOn(1, "walk onto the hole"); lg("smooth drop: frame trace on, walking in at verta -35"); }
             return;
         }
         if (st == 2) { next(P_DROP); return; }
@@ -842,7 +851,7 @@ void portArkCheckTick(void)
          * threads the well and shows the distant floor; earlier mid-height
          * looks at -72/-84 hit a side wall and filled the frame. */
         /* v0.2.8: a player's view during the drop - looking down and ahead (-35), the film runs every 4 ticks */
-        if (st == 2) { g_CurrentPlayer->vv_verta = -35.0f; g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->speedtheta = 0.0f; K.midShot = 2; }
+        if (st == 2) { g_CurrentPlayer->vv_verta = K.lookV < 0 ? K.lookV : -35.0f; g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->speedtheta = 0.0f; K.midShot = 2; }
         if (st == 2) { if (K.t > 10 * TPS) { issue("shaft drop: still falling after 10 s"); finish("drop"); } return; }
         if (!done[2]) { issue("shaft drop: ended without landing"); finish("drop"); return; }
         if (K.sub == 0 && K.smooth) {   /* v0.2.12: keep walking on along the vent duct (no shots), trace the first 4 s */
@@ -1163,15 +1172,24 @@ void portArkCheckTick(void)
         static const s32 kT[] = { 0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 71, 72 };
         static const f32 kAng[8][2] = { { 0, 0 }, { 90, 0 }, { 180, 0 }, { 270, 0 }, { 0, 89 }, { 0, -89 }, { 45, -45 }, { 225, 45 } };
         enum { NT = sizeof kT / sizeof kT[0], NA = 8, NE = 12, NEV = 3, NV = 6 };
-        s32 total = NT * NA + NE * NEV + NV;
+        /* v0.2.12b approach (Rudi: looking down the open hole from the ledge, something odd is drawn in the shaft until
+         * one comes really close): 8 directions x 12 distances on the ledge, eye at stand height, looking at the vent
+         * floor centre; then over the hole looking straight down. Same A/B magenta frames as the stills. */
+        static const f32 kApD[] = { 62, 56, 50, 44, 38, 33, 28, 24, 20, 17, 14, 11 };
+        static const f32 kApDir[8][2] = { { 0, 1 }, { 0.7071f, 0.7071f }, { 1, 0 }, { 0.7071f, -0.7071f }, { 0, -1 }, { -0.7071f, -0.7071f }, { -1, 0 }, { -0.7071f, 0.7071f } };
+        static const char *kApDirN[8] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+        enum { NAPD = sizeof kApD / sizeof kApD[0], NAPC = 19 };
+        s32 total = K.approach ? 8 * NAPD * 3 + NAPC : NT * NA + NE * NEV + NV;
+        { const char *sn = getenv("GE_ARK_STILLSN"); if (sn && atoi(sn) > 0 && atoi(sn) < total) total = atoi(sn); }   /* diag: first N poses only */
         if (K.sub == 0) {
             if (K.t < 6) { placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + 25.0f, NULL); }
             portArkHatchPush();
             if (!portArkHatchIsOpen()) { if (K.t > 6 * TPS) { issue("stills: plate did not open"); finish("stills"); } return; }
             { char p[700]; snprintf(p, sizeof p, "%sstills.txt", K.dir); K.stLog = fopen(p, "w"); }
-            K.magenta = 1; K.si = 0; K.sj = 0; K.sub = 1; K.t = 0; return;
+            K.magenta = getenv("GE_ARK_NOMAGENTA") ? 0 : 1; K.si = (K.approach && getenv("GE_ARK_APOVER")) ? 8 * NAPD * 3 : 0; K.sj = 0; K.sub = 1; K.t = 0; return;
         }
         if (K.si >= total) {
+            { extern void portArkDropStillH(f32 h); portArkDropStillH(0); }
             portArkDropStill(-1, 0, 0); portArkPlateProbe(0); K.magenta = 0;
             if (K.stLog) fclose(K.stLog);
             K.stLog = NULL;
@@ -1179,7 +1197,32 @@ void portArkCheckTick(void)
         }
         {
             s32 i = K.si; f32 theta = 0, verta = 0; char nm[48];
-            if (i < NT * NA) {   /* drop poses: entered from the north edge, as in the route */
+            if (K.approach && i < 8 * NAPD * 3) {   /* dir-major: one direction walks in from far to near, 3 pitches each */
+                s32 di = i / (NAPD * 3), dd = (i / 3) % NAPD, pk = i % 3;
+                f32 x = ARK_PLAT_X + kApDir[di][0] * kApD[dd], z = ARK_PLAT_Z + kApDir[di][1] * kApD[dd];
+                portArkDropStill(-1, 0, 0);
+                if (K.sub == 1 && !K.sj && fabsf(x - ARK_PLAT_X) < ARK_HOLE_X + 1.0f && fabsf(z - ARK_PLAT_Z) < ARK_HOLE_Z + 1.0f) { lg("approach: %s d%02.0f over the hole - skipped (the over-hole poses below)", kApDirN[di], kApD[dd]); K.si += 3 - pk; return; }
+                if (K.sub == 1 && !K.sj && !placeAt(x, ARK_PT + 20.0f, z, NULL)) { lg("approach: %s d%02.0f off the ledge - skipped", kApDirN[di], kApD[dd]); K.si += 3 - pk; return; }
+                if (K.sub == 1 && !K.sj) { f32 fl = 0; placeAt(x, ARK_PT + 20.0f, z, &fl); if (fl < ARK_PT - 2.0f || fl > ARK_PT + 30.0f) { lg("approach: %s d%02.0f floor %.1f not the ledge - skipped", kApDirN[di], kApD[dd], fl); K.si += 3 - pk; return; } }
+                {   /* pitch 0: at the plate centre (how one walks up), 2: at the vent floor centre, 1: half way */
+                    f32 v0, v1;
+                    face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); v0 = g_CurrentPlayer->vv_verta; if (v0 > 180) v0 -= 360;
+                    face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z); v1 = g_CurrentPlayer->vv_verta; if (v1 > 180) v1 -= 360;
+                    theta = g_CurrentPlayer->vv_theta; verta = pk == 0 ? v0 : pk == 2 ? v1 : 0.5f * (v0 + v1);
+                }
+                snprintf(nm, sizeof nm, "ap_%s_d%02.0f_k%d_p%+03.0f", kApDirN[di], kApD[dd], pk, verta);
+            } else if (K.approach) {   /* over the hole: straight down, steep, and from the rim */
+                s32 k = i - 8 * NAPD * 3;
+                static const f32 kH[] = { 0, 0, 0, 300, 240, 180, 150, 130, 120, 110, 90, 60, 30, 300, 200, 130, 110, 90, 60 };
+                extern void portArkDropStillH(f32 h);
+                /* k >= 3: falling in from high above (bungee side) - straight down over the centre, then 30 north looking at the vent floor */
+                f32 ox = 0, oz = k >= 13 ? 30.0f : 0.0f;
+                portArkDropStillH(kH[k]);
+                if (K.sub == 1 && !K.sj) portArkDropStill(0, ARK_PLAT_X + ox, k == 2 ? ARK_PLAT_Z + ARK_HOLE_Z - 1.0f : ARK_PLAT_Z + oz);
+                theta = 180; verta = k == 0 ? -89.0f : k == 1 ? -70.0f : k == 2 ? -80.0f : -89.0f;
+                if (k >= 13) verta = -(f32)(atan2f(kH[k] + 39.0f + (ARK_PT - ARK_VENT_FLOOR), oz) * 57.29578f);
+                snprintf(nm, sizeof nm, "ap_over_%d_h%03.0f_p%+03.0f", k, kH[k], verta);
+            } else if (i < NT * NA) {   /* drop poses: entered from the north edge, as in the route */
                 s32 ti = i / NA, ai = i % NA;
                 if (K.sub == 1 && !K.sj) portArkDropStill(kT[ti], ARK_PLAT_X, ARK_PLAT_Z + ARK_HOLE_Z - 1.0f);
                 theta = kAng[ai][0]; verta = kAng[ai][1];
