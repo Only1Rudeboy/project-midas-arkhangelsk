@@ -255,11 +255,101 @@ static void beamTrack(BeamRecord *b, const coord3d *from)
     b->unk1c = b->unk24 = len;
 }
 
+#ifdef MIDAS_DEV_HARNESS
+/* v0.2.11 harness only (compiled out of release builds): GE_PITON_DROPTEST=n - on tick n Bond drops the Piton Gun and
+ * the sniper rifle through the stock MP death-drop path (player.c getPropForHeldItem -> something_with_generating_object
+ * -> propobjSetDropped -> objDrop, as bondview2.c drop_inventory; needs a player chr, so MP: GE_MP=...), each set down ahead (left / right) so the
+ * world models PchrpitongunZ / PchrsniperrifleZ lie on the floor in view; both leave the inventory, so walking over them
+ * is a real pickup (logged when they come back). */
+#include "game/propobj.h"
+#include "game/stan.h"
+extern PROP getPropForHeldItem(ITEM_IDS item);
+extern float sinf(float); extern float cosf(float);
+#ifndef M_TAU_F
+#define M_TAU_F 6.2831855f
+#endif
+extern void bondinvRemoveItemByID(ITEM_IDS weaponnum);
+extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY;
+extern s32 get_cur_playernum(void);   /* the drop needs a player chr: MP (GE_MP), player 1 */
+static void pitonDropTest(void)
+{
+    static s32 at = -1, tick, done, had[2], walkT;
+    static PropRecord *drop[2];
+    static coord3d last[2];
+    static const ITEM_IDS kIt[2] = { ITEM_PITONGUN, ITEM_SNIPERRIFLE };
+    s32 i;
+    if (at < 0) { const char *e = PORT_DEV_ENV("GE_PITON_DROPTEST"); at = e != NULL ? atoi(e) : 0; }
+    if (at <= 0 || g_CurrentPlayer == NULL || g_CurrentPlayer->prop == NULL || g_CurrentPlayer->prop->chr == NULL || get_cur_playernum() != 0) return;
+    tick++;
+    if (!done && tick == at - 30)
+    {   /* turn round first (MP spawns often face a wall), then the two guns go down ahead of Bond */
+        const char *e = PORT_DEV_ENV("GE_PITON_DROPYAW");
+        g_CurrentPlayer->vv_theta = e != NULL ? (f32) atoi(e) : g_CurrentPlayer->vv_theta + 180.0f;
+        if (g_CurrentPlayer->vv_theta >= 360.0f) g_CurrentPlayer->vv_theta -= 360.0f;
+    }
+    if (!done && tick >= at)
+    {
+        f32 yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
+        done = 1;
+        currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_UNARMED);
+        for (i = 0; i < 2; i++)
+        {
+            s32 propid = (s32) getPropForHeldItem(kIt[i]);
+            PropRecord *pr;
+            if (!bondinvHasInvItem(kIt[i])) bondinvAddInvItem(kIt[i]);
+            pr = propid >= 0 ? something_with_generating_object(g_CurrentPlayer->prop->chr, propid, kIt[i], 0x20000000, NULL, NULL) : NULL;
+            if (pr == NULL) { printf("ge: piton: droptest: item %d (prop %d) - no drop\n", kIt[i], propid); continue; }
+            propobjSetDropped(pr, DROPTYPE_DEFAULT);
+            objDrop(pr);
+            if (pr->obj != NULL && (pr->obj->runtime_bitflags & RUNTIMEBITFLAG_HASPROJECTILE) && pr->obj->projectile != NULL)
+            {   /* set down ahead of Bond, a little to either side (else he stands on them and the stock pickup takes them at once) */
+                const char *e = PORT_DEV_ENV("GE_PITON_DROPDIST");
+                f32 a = yaw + (i ? -0.25f : 0.25f), d = e != NULL ? (f32) atoi(e) : 120.0f;
+                pr->pos.x += -sinf(a) * d; pr->pos.z += cosf(a) * d;
+                if (pr->obj != NULL) { pr->obj->runtime_pos.x = pr->pos.x; pr->obj->runtime_pos.z = pr->pos.z; }   /* the pickup / draw position */
+                { f32 x = pr->pos.x, y = pr->pos.y, z = pr->pos.z; struct StandTile *t = sub_GAME_7F0AFB78(&x, &y, &z, 30.0f); if (t != NULL) pr->stan = t; }   /* its floor tile there (pickup line test) */
+                pr->obj->projectile->speed.x = 0.0f; pr->obj->projectile->speed.z = 0.0f;
+            }
+            bondinvRemoveItemByID(kIt[i]);
+            drop[i] = pr; last[i] = pr->pos;
+            printf("ge: piton: droptest: item %d dropped as prop %d at (%.0f %.0f %.0f), in inventory %d\n", kIt[i], propid,
+                   pr->pos.x, pr->pos.y, pr->pos.z, bondinvHasInvItem(kIt[i]));
+        }
+    }
+    if (!done) return;
+    for (i = 0; i < 2; i++)
+    {
+        s32 h = bondinvHasInvItem(kIt[i]);
+        if (h && !had[i])
+        {
+            printf("ge: piton: droptest: item %d picked up at tick %d (Bond at %.0f %.0f %.0f, it lay at %.0f %.0f %.0f), charge %d\n", kIt[i], tick,
+                   g_CurrentPlayer->prop->pos.x, g_CurrentPlayer->prop->pos.y, g_CurrentPlayer->prop->pos.z, last[i].x, last[i].y, last[i].z,
+                   kIt[i] == ITEM_PITONGUN ? check_cur_player_ammo_amount_in_inventory(AMMO_PITON) : -1);
+            drop[i] = NULL;
+        }
+        had[i] = h;
+        if (drop[i] != NULL) last[i] = drop[i]->pos;
+        if (drop[i] != NULL && (tick - at) % 60 == 0)
+            printf("ge: piton: droptest: tick %d item %d prop at %.1f %.1f %.1f flags %x onscreen %d\n", tick, kIt[i], last[i].x, last[i].y, last[i].z,
+                   (unsigned) drop[i]->flags, (drop[i]->flags & PROPFLAG_ONSCREEN) != 0);
+    }
+    {   /* GE_PITON_DROPWALK=t: from t ticks after the drop walk straight ahead over the two guns (the stock pickup takes them) */
+        static s32 wa = -1;
+        if (wa < 0) { const char *e = PORT_DEV_ENV("GE_PITON_DROPWALK"); wa = e != NULL ? atoi(e) : 0; }
+        if (wa > 0 && tick - at >= wa && (drop[0] != NULL || drop[1] != NULL) && ++walkT < 600) { g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 45; }
+        else if (wa > 0 && tick - at >= wa) { g_PortGotoActive = 0; g_PortGotoStickY = 0; }
+    }
+}
+#endif
+
 /** gunUpdateAndFireBothHands, after both hands: keep the beam on the muzzle while firing, end it after. */
 void portPitonTick(void)
 {
     s32 h;
     if (!portPitonOn() || g_CurrentPlayer == NULL) return;
+#ifdef MIDAS_DEV_HARNESS
+    pitonDropTest();
+#endif
     {
         static s32 give = -1;
         if (give < 0) { const char *e = PORT_DEV_ENV("GE_PITONGUN_GIVE"); give = e != NULL && e[0] == '1'; }

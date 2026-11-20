@@ -700,6 +700,7 @@ void portArkCheckTick(void)
             if (has23) issue("loadout: the watch laser is in Bond's normal Arkhangelsk inventory");
             if (!has36 || check_cur_player_ammo_amount_in_inventory(AMMO_PITON) < 1000) issue("loadout: no Piton Gun with a full charge");
             if (want == ITEM_WATCHLASER && !has23) { bondinvAddInvItem(ITEM_WATCHLASER); give_cur_player_ammo(AMMO_WATCH_LASER, 1000); lg("loadout: watch laser given for the test (as with the All Weapons cheat)"); }
+            else if (want != ITEM_PITONGUN && !bondinvHasInvItem(want)) { bondinvAddInvItem(want); set_max_ammo_for_cur_player(); lg("loadout: item %d given for the negative test (must not cut a bolt)", want); }
             currentPlayerEquipWeaponWrapper(GUNRIGHT, want); K.sub = 2; K.t = 0; lg("laser: %d bolts on the hatch, cutting with item %d", boltCount(), want); return; }
         if (K.bolt >= boltCount()) { g_PortTrainFire = 0; lg("laser: %d of %d bolts cut", K.nBolts, boltCount()); next(P_HATCH); return; }
         {
