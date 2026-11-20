@@ -148,7 +148,7 @@ u8 * get_text_for_objective(int objectiveIndex)
         if (t != NULL) return (u8 *) t;
     }
 #endif
-    if ((objectiveIndex < 10) && (objective_ptrs[objectiveIndex] != 0)) {
+    if ((objectiveIndex < OBJECTIVES_MAX) && (objective_ptrs[objectiveIndex] != 0)) {
         return langGet(objective_ptrs[objectiveIndex]->text);
     }
     return 0;
@@ -232,7 +232,7 @@ OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum) //#MATCH
         }
     }
 #endif
-    if (objectiveNum < 10)
+    if (objectiveNum < OBJECTIVES_MAX)
     {
         /* `id` is struct objective_entry's first member (offset 0), so
          * `&ptr->id == ptr` numerically - this was a null-check written

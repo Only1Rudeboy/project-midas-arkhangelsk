@@ -31,6 +31,22 @@ extern s32 portArkHatchIsOpen(void);
 #include "port_b3check_core.h"
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
+#include "port_ark_setup3.h"
+extern s32 portArkFull(void);   /* v0.3: 1 = the full setup (guards, AI, objectives, doors) runs */
+/* v0.3: the walkthrough names resolve to the full setup's indices while it runs, so the v0.2 lines stay as they are */
+enum { ARKS_HATCH_PD_WT = ARKS_HATCH_PD };
+#undef ARKS_HATCH_PD
+#define ARKS_HATCH_PD (portArkFull() ? ARKS3_HATCH_PD : ARKS_HATCH_PD_WT)
+static const s16 *const kArksExitDoorsWT = kArksExitDoors;
+#define kArksExitDoors (portArkFull() ? kArks3ExitDoors : kArksExitDoorsWT)
+#define ARK_NPDX (portArkFull() ? ARKS3_NPD : ARKS_NPD)
+/* propdef index -> layer 1 Dam, 2 Facility, 3 Runway (the Train hatch block counts as Dam) */
+static inline s32 arkPdLayer(s32 pd)
+{
+    if (pd < 0 || pd >= ARK_NPDX) return 0;
+    if (portArkFull()) return pd < ARKS3_PD_F0 ? 1 : pd < ARKS3_PD_R0 ? 2 : pd < ARKS3_PD_T0 ? 3 : 1;
+    return kArksPd[pd].src == 1 ? 2 : kArksPd[pd].src == 2 ? 3 : 1;
+}
 extern char *getenv(const char *);
 extern double atof(const char *);
 extern int atoi(const char *);
@@ -68,6 +84,7 @@ extern bool doorIsClosed(DoorRecord *door);
 #define TPS 60
 enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_DONE };
 static struct {
+    s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
     volatile s32 shotReq, shotDone, shotOk, shotBlank;
@@ -319,6 +336,35 @@ static void probePads(const char *what, s32 lo, s32 hi, s32 step, s32 want)
     K.nProbe += n; K.nProbeBad += bad;
     lg("%s: %d pad floor probes, %d bad", what, n, bad);
 }
+/* v0.3 full: a closed door just ahead on the way -> use/B once and wait while it moves (pressing B on a moving
+ * door turns it round); walk on when it stands open. A locked door stays shut, as for a player. */
+extern PropRecord g_Props[];
+extern bool bondinvCheckHasKeyFlags(u32 wantkeyflags);
+static s32 propOk(PropRecord *pr, void *rec) { return pr >= g_Props && pr < g_Props + MAX_PROPS && pr->voidp == rec; }   /* a live prop of this record */
+static void fullDoors(const f32 p[3], f32 x, f32 z)
+{
+    extern s32 g_PortTrainUse;
+    static s32 lastUse = -1000;
+    f32 sc = SC(), tx = x - p[0], tz = z - p[2], tl = sqrtf(tx * tx + tz * tz);
+    g_PortTrainUse = 0;
+    if (tl < 1.0f) return;
+    for (s32 i = 0; i < ARK_NPDX; i++) {
+        DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
+        if (!d || d->type != PROPDEF_DOOR || i == ARKS_HATCH_PD || !propOk(d->prop, d)) continue;   /* the laser plate is no door to walk through */
+        f32 dx = d->prop->pos.f[0] / sc - p[0], dz = d->prop->pos.f[2] / sc - p[2], dist = sqrtf(dx * dx + dz * dz);
+        if (dist > 70.0f || fabsf(d->prop->pos.f[1] / sc - p[1]) > 120.0f) continue;
+        if ((dx * tx + dz * tz) / (tl * (dist > 1.0f ? dist : 1.0f)) < 0.3f) continue;   /* not ahead */
+        if (d->openstate != 0) { g_PortGotoStickY = 0; return; }   /* moving: wait */
+        if (fabsf(d->openPosition) < 0.01f) {   /* shut: up to it (use range), look at it, use/B once in 45 ticks */
+            face(d->prop->pos.f[0] / sc, p[1] + 50.0f, d->prop->pos.f[2] / sc);
+            if (d->keyflags && !bondinvCheckHasKeyFlags(d->keyflags)) return;   /* locked, no key: it stays shut - walk on, as a player bumps it */
+            g_PortGotoStickY = dist > 24.0f ? 40 : 0;
+            if (K.total - lastUse > 45) { lastUse = K.total; lg("door: use/B at door propdef %d (layer %d, keyflags %02x, dist %.0f)", i, arkPdLayer(i), d->keyflags, dist); }
+            if (K.total - lastUse < 3) g_PortTrainUse = 1;
+            return;
+        }
+    }
+}
 /* walk: stick forward, facing the target; 1 = arrived, -1 = timed out */
 static s32 walk(f32 x, f32 z, f32 r, s32 maxT)
 {
@@ -327,6 +373,7 @@ static s32 walk(f32 x, f32 z, f32 r, s32 maxT)
     if ((K.walkT += g_ClockTimer) > maxT) { g_PortGotoActive = 0; g_PortGotoStickY = 0; return -1; }
     face(x, p[1] + 50.0f, z); g_CurrentPlayer->vv_verta = 0;
     g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
+    if (K.full) fullDoors(p, x, z);   /* v0.3: the stock doors are back - open them with use/B like a player */
     return 0;
 }
 /* walk a waypoint path (x, z authored); 1 = at the last point, -1 = timed out */
@@ -398,10 +445,21 @@ static void finish(const char *why)
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
 }
-static void next(s32 ph) { g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; K.wp = 0; }
+/* v0.3: the part's stock start loadout was credited on arrival (portArkArrived bit lv; items in the inventory) */
+extern s32 portArkArrived(void);
+extern s32 objectiveGetCount(void);
+static void arrivalCheck(s32 lv)
+{
+    s32 n = 0, miss = 0;
+    if (!K.full) return;
+    if (!(portArkArrived() & (1 << lv))) { issue("arrival: the %s start loadout was not credited", lv == 2 ? "Facility" : "Runway"); return; }
+    for (s32 i = 0; i < ARKS3_NARRIVE; i++) if (kArks3Arrive[i].lv == lv && kArks3Arrive[i].kind == 1) { n++; if (!bondinvItemAvailable((ITEM_IDS)kArks3Arrive[i].a)) { miss++; issue("arrival: %s item %d not in the inventory", lv == 2 ? "Facility" : "Runway", kArks3Arrive[i].a); } }
+    lg("arrival: %s start loadout credited, %d item(s) checked, %d missing", lv == 2 ? "Facility" : "Runway", n, miss);
+}
+static void next(s32 ph) { if (K.full) { extern s32 g_PortTrainUse; g_PortTrainUse = 0; } g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; K.wp = 0; }
 /* v0.1.1 former door spots: the widest removed doors of a layer (gates / blast doors first); Bond is put on one side,
  * the doorway is shot, then he walks straight through to the other side (no prop, no invisible collision) */
-static s32 doorLayerPd(s32 pd) { return pd >= 0 && pd < ARKS_NPD ? (kArksPd[pd].src == 1 ? 2 : kArksPd[pd].src == 2 ? 3 : 1) : 0; }
+static s32 doorLayerPd(s32 pd) { return arkPdLayer(pd); }
 static void doorSpotsBegin(s32 layer, s32 want)
 {
     f32 w[3] = { -1, -1, -1 }; K.dsN = 0; K.dsK = 0; K.dsSub = 0; K.dsT = 0;
@@ -458,12 +516,79 @@ static s32 doorSpotsTick(const char *layerName)
     }
     return 0;
 }
+extern s32 portArkStartTools(s32 *items, s32 max);
+extern s32 portArkMusicPhase(void);
+static void fullStart(void)
+{   /* v0.3 full setup: the stock guards of all three parts, 13 objectives, the walkthrough's plate tool in the loadout;
+     * Bond invincible for the route harness only (the guards fight back) */
+    s32 n = 0, want = ARKS3_NGUARD_D + ARKS3_NGUARD_F + ARKS3_NGUARD_R, it[8], ni = portArkStartTools(it, 8);
+    for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
+    lg("start: full setup, %d guard records (want %d: Dam %d, Facility %d, Runway %d), %d objectives, plate tool item(s) %d: %d %d",
+       n, want, ARKS3_NGUARD_D, ARKS3_NGUARD_F, ARKS3_NGUARD_R, objectiveGetCount(), ni, ni > 0 ? it[0] : -1, ni > 1 ? it[1] : -1);
+    if (n != want) issue("%d guard records in the full setup, %d expected", n, want);
+    if (objectiveGetCount() != ARKS3_NOBJ) issue("%d objectives registered, %d expected", objectiveGetCount(), ARKS3_NOBJ);
+    if (ni < 1) issue("full setup: no plate tool records");
+    for (s32 i = 0; i < ni; i++) if (!bondinvItemAvailable((ITEM_IDS)it[i])) issue("full setup: plate tool item %d not in Bond's start inventory", it[i]);
+    {   /* the stock AI's music slot 0 in the Dam part (Dam's bungee cinema is not in the level): must change nothing */
+        extern void musicPlaySlot(s32 slot, s32 min, s32 sec); extern s32 portArkMusicStockX(void);
+        musicPlaySlot(0, 255, 255);
+        if (portArkMusicStockX() || portArkMusicPhase() != 0) issue("music: stock slot 0 in the Dam changed the music (stockX %d, phase %d)", portArkMusicStockX(), portArkMusicPhase());
+        else lg("music: stock slot 0 in the Dam ignored (as it must: no Dam X)");
+    }
+    g_PlayerInvincible = 1; K.full = 1;
+}
+static void doorsNear(const char *what, f32 r)
+{   /* v0.3 full: the door props near Bond (state, lock, position) for a failed door walk */
+    f32 p[3], sc = SC(); s32 n = 0; bondAuth(p);
+    for (s32 i = 0; i < ARK_NPDX; i++) {
+        DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
+        if (!d || d->type != PROPDEF_DOOR || !propOk(d->prop, d)) continue;
+        f32 dx = d->prop->pos.f[0] / sc - p[0], dz = d->prop->pos.f[2] / sc - p[2];
+        if (dx * dx + dz * dz > r * r) continue;
+        n++;
+        lg("%s: door propdef %d (layer %d) at %.0f %.0f %.0f dist %.0f: open %.2f/%.2f state %d keyflags %02x (Bond has them: %d) flags %08x",
+           what, i, arkPdLayer(i), d->prop->pos.f[0] / sc, d->prop->pos.f[1] / sc, d->prop->pos.f[2] / sc, sqrtf(dx * dx + dz * dz),
+           d->openPosition, d->frac, d->openstate, d->keyflags, (s32)bondinvCheckHasKeyFlags(d->keyflags), d->flags);
+    }
+    if (!n) lg("%s: no door prop within %.0f", what, r);
+    n = 0;
+    for (s32 i = 0; i < ARK_NPDX; i++) {   /* the other objects there (a crate / prop in the way?) */
+        ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(i);
+        if (!o) continue;
+        switch (o->type) {   /* object records only (the others have no prop field) */
+        case PROPDEF_PROP: case PROPDEF_KEY: case PROPDEF_ALARM: case PROPDEF_CCTV: case PROPDEF_MAGAZINE: case PROPDEF_COLLECTABLE:
+        case PROPDEF_MONITOR: case PROPDEF_MULTI_MONITOR: case PROPDEF_RACK: case PROPDEF_AUTOGUN: case PROPDEF_DEBRIS: case PROPDEF_SWITCH:
+        case PROPDEF_AMMO: case PROPDEF_ARMOUR: case PROPDEF_GAS_RELEASING: case PROPDEF_VEHICHLE: case PROPDEF_AIRCRAFT: case PROPDEF_GLASS:
+        case PROPDEF_SAFE: case PROPDEF_TANK: case PROPDEF_TINTED_GLASS: break;
+        default: continue;
+        }
+        if (!propOk(o->prop, o)) continue;
+        f32 dx = o->prop->pos.f[0] / sc - p[0], dz = o->prop->pos.f[2] / sc - p[2];
+        if (dx * dx + dz * dz > r * r * 0.25f) continue;
+        n++;
+        lg("%s: object propdef %d (layer %d) type %d model %d at %.0f %.0f %.0f dist %.0f flags %08x", what, i, arkPdLayer(i), o->type, o->obj,
+           o->prop->pos.f[0] / sc, o->prop->pos.f[1] / sc, o->prop->pos.f[2] / sc, sqrtf(dx * dx + dz * dz), o->flags);
+    }
+    lg("%s: Bond at %.0f %.0f %.0f room %d, %d object(s) within %.0f", what, p[0], p[1], p[2], bondRoom(), n, r * 0.5f);
+}
 static void doorPropsCheck(void)
-{   /* no door prop may be spawned except the laser plate's hatch */
-    s32 n = 0, alive = 0;
-    for (s32 i = 0; i < ARKS_NPD; i++) { DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i); if (!d || d->type != PROPDEF_DOOR) continue; n++; if (d->prop && i != ARKS_HATCH_PD && i != kArksExitDoors[0] && i != kArksExitDoors[1]) { alive++; issue("door propdef %d still spawned", i); } }
+{   /* walkthrough: no door prop may be spawned except the laser plate's hatch and the shared door;
+     * v0.3 full: every stock door record that is not dropped (flags2 difficulty bits) must have its prop */
+    s32 n = 0, alive = 0, miss = 0;
+    for (s32 i = 0; i < ARK_NPDX; i++) {
+        DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
+        if (!d || d->type != PROPDEF_DOOR) continue;
+        n++;
+        if (portArkFull()) {
+            if (d->prop) alive++;
+            else if (i == 975) lg("door propdef 975 (Runway door 124, bound pad 240 q20284a1): not spawned - known: its floor (Runway tile 425) is cut for the hatch block, getposstan finds no tile");
+            else if (!(d->flags2 & 0xf0)) { miss++; issue("door propdef %d (layer %d) not spawned", i, arkPdLayer(i)); }
+        } else if (d->prop && i != ARKS_HATCH_PD && i != kArksExitDoors[0] && i != kArksExitDoors[1]) { alive++; issue("door propdef %d still spawned", i); }
+    }
     portArkDoorsLog();
-    lg("doors: %d door records, %d removed (Dam %d, Facility %d, Runway %d), %d still spawned, hatch %s", n, portArkDoorsSkipped(0), portArkDoorsSkipped(1), portArkDoorsSkipped(2), portArkDoorsSkipped(3), alive,
+    if (portArkFull()) lg("doors: %d door records, %d spawned, %d dropped by design or cut (975), %d missing, hatch %s", n, alive, n - alive - miss, miss,
+                          ((DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD))->prop ? "kept" : "MISSING");
+    else lg("doors: %d door records, %d removed (Dam %d, Facility %d, Runway %d), %d still spawned, hatch %s", n, portArkDoorsSkipped(0), portArkDoorsSkipped(1), portArkDoorsSkipped(2), portArkDoorsSkipped(3), alive,
        ((DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD))->prop ? "kept" : "MISSING");
     if (!((DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD))->prop) issue("laser plate hatch missing");
 }
@@ -471,7 +596,17 @@ static void doorPropsCheck(void)
 static void filmTick(s32 every)
 {
     char nm[24];
-    if (!K.film || every < 1 || shotBusy()) return;
+    static s32 gap;   /* v0.3: after each shot the film yields one tick, so a named shot waiting for the slot gets it
+                       * (with guards on, a shot can outlast the 4-tick cadence and the film starved the vent shots) */
+    if (shotBusy()) { gap = 1; return; }
+    if (gap) { gap = 0; return; }
+    if (!K.film || every < 1) return;
+    if (K.phase == P_DROP) {   /* v0.3: the film ends 20 ticks after the landing - the vent shots own the slot then */
+        static s32 landAt; s32 L_, d_[4] = { 0 };
+        portArkRtState(&L_, d_);
+        if (!d_[2]) landAt = 0; else if (!landAt) landAt = K.total;
+        if (K.sub >= 1 || (landAt && K.total - landAt > 20)) return;
+    }
     if (K.total - K.filmAt < every) return;
     snprintf(nm, sizeof nm, "film_%03d", K.filmN++);
     shot(nm); K.filmAt = K.total;
@@ -590,6 +725,7 @@ void portArkCheckTick(void)
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
         if (!portArkLive()) { issue("Arkhangelsk not live (stock Dam loaded)"); finish("not live"); return; }
+        if (portArkFull()) fullStart(); else   /* v0.3 full setup; the walkthrough checks below */
         { s32 n = 0; for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
           lg("start: %d guard records in the setup (want 0), watch laser %d", n, bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
           if (!bondinvItemAvailable(ITEM_WATCHLASER)) issue("no watch laser at the start"); }
@@ -856,7 +992,7 @@ void portArkCheckTick(void)
         return;
     case P_FAC:
         if (shotBusy()) return;
-        if (K.sub == 0) { probePads("Facility pads", ARKS_NP_D, ARKS_NP_D + ARKS_NP_F, 17, 2); K.sub = 1; K.t = 0;
+        if (K.sub == 0) { arrivalCheck(2); probePads("Facility pads", ARKS_NP_D, ARKS_NP_D + ARKS_NP_F, 17, 2); K.sub = 1; K.t = 0;
             { PadRecord *pd = &g_CurrentSetup.pads[ARKS_NP_D + 100]; f32 s = SC(); placeAt(pd->pos.x / s, pd->pos.y / s + 20, pd->pos.z / s, NULL); } return; }
         if (K.sub == 1 && K.t > 40) { stopCheck("Facility (pad 100)", 2); shot("facility"); K.sub = 2; return; }
         if (K.sub == 2) { if (shotBusy()) return; doorSpotsBegin(2, 2); K.sub = 3; return; }
@@ -868,13 +1004,21 @@ void portArkCheckTick(void)
         switch (K.sub) {
         case 0:
             if (!placeAt(cx, fl + 40, dz + 90.0f, NULL)) { issue("door: no floor in the hall in front of the shared door"); finish("door"); return; }
-            K.c0 = coughs; K.sub = 1; K.t = 0; return;
+            K.c0 = coughs; K.sub = 1; K.t = 0;
+            if (K.full) {   /* v0.3: the stock Facility AI (list 0x42b, Ourumov holds 006) plays music slot 0 -> Facility X */
+                extern void musicPlaySlot(s32 slot, s32 min, s32 sec);
+                musicPlaySlot(0, 255, 255); lg("music: stock slot 0 in the Facility (as list 0x42b does), phase %d", portArkMusicPhase());
+            }
+            return;
         case 1:
             face(cx, fl + 26, dz);
             if (K.t < 5 * TPS) return;   /* stand in the gas for 5 s */
             K.gasChecks++;
             if (gas || coughs != K.c0 || portArkGasReleased() || g_CurrentPlayer->bondhealth < 0.999f) { K.gasBad++; issue("gas: active in the Facility hall although no tank was shot (on %d, coughs %d -> %d, health %.3f)", gas, K.c0, coughs, g_CurrentPlayer->bondhealth); }
             else lg("gas: none in the hall without a destroyed tank (5 s, health %.3f) - as stock", g_CurrentPlayer->bondhealth);
+            if (K.full) { extern s32 portArkMusicStockX(void), portArkMusicBusy(void);
+                if (!portArkMusicStockX() || (!portArkMusicBusy() && portArkMusicPhase() < 2)) issue("music: stock slot 0 in the Facility did not start Facility X (stockX %d, busy %d, phase %d)", portArkMusicStockX(), portArkMusicBusy(), portArkMusicPhase());
+                else lg("music: Facility X from the stock trigger (busy %d, phase %d)", portArkMusicBusy(), portArkMusicPhase()); }
             for (s32 k = 0; k < 2; k++) {
                 DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(kArksExitDoors[k]);
                 if (!d || !d->prop) issue("door: shared door wing %d (propdef %d) not spawned", 57 + k, kArksExitDoors[k]);
@@ -889,6 +1033,7 @@ void portArkCheckTick(void)
             return; }
         case 3:
             face(cx, fl + 26, dz + 200.0f);
+            if (K.full && (K.t % 5) == 0) { f32 p[3]; bondAuth(p); lg("door trace t %d: Bond %.1f %.1f %.1f room %d", K.t, p[0], p[1], p[2], bondRoom()); }
             if (K.t < 40) return;
             stopCheck("shared door, Runway side (hut)", 3);
             if (bondRoom() != ARK_R_BASE + 4) issue("door: in room %d, expected the Runway hut (%d)", bondRoom(), ARK_R_BASE + 4);
@@ -898,7 +1043,7 @@ void portArkCheckTick(void)
         case 4: {
             s32 w; if (shotBusy()) return;
             w = walkPath(kHutOut, 5, 25 * TPS);
-            if (w < 0) { issue("door: Bond did not get out of the hut within 25 s (room %d, waypoint %d)", bondRoom(), K.wp); placeAt(kHutOut[4][0], fl + 40, kHutOut[4][1], NULL); }
+            if (w < 0) { issue("door: Bond did not get out of the hut within 25 s (room %d, waypoint %d)", bondRoom(), K.wp); if (K.full) doorsNear("hut exit", 800.0f); placeAt(kHutOut[4][0], fl + 40, kHutOut[4][1], NULL); }
             if (w) { lg("door: out of the hut (room %d, %d ticks)", bondRoom(), K.walkT); K.sub = 5; K.t = 0; K.wp = 0; }
             return; }
         case 5:
@@ -946,7 +1091,7 @@ void portArkCheckTick(void)
             static const f32 kOut[][2] = { {1574,-1335}, {1578,-1348} };
             s32 w;
             if (shotBusy()) return;
-            w = walkPath(kOut, 2, 15 * TPS);
+            w = walkPath(kOut, K.full ? 1 : 2, 15 * TPS);   /* v0.3 full: the stock door 128 stands in the hut mouth */
             if (w < 0) { issue("belt: did not reach hut mouth (room %d, wp %d)", bondRoom(), K.wp); placeAt(1578, -6702+ARK_V029_DY+20, -1348, NULL); w = 1; }
             if (!w) return;
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
@@ -959,8 +1104,15 @@ void portArkCheckTick(void)
             static const f32 kBeltOut[][2] = { {1605,-1370}, {1640,-1392} };
             s32 w;
             if (shotBusy()) return;
+            if (K.full) {   /* v0.3: the hut end of the belt is the stock Runway door 128 - locked (key 0x80; Runway has no such key), as stock */
+                DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS3_PD_R0 + 128);
+                if (!d || d->type != PROPDEF_DOOR || !propOk(d->prop, d)) issue("belt: the stock Runway door 128 at the hut end is missing");
+                else if (!d->keyflags || fabsf(d->openPosition) > 0.01f) issue("belt: the stock Runway door 128 is not shut and locked (keyflags %02x, open %.2f)", d->keyflags, d->openPosition);
+                else lg("belt: hut end shut by the stock Runway door 128 (locked, keyflags %02x, Bond has the key: %d) - as stock; the crouch-through is a walkthrough-only route", d->keyflags, (s32)bondinvCheckHasKeyFlags(d->keyflags));
+                K.sub = 27; K.t = 0; return;
+            }
             w = walkPath(kBeltOut, 2, 15 * TPS);
-            if (w < 0) { issue("belt: crouch-through Facility->hut failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1640, fl+40, -1392, NULL); w = 1; }
+            if (w < 0) { issue("belt: crouch-through Facility->hut failed (room %d, wp %d)", bondRoom(), K.wp); if (K.full) doorsNear("belt", 600.0f); placeAt(1640, fl+40, -1392, NULL); w = 1; }
             if (!w) return;
             lg("belt: Facility->hut OK room %d (%d ticks)", bondRoom(), K.walkT);
             K.sub = 26; K.t = 0; K.walkT = 0; K.wp = 0; return; }
@@ -970,7 +1122,7 @@ void portArkCheckTick(void)
             if (shotBusy()) return;
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
             w = walkPath(kBeltIn, 5, 25 * TPS);
-            if (w < 0) { issue("belt: crouch-through hut->Facility failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1566, -6701+ARK_V029_DY+20, -1220, NULL); }
+            if (w < 0) { issue("belt: crouch-through hut->Facility failed (room %d, wp %d)", bondRoom(), K.wp); if (K.full) doorsNear("belt", 600.0f); placeAt(1566, -6701+ARK_V029_DY+20, -1220, NULL); }
             if (w) { lg("belt: hut->Facility OK room %d (%d ticks)", bondRoom(), K.walkT); K.sub = 27; K.t = 0; }
             return; }
         case 27:
@@ -1098,7 +1250,7 @@ void portArkCheckTick(void)
 
     case P_RUN: {
         if (shotBusy()) return;
-        if (K.sub == 0) { probePads("Runway pads", ARKS_NP_D + ARKS_NP_F, ARKS_NPAD, 11, 3); doorSpotsBegin(3, 2); K.sub = 1; return; }
+        if (K.sub == 0) { arrivalCheck(3); probePads("Runway pads", ARKS_NP_D + ARKS_NP_F, ARKS_NPAD, 11, 3); doorSpotsBegin(3, 2); K.sub = 1; return; }
         if (!doorSpotsTick("runway")) return;
         if (shotBusy()) return;
         { PadRecord *pd = &g_CurrentSetup.pads[ARKS_NP_D + ARKS_NP_F + 53]; f32 s = SC(); placeAt(pd->pos.x / s, pd->pos.y / s + 20, pd->pos.z / s, NULL); }

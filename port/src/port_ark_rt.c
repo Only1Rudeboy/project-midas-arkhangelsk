@@ -46,6 +46,22 @@ extern u16 musicTrack2GetVolume(void);
 extern void musicTrack2ApplySeqpVol(u16);
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
+#include "port_ark_setup3.h"
+extern s32 portArkFull(void);   /* v0.3: 1 = the full setup (guards, AI, objectives, doors) runs */
+/* v0.3: the walkthrough names resolve to the full setup's indices while it runs, so the v0.2 lines stay as they are */
+enum { ARKS_HATCH_PD_WT = ARKS_HATCH_PD };
+#undef ARKS_HATCH_PD
+#define ARKS_HATCH_PD (portArkFull() ? ARKS3_HATCH_PD : ARKS_HATCH_PD_WT)
+static const s16 *const kArksExitDoorsWT = kArksExitDoors;
+#define kArksExitDoors (portArkFull() ? kArks3ExitDoors : kArksExitDoorsWT)
+#define ARK_NPDX (portArkFull() ? ARKS3_NPD : ARKS_NPD)
+/* propdef index -> layer 1 Dam, 2 Facility, 3 Runway (the Train hatch block counts as Dam) */
+static inline s32 arkPdLayer(s32 pd)
+{
+    if (pd < 0 || pd >= ARK_NPDX) return 0;
+    if (portArkFull()) return pd < ARKS3_PD_F0 ? 1 : pd < ARKS3_PD_R0 ? 2 : pd < ARKS3_PD_T0 ? 3 : 1;
+    return kArksPd[pd].src == 1 ? 2 : kArksPd[pd].src == 2 ? 3 : 1;
+}
 #include "port_ark_scene.h"
 #include "bgfog.h"
 extern vec3d g_ForceBondMoveOffset;
@@ -109,11 +125,36 @@ static struct {
 
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
+static s32 s_arrived;   /* v0.3: bit 2 / 3 = the Facility / Runway start loadout credited */
 static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; f32 ylo, yhi; } HF;   /* ylo / yhi: model bottom / top below / above the origin (live) */   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 static s32 s_hatchSeated;
-void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_hatchSeated = 0; portArkMusicReset(); }
+void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; portArkMusicReset(); }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
+/* v0.3 full: Bond arrives in the Facility (lv 2) / on the Runway (lv 3) -> that part's stock start loadout (its
+ * intro ITEM / AMMO records) is credited once, as if the part had been started on its own */
+extern int bondinvAddInvItem(ITEM_IDS item);
+extern int bondinvAddDoublesInvItem(ITEM_IDS right, ITEM_IDS left);
+extern void give_cur_player_ammo(s32, s32);
+extern void weaponLoadProjectileModels(s32 item);
+static void arkArrive(s32 lv)
+{
+    s32 n = 0;
+    if (!portArkFull() || (s_arrived & (1 << lv))) return;
+    s_arrived |= 1 << lv;
+    for (s32 i = 0; i < ARKS3_NARRIVE; i++) {
+        const Arks3Arrive *A = &kArks3Arrive[i];
+        if (A->lv != lv) continue;
+        if (A->kind == 1) {
+            weaponLoadProjectileModels(A->a);
+            if (A->b >= 0) { weaponLoadProjectileModels(A->b); bondinvAddDoublesInvItem((ITEM_IDS)A->a, (ITEM_IDS)A->b); }
+            else bondinvAddInvItem((ITEM_IDS)A->a);
+        } else give_cur_player_ammo(A->a, A->b);
+        n++;
+    }
+    printf(ARK ": arrival in the %s: its stock start loadout credited (%d intro records)\n", lv == 2 ? "Facility" : "Runway", n);
+}
+s32 portArkArrived(void) { return s_arrived; }
 s32 portArkRtState(s32 *layer, s32 *done) { if (layer) *layer = R.layer; if (done) for (s32 i = 0; i < 4; i++) done[i] = R.done[i]; return R.st; }
 s32 portArkEnvLevel(s32 level) { s32 L = R.envL ? R.envL : R.layer; return portArkLive() && L >= 1 && L <= 3 ? kLayerLevel[L] : level; }
 
@@ -434,6 +475,7 @@ static void hatchSeatFlush(void)
     if (h->ptr_allocated_collisiondata_block) h->ptr_allocated_collisiondata_block->edges = 0;
     s_hatchSeated = 1;
     printf(ARK ": laser plate: seated flush, top at %.2f (ledge %.1f), origin y %.2f, moved %+.2f, no collision prism\n", (ty + HF.yhi) / sc, ARK_PT, ty / sc, dy / sc);
+    { extern void portArkSetupTagCheck(void); portArkSetupTagCheck(); }
 }
 /* v0.2.8 plate push: the plate (26.4 square, = the F13 well + 0.8 per edge) is unlatched (small lift, catch
  * sound), slides away from Bond along the dominant axis (heavy slide sound), settles on the moss (thud). */
@@ -884,7 +926,8 @@ void portArkRtTick(void)
             printf(ARK ": music door-bleed: off\n");
         }
     }
-    if (R.layer == 3 && !R.done[3]) { R.done[3] = 1; printf(ARK ": Runway reached through the shared door\n"); }
+    if (R.layer >= 2 && R.st == RT_WALK) arkArrive(2);   /* also a start / teleport inside the Facility */
+    if (R.layer == 3 && !R.done[3]) { R.done[3] = 1; printf(ARK ": Runway reached through the shared door\n"); arkArrive(2); arkArrive(3); }
     {   /* shared door 57/58: KEEPOPEN, except locked from alec_caught until barrels_landed */
         s32 lock = portArkSceneDoorsLocked();
         for (s32 k = 0; k < 2; k++) {
@@ -962,7 +1005,7 @@ void portArkRtTick(void)
         R.t += dt;
         if (R.t >= DROP_T) {
             static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
-            land(R.b[0], R.b[1], R.b[2], kVent, "shaft drop"); R.done[2] = 1; R.landT = 1;
+            land(R.b[0], R.b[1], R.b[2], kVent, "shaft drop"); R.done[2] = 1; R.landT = 1; arkArrive(2);
             dropTrace("land", R.b[0], R.b[1], R.b[2]);
             break;
         }
@@ -1215,15 +1258,15 @@ s32 portArkSkipDoor(s32 pdefIndex, struct DoorRecord *door)
 {
     s32 L;
     (void)door;
-    if (!portArkLive() || pdefIndex == ARKS_HATCH_PD || pdefIndex == kArksExitDoors[0] || pdefIndex == kArksExitDoors[1]) return 0;
-    L = pdefIndex >= 0 && pdefIndex < ARKS_NPD ? (kArksPd[pdefIndex].src == 1 ? 2 : kArksPd[pdefIndex].src == 2 ? 3 : 1) : 0;
+    if (!portArkLive() || portArkFull() || pdefIndex == ARKS_HATCH_PD || pdefIndex == kArksExitDoors[0] || pdefIndex == kArksExitDoors[1]) return 0;   /* v0.3 full: every door as stock */
+    L = arkPdLayer(pdefIndex);
     s_doorsSkipped[L]++; s_doorsSkipped[0]++;
     if (s_nDoorPd < 160) s_doorPd[s_nDoorPd++] = pdefIndex;
     return 1;
 }
 s32 portArkDoorsSkipped(s32 layer) { return layer >= 0 && layer < 4 ? s_doorsSkipped[layer] : 0; }
 s32 portArkDoorPd(s32 i) { return i >= 0 && i < s_nDoorPd ? s_doorPd[i] : -1; }
-void portArkDoorsLog(void) { printf(ARK ": doors removed: %d (Dam %d, Facility %d, Runway %d), hatch + shared door 57/58 kept\n", s_doorsSkipped[0], s_doorsSkipped[1], s_doorsSkipped[2], s_doorsSkipped[3]); }
+void portArkDoorsLog(void) { if (portArkFull()) { printf(ARK ": doors: all stock doors of the full setup spawned (none removed)\n"); return; } printf(ARK ": doors removed: %d (Dam %d, Facility %d, Runway %d), hatch + shared door 57/58 kept\n", s_doorsSkipped[0], s_doorsSkipped[1], s_doorsSkipped[2], s_doorsSkipped[3]); }
 
 /* ------------------------------------------------------------------ world quads (none in v0.2) */
 s32 g_PortArkQuads;
@@ -1332,6 +1375,7 @@ static void conTeleport(s32 kind)
     R.done[3] = 0;
     hold(pos.x / sc, h / sc, pos.z / sc, t);
     snapEye(t);
+    if (kind == 2) arkArrive(2);   /* v0.3: the console jump into the gas hall credits the Facility arrival loadout */
     g_CurrentPlayer->vv_theta = look * (360.0f / M_TAU_F);
     g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
     g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = 0.0f;

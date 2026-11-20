@@ -1957,8 +1957,10 @@ void proplvreset2(enum LEVELID stageId)
             u8 *sbn = ark ? NULL : portSurbunkSetupFile(stageId);
             if (ark)
             {
+                extern void portArkLangLoad(void);
                 g_ptrStageSetupFile = (void *) ark;
                 g_portSetupFromRom = 1;
+                portArkLangLoad();   /* v0.3 full setup: the Facility and Runway texts too */
             }
             else if (sbn)
             {

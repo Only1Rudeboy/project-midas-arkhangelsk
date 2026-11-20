@@ -474,6 +474,12 @@ void reset_all_music_slots(void)
 
 void musicPlaySlot(s32 slot, s32 min, s32 sec)
 {
+#ifndef TARGET_N64
+    {   /* Arkhangelsk v0.3: the merged level maps the stock X slot to Facility X / Runway X (port_ark_music.c) */
+        extern s32 portArkMusicSlot(s32 slot);
+        if (portArkMusicSlot(slot)) return;
+    }
+#endif
     if ((music_slot_active_0)[slot] == FALSE)
     {
         (music_slot_active_0)[slot] = TRUE;

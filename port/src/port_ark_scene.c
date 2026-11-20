@@ -176,8 +176,13 @@ s32 portArkSceneEnabled(void)
 {
     static s32 on = -1;
     if (on < 0) {
+        extern s32 portArkFull(void);
         const char *e = getenv("GE_ARK_FILMSCENE");
         on = (e && e[0] && e[0] != '0');
+        if (on && portArkFull()) {   /* v0.3: the full setup has the stock Ourumov / 006 scene - no second, kitbashed one */
+            on = 0;
+            printf(ARK ": film scene off - the v0.3 full setup plays the stock Facility scene (the film scene runs only with GE_ARK_WALKTHROUGH=1)\n");
+        } else
         printf(ARK ": film scene %s\n", on ? "ON (GE_ARK_FILMSCENE / --ark-film-scene)" : "off (Facility plays stock; GE_ARK_FILMSCENE=1 or --ark-film-scene turns it on)");
     }
     return on;

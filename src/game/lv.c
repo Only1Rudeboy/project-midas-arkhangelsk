@@ -2337,6 +2337,9 @@ void lvlUnloadStageTextData(void)
     if (g_CurrentStageToLoad != LEVELID_TITLE)
     {
         langClearBank(langGetLangBankIndexFromStagenum(g_CurrentStageToLoad));
+#ifndef TARGET_N64
+        { extern void portArkLangClear(void); portArkLangClear(); }   /* Arkhangelsk v0.3: the Facility / Runway banks */
+#endif
         set_favorite_weapon_for_every_player();
     }
 

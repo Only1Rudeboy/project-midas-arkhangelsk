@@ -4698,7 +4698,7 @@ typedef enum PROJECTILES
 #define PAD_PRESET1          9000 /* stored as chr->padpreset1 */
 
 #define GAME_TICKRATE            60
-#define OBJECTIVES_MAX           10
+#define OBJECTIVES_MAX           13 /* port: 10 on the N64; 13 for Arkhangelsk v0.3 (Dam 4 + Facility 5 + Runway 4); the briefing file keeps 10 */
 #define MAX_CHRWAYPOINTS         6
 #define MAX_WAYMODE              ((s32)WAYMODE_MAGIC)
 #define MAX_TEXTURES             3001

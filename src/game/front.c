@@ -16661,6 +16661,9 @@ void load_briefing_text_for_stage(void)
     ptrbriefingdata = _fileNameLoadToAddr(mission_folder_setup_entries[briefingpage].briefing_name_ptr, FILELOADMETHOD_DEFAULT, (u8 *) temp_s0, argg);
 #endif
 #ifndef TARGET_N64
+    {   /* the briefing file holds 10 objectives; OBJECTIVES_MAX is 13 on the port (Arkhangelsk v0.3): the rest start empty */
+        for (s32 o = 10; o < OBJECTIVES_MAX; o++) { ptrbriefingdata->objective[o].textid = 0; ptrbriefingdata->objective[o].enabled_difficulty = 0; }
+    }
     if (briefingpage == portBunker3MenuEntry())
     {   /* v27.1: Bunker 3's own briefing pages and objective list (the loaded copy, not the file) */
         portBunker3PatchBriefing(ptrbriefingdata->brief, &ptrbriefingdata->objective[0].textid, OBJECTIVES_MAX);
@@ -17161,7 +17164,7 @@ s32 frontCompleteAllObjectivesAliveSuccess(void)
         return 0;
     }
 
-    for (i=0; i<10; i++)
+    for (i=0; i<OBJECTIVES_MAX; i++)
     {
         if (ptrbriefingdata->objective[i].textid != 0
             && lvlGetSelectedDifficulty() >= ptrbriefingdata->objective[i].enabled_difficulty

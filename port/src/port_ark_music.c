@@ -260,9 +260,34 @@ static void handoff(void)
     }
 }
 
+/* v0.3: the stock AI's music slot 0 (the level's X track; in the merged level that would be Dam X):
+ *   Facility (Ourumov holds 006 in the bottling room, stock list 0x417) -> the Facility X bridge, as stock Facility
+ *   Runway (the aircraft escape, stock list 0x1008) -> Runway X, as stock Runway
+ * 1 = consumed (the stock slot stays closed) */
+static s32 s_stockX;
+s32 portArkMusicSlot(s32 slot)
+{
+    if (!portArkLive() || slot != 0) return 0;
+    if (DM.phase == DM_RUN || DM.pending == DM_RUN) {
+        musicTrack3Stop(); musicTrack2Stop(); musicTrack1Stop();
+        musicTrack1Play(M_RUNWAYX);
+        printf(ARK ": music: stock trigger (Runway escape, slot 0) -> Runway X\n");
+        DM.st = DM_IDLE; DM.queued = 0;
+        return 1;
+    }
+    if (DM.phase == DM_DAM && DM.pending == DM_DAM) {   /* Dam's own slot 0 (its bungee cinema, list 0x412) is not in the merged level */
+        printf(ARK ": music: stock slot 0 while in the Dam - ignored (no Dam X in Arkhangelsk)\n");
+        return 1;
+    }
+    if (!s_stockX) printf(ARK ": music: stock trigger (Facility, slot 0: Ourumov holds 006) -> Facility X\n");
+    s_stockX = 1;
+    return 1;
+}
+
+s32 portArkMusicStockX(void) { return s_stockX; }   /* v0.3 arkcheck */
 void portArkMusicReset(void)
 {
-    memset(&DM, 0, sizeof DM);
+    memset(&DM, 0, sizeof DM); s_stockX = 0;
     DM.phase = DM_DAM;
 }
 
@@ -310,9 +335,9 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
         request(DM_FAC, dropping ? "Bond drops below the plate into the vent" : "Bond in the Facility vent");
     }
     if (!DM.armedX && DM.phase >= DM_FAC) {
-        if (alarm_timer > 0 || portArkGasReleased() || portArkSceneAlecCaught()) {
+        if (alarm_timer > 0 || portArkGasReleased() || portArkSceneAlecCaught() || s_stockX) {
             DM.armedX = 1;
-            request(DM_FACX, alarm_timer > 0 ? "alarm" : portArkSceneAlecCaught() ? "alec caught" : "tank destroyed / escape start");
+            request(DM_FACX, s_stockX ? "stock trigger (Ourumov holds 006)" : alarm_timer > 0 ? "alarm" : portArkSceneAlecCaught() ? "alec caught" : "tank destroyed / escape start");
         }
     }
     /* Runway is armed by NotifyLayer(3) when crossing door 57/58. */

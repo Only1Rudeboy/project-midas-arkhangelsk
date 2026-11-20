@@ -1,4 +1,9 @@
-/* Arkhangelsk v0.1 (walkthrough): ONE setup for the stacked level, built at LevelBegin from the stock Dam,
+/* Arkhangelsk v0.3: the FULL setup (default) = Dam + Facility + Runway with their stock guards, AI lists, paths,
+ * objects, doors, keys and objectives, built from ops (port_ark_setup3.h, port/tools/arkhangelsk/arksetup3.py:
+ * literal blocks + spliced copies of the stock records, every splice checking its stock bytes). Any mismatch ->
+ * the walkthrough setup below (fail closed), as does GE_ARK_WALKTHROUGH=1.
+ *
+ * Arkhangelsk v0.1 (walkthrough): ONE setup for the stacked level, built at LevelBegin from the stock Dam,
  * Facility and Runway setups (+ Train's floor hatch with its bolts) - raw N64 bytes straight from the ROM,
  * each checked by FNV - into a fresh image in the ROM layout, then converted by the genuine
  * romfileSetupConvert and handed to proplvreset2 instead of Dam's own file.
@@ -21,6 +26,9 @@ extern char *strcpy(char *, const char *); extern char *strncpy(char *, const ch
 #include "bondconstants.h"
 #include "port_ark_geo.h"
 #include "port_ark_setup.h"
+#define ARKS3_TABLES
+#include "port_ark_setup3.h"
+extern int memcmp(const void *, const void *, size_t);   /* the port string.h stub has no memcmp */
 
 extern void *_fileNameLoadToBank(char *filename, s32 loadMethod, s32 size, u8 bank);
 extern void *portAllocHigh(u32 size);
@@ -41,7 +49,9 @@ static u32 fnv(const u8 *p, u32 n) { u32 h = 0x811c9dc5u; while (n--) h = (h ^ *
 static const u8 *sSrc[4];
 static const u32 kLen[4] = { ARKS_D_LEN, ARKS_F_LEN, ARKS_R_LEN, ARKS_T_LEN }, kFnv[4] = { ARKS_D_FNV, ARKS_F_FNV, ARKS_R_FNV, ARKS_T_FNV };
 static u8 *s_img; static u32 s_len, s_cap; static s32 s_ready, bad_;
-#define CAP (ARKS_M_LEN + 8192)
+#define CAP ((ARKS3_M_LEN > ARKS_M_LEN ? ARKS3_M_LEN : ARKS_M_LEN) + 8192)
+s32 portArkFullWanted(void);
+static s32 s_full;   /* 1 = the v0.3 full setup (guards, AI, objectives, doors); 0 = the walkthrough */
 static void put(const void *p, u32 n) { if (s_len + n > s_cap) { bad_ = 1; return; } memcpy(s_img + s_len, p, n); s_len += n; }
 
 /* string fixups: (image offset, name) - strings are pooled at the end */
@@ -147,6 +157,78 @@ static s32 build(void)
     return !bad_;
 }
 
+/* v0.3: the records the walkthrough build adds to Dam's intro for the laser plate (the "plate tool": its item + ammo)
+ * - taken from the walkthrough image just built, so the full setup gets the very same tool (one definition) */
+static u8 s_tool[64]; static u32 s_ntool;
+static s32 grabTool(void)
+{
+    static const u8 kW[10] = { 3,4,4,8,2,2,10,3,2,1 };
+    const u8 *D = sSrc[0]; u32 o = be(D + 8), w = be(s_img + 8); s32 n = 0;
+    s_ntool = 0;
+    while (o + 4 <= kLen[0] && D[o + 3] != 9) { if (D[o + 3] > 9) return 0; o += 4 * kW[D[o + 3]]; n++; }   /* Dam's own intro records */
+    while (n-- > 0) { if (w + 4 > s_len || s_img[w + 3] > 9) return 0; w += 4 * kW[s_img[w + 3]]; }
+    for (o = w; o + 4 <= s_len && s_img[o + 3] != 9; o += 4 * kW[s_img[o + 3]]) if (s_img[o + 3] > 9) return 0;
+    if (o + 4 > s_len || o - w > sizeof s_tool) return 0;
+    memcpy(s_tool, s_img + w, o - w); s_ntool = o - w;
+    return s_ntool > 0;
+}
+/* v0.3: the full merged setup = ops on the stock setups (port_ark_setup3.h, arksetup3.py): literal blocks,
+ * spliced copies (every splice checks its old bytes), the pads / bound pads (padRec, as the walkthrough) and the
+ * pooled pad names. Same layout as the tool's image; any mismatch fails closed (-> the walkthrough). */
+static s32 build3(void)
+{
+    static const s32 np[3] = { ARKS_NP_D, ARKS_NP_F, ARKS_NP_R }, nb[3] = { ARKS_NB_D, ARKS_NB_F, ARKS_NB_R };
+    s32 lv, k, sp = 0;
+    s_len = 0; s_nfix = 0; bad_ = 0;
+    for (lv = 0; lv < 3; lv++) {
+        const u8 *D = sSrc[lv];
+        if (countRecs(D, kLen[lv], be(D + 24), 44) != np[lv] || countRecs(D, kLen[lv], be(D + 28), 68) != nb[lv]) { bad_ = 13; return 0; }
+    }
+    for (k = 0; k < ARKS3_NSPLICE; k++) {   /* splices: sorted, inside their source, old bytes = the stock bytes */
+        const Arks3Splice *S = &kArks3Splice[k];
+        if (S->src > 3 || S->off + S->olen > kLen[S->src] || S->data + S->olen + S->nlen > ARKS3_BLOB
+            || memcmp(sSrc[S->src] + S->off, kArks3Blob + S->data, S->olen)) { printf(ARK ": splice %d (src %d off %u) does not match\n", k, S->src, S->off); bad_ = 14; return 0; }
+        if (k && kArks3Splice[k - 1].src == S->src && kArks3Splice[k - 1].off + kArks3Splice[k - 1].olen > S->off) { bad_ = 15; return 0; }
+    }
+    for (k = 0; k < ARKS3_NOPS && !bad_; k++) {
+        const Arks3Op *O = &kArks3Op[k];
+        switch (O->kind) {
+        case 0: {
+            const u8 *D = sSrc[O->src]; u32 o = O->a;
+            if (O->src > 3 || O->a > O->b || O->b > kLen[O->src]) { bad_ = 16; return 0; }
+            for (sp = 0; sp < ARKS3_NSPLICE && (kArks3Splice[sp].src < O->src || (kArks3Splice[sp].src == O->src && kArks3Splice[sp].off < O->a)); sp++) ;
+            for (; sp < ARKS3_NSPLICE && kArks3Splice[sp].src == O->src && kArks3Splice[sp].off < O->b; sp++) {
+                const Arks3Splice *S = &kArks3Splice[sp];
+                if (S->off + S->olen > O->b) { bad_ = 17; return 0; }
+                put(D + o, S->off - o); put(kArks3Blob + S->data + S->olen, S->nlen); o = S->off + S->olen;
+            }
+            put(D + o, O->b - o);
+            break; }
+        case 1: if (O->a + O->b > ARKS3_BLOB) { bad_ = 18; return 0; } put(kArks3Blob + O->a, O->b); break;
+        case 2: for (lv = 0; lv < 3; lv++) for (s32 i = 0; i < np[lv]; i++) padRec(lv, sSrc[lv], be(sSrc[lv] + 24) + 44 * i, 0); break;
+        case 3:
+            for (lv = 0; lv < 3; lv++) for (s32 i = 0; i < nb[lv]; i++) padRec(lv, sSrc[lv], be(sSrc[lv] + 28) + 68 * i, 1);
+            for (s32 i = 0; i < (s32)(sizeof kArksTBpad / sizeof kArksTBpad[0]); i++) padRec(3, sSrc[3], be(sSrc[3] + 28) + 68 * kArksTBpad[i], i == 0 ? 2 : 1);
+            break;
+        case 4:
+            for (s32 i = 0; i < s_nfix; i++) {
+                s32 j; u32 so = 0;
+                for (j = 0; j < i; j++) if (!strcmp(s_fix[j].s, s_fix[i].s)) { so = be(s_img + s_fix[j].at); break; }
+                if (j == i) { so = s_len; put(s_fix[i].s, (u32)slen(s_fix[i].s) + 1); }
+                if (bad_) return 0;
+                pbe(s_img + s_fix[i].at, so);
+            }
+            break;
+        case 5:   /* the walkthrough's plate tool records (grabTool), zeroed here; filled in after the FNV check */
+            if (O->a != s_len || O->b != s_ntool || O->b > sizeof s_tool) { printf(ARK ": plate tool records %u bytes, the full setup has room for %u\n", s_ntool, O->b); bad_ = 20; return 0; }
+            { static const u8 z[64]; put(z, O->b); }
+            break;
+        default: bad_ = 19; return 0;
+        }
+    }
+    return !bad_;
+}
+
 static const u8 *loadRaw(s32 i)
 {
     const char *name = kArksName[i];
@@ -160,13 +242,31 @@ static const u8 *loadRaw(s32 i)
     return p;
 }
 
-/* LevelBegin (port_ark.c): 1 = the walkthrough setup is ready */
+/* LevelBegin (port_ark.c): 1 = a setup is ready - the v0.3 full one, or (fail closed / GE_ARK_WALKTHROUGH=1)
+ * the v0.2 walkthrough one */
 s32 portArkSetupBuild(void)
 {
     u32 f;
-    s_ready = 0;
+    s_ready = 0; s_full = 0;
     for (s32 i = 0; i < 4; i++) if (!(sSrc[i] = loadRaw(i))) return 0;
     if (s_cap < CAP) { u8 *b = portAllocHigh(CAP); if (!b) return 0; s_img = b; s_cap = CAP; }
+    if (portArkFullWanted()) {
+        if (!build() || !grabTool()) printf(ARK ": no plate tool records from the walkthrough build (%d) - walkthrough instead\n", bad_);
+        else if (!build3()) printf(ARK ": full setup build failed (%d) - walkthrough instead\n", bad_);
+        else if (s_len != ARKS3_M_LEN) printf(ARK ": full setup %u bytes, want %u - walkthrough instead\n", s_len, ARKS3_M_LEN);
+        else {
+            f = fnv(s_img, s_len);
+            if (f != ARKS3_M_FNV) printf(ARK ": WARNING full image fnv %08x, tool %08x (float rounding?)\n", f, ARKS3_M_FNV);
+            memcpy(s_img + ARKS3_TOOL_AT, s_tool, s_ntool);   /* the plate tool records (FNV taken with them zeroed) */
+            if (getenv("GE_ARK_DUMP")) { FILE *fp = fopen(getenv("GE_ARK_DUMP"), "wb"); if (fp) { fwrite(s_img, 1, s_len, fp); fclose(fp); } }
+            if (!romfileSetupConvert(s_img, s_len, "Arkhangelsk setup", NULL)) printf(ARK ": full setup conversion failed - walkthrough instead\n");
+            else {
+                s_ready = 1; s_full = 1;
+                printf(ARK ": full setup ready: %u bytes fnv %08x, %d propdefs, %d pads, %d bound pads, %d objectives\n", s_len, f, ARKS3_NPD, ARKS_NPAD, ARKS_NBPAD, ARKS3_NOBJ);
+                return 1;
+            }
+        }
+    }
     if (!build()) { printf(ARK ": build failed (%d)\n", bad_); return 0; }
     f = fnv(s_img, s_len);
     if (s_len != ARKS_M_LEN) { printf(ARK ": %u bytes, want %u\n", s_len, ARKS_M_LEN); return 0; }
@@ -177,6 +277,15 @@ s32 portArkSetupBuild(void)
     printf(ARK ": walkthrough setup ready: %u bytes fnv %08x, %d propdefs, %d pads, %d bound pads\n", s_len, f, ARKS_NPD, ARKS_NPAD, ARKS_NBPAD);
     return 1;
 }
+/* 1 = the full setup is wanted (the default; GE_ARK_WALKTHROUGH=1 = the v0.2 walkthrough) - for the briefing */
+s32 portArkFullWanted(void) { const char *w = getenv("GE_ARK_WALKTHROUGH"); return !(w && w[0] == '1'); }
+/* the Facility / Runway text banks: loaded with the full setup (prop.c), cleared at the level's end (lv.c) */
+static s32 s_banks;
+extern void langLoadToAddr(u32 id); extern void langClearBank(s32 textBank);
+void portArkLangLoad(void) { if (!s_full) return; langLoadToAddr(LARK); langLoadToAddr(LRUN); s_banks = 1; }
+void portArkLangClear(void) { if (!s_banks) return; langClearBank(LARK); langClearBank(LRUN); s_banks = 0; }
+/* 1 = the level runs the v0.3 full setup (valid from LevelBegin on) */
+s32 portArkFull(void) { return s_full; }
 u8 *portArkSetupFile(s32 stage)
 {
     if (stage != LEVELID_DAM || !s_ready || !portArkSelected()) return NULL;
@@ -184,3 +293,28 @@ u8 *portArkSetupFile(s32 stage)
     return s_img;
 }
 s32 portArkSetupReady(void) { return s_ready; }
+/* v0.3: after the props are set up - every tag in the game's tag list lies inside the image and its object too */
+void portArkSetupTagCheck(void)
+{
+    extern u32 *ptr_last_tag_entry_type16;
+    const u8 *t = (const u8 *)ptr_last_tag_entry_type16; s32 n = 0, bad = 0;
+    if (!s_full) return;
+    while (t && n < 4000) {
+        u32 nx; const u8 *o;
+        if (t < s_img || t + 16 > s_img + s_len) { printf(ARK ": tag list: entry %d at %p outside the image\n", n, (void *)t); bad++; break; }
+        memcpy(&nx, t + 8, 4); memcpy(&o, t + 12, 4);
+        if (getenv("GE_ARK_TAGDUMP")) printf(ARK ": tag %d at +%u id %u off %d next %08x obj %p\n", n, (u32)(t - s_img), *(const u16 *)(t + 4), *(const s16 *)(t + 6), nx, (const void *)o);
+        if (o && (o < s_img || o >= s_img + s_len)) { printf(ARK ": tag %d (id %u): object %p outside the image\n", n, *(const u16 *)(t + 4), (const void *)o); bad++; }
+        t = (const u8 *)(uintptr_t)nx; n++;
+    }
+    printf(ARK ": tag list: %d tags, %d bad\n", n, bad);
+}
+/* v0.3: the item ids of the plate tool records the full setup got from the walkthrough build (for arkcheck) */
+s32 portArkStartTools(s32 *items, s32 max)
+{
+    static const u8 kW[10] = { 3,4,4,8,2,2,10,3,2,1 };
+    s32 n = 0;
+    for (u32 o = 0; o + 8 <= s_ntool && s_tool[o + 3] <= 9; o += 4 * kW[s_tool[o + 3]])
+        if (s_tool[o + 3] == 1 && n < max) items[n++] = (s32)be(s_tool + o + 4);
+    return n;
+}
