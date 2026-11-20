@@ -151,6 +151,22 @@ static s32 pitonCheck(void)
     CHK(wppk_stats.PosX == 11.0f && watchlaser_stats.PosX == -2.0f && wppk_stats.AmmoType == AMMO_9MM, "PP7 / watch laser stats unchanged");
     CHK(gitem_structs[ITEM_WATCHLASER].item_weapon_stats == &watchlaser_stats &&
         gitem_structs[ITEM_FLAREPISTOL].item_weapon_stats != &pitongun_stats, "other records unchanged");
+    {   /* the "Piton Gun Gloves" option (port_options.c sOpts -> port_switches.c) */
+        extern s32 portOptFind(const char *key);
+        extern s32 portOptGet(s32 i);
+        extern const char *portOptValueText(s32 i);
+        extern s32 portSwitchOptionSet(const char *key, s32 value);
+        const s32 o = portOptFind("piton_gloves");
+        s32 on, off;
+        CHK(o >= 0 && portSwitch("piton_gloves") == 0 && portOptGet(o) == 0 && strcmp(portOptValueText(o), "Off\n") == 0 && !portPitonGlove(),
+            "option piton_gloves: row, default Off");
+        portSwitchOptionSet("piton_gloves", 1);
+        on = portOptGet(o) == 1 && strcmp(portOptValueText(o), "On\n") == 0 && portPitonGlove() == (getenv("GE_PITON_GLOVE") ? portPitonGlove() : 1) &&
+             strcmp(portModelVariant("pitongun") ? portModelVariant("pitongun") : "", "pitongun_glove") == 0;
+        portSwitchOptionSet("piton_gloves", 0);
+        off = portOptGet(o) == 0 && portModelVariant("pitongun") == NULL && portModelVariant("wppk") == NULL;
+        CHK(on && off, "option piton_gloves: On -> pitongun_glove, Off -> std");
+    }
 #undef CHK
     printf("pitoncheck: %s (%d failed)\n", bad ? "FAIL" : "PASS", bad);
     return bad;

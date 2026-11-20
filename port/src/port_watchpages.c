@@ -129,6 +129,7 @@ static const struct PortWatchRowDef sPortOpts[] = {
     { PWROW_OPT,       "true_enemy_rockets", NULL, 0, 0 },
     { PWROW_OPT,       "unlimited_explosions", NULL, 0, 0 }, /* was folder-only */
     { PWROW_OPT,       "silencer_removable", NULL, 0, 0 },   /* v13 */
+    { PWROW_OPT,       "piton_gloves",       NULL, 0, 0, 0 }, /* v-piton: default Off */
     { PWROW_OPT,       "watch_static",       NULL, 0, 0 },   /* watch static */
     { PWROW_OPT,       "mouse_auto_aim",     NULL, 0, 0 },   /* the folder's row too */
     { PWROW_OPT,       "high_lod", "High Detail Models\n", 0, 0 },   /* from Graphics */
