@@ -33,6 +33,7 @@ extern s32 portArkHatchIsOpen(void);
 #include "port_ark_setup.h"
 #include "port_ark_setup3.h"
 extern s32 portArkFull(void);   /* v0.3: 1 = the full setup (guards, AI, objectives, doors) runs */
+static s32 objLog(const char *when);   /* v0.3 full: log the objective list */
 /* v0.3: the walkthrough names resolve to the full setup's indices while it runs, so the v0.2 lines stay as they are */
 enum { ARKS_HATCH_PD_WT = ARKS_HATCH_PD };
 #undef ARKS_HATCH_PD
@@ -493,6 +494,7 @@ static void finish(const char *why)
 {
     if (K.phase == P_DONE) return;
     g_PortGotoActive = 0; g_PortTrainFire = 0;
+    if (K.full) { objLog("end"); }
     lg("done: %s - %d issue(s)", why, K.issues);
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
@@ -508,6 +510,21 @@ static void arrivalCheck(s32 lv)
     if (!(portArkArrived() & (1 << lv))) { issue("arrival: the %s start loadout was not credited", lv == 2 ? "Facility" : "Runway"); return; }
     for (s32 i = 0; i < ARKS3_NARRIVE; i++) if (kArks3Arrive[i].lv == lv && kArks3Arrive[i].kind == 1) { n++; if (!bondinvItemAvailable((ITEM_IDS)kArks3Arrive[i].a)) { miss++; issue("arrival: %s item %d not in the inventory", lv == 2 ? "Facility" : "Runway", kArks3Arrive[i].a); } }
     lg("arrival: %s start loadout credited, %d item(s) checked, %d missing", lv == 2 ? "Facility" : "Runway", n, miss);
+    { objLog(lv == 2 ? "Facility arrival" : "Runway arrival"); }
+}
+/* v0.3 full: the objective list as the watch shows it (status 0 open, 1 complete, 2 failed) */
+static s32 objLog(const char *when)
+{
+    extern OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum);
+    extern u8 *get_text_for_objective(int objectiveIndex);
+    s32 n = objectiveGetCount(), done = 0;
+    for (s32 i = 0; i < n; i++) {
+        s32 st = (s32)get_status_of_objective(i); u8 *t = get_text_for_objective(i); char b[64]; s32 k = 0;
+        for (; t && t[k] && t[k] != '\n' && k < 63; k++) b[k] = (char)t[k];
+        b[k] = 0; done += st == OBJECTIVESTATUS_COMPLETE;
+        lg("objectives (%s): %2d %s  %s", when, i, st == OBJECTIVESTATUS_COMPLETE ? "done" : st == OBJECTIVESTATUS_FAILED ? "FAIL" : "open", b);
+    }
+    return done;
 }
 static void next(s32 ph) { if (K.full) { extern s32 g_PortTrainUse; g_PortTrainUse = 0; } g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; K.phase = ph; K.t = 0; K.sub = 0; K.walkT = 0; K.midShot = 0; K.wp = 0; }
 /* v0.1.1 former door spots: the widest removed doors of a layer (gates / blast doors first); Bond is put on one side,
