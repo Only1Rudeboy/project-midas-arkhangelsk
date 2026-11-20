@@ -49,6 +49,7 @@ enum {
     ARKSC_LOOK_LAND
 };
 
+s32  portArkSceneEnabled(void);   /* v0.2.8: off by default */
 void portArkSceneTick(void);
 s32  portArkSceneDoorsLocked(void);
 s32  portArkSceneAlecCaught(void);

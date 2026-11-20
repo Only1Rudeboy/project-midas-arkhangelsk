@@ -169,6 +169,19 @@ static const struct { const char *n; s32 b; } kEv[] = {
     { NULL, 0 }
 };
 
+/* v0.2.8: the film scene (events, kitbash cart / rack props, fail states, door + belt lock) is shelved until a
+ * new plan exists - OFF by default, the Facility plays stock. Switch: GE_ARK_FILMSCENE=1 or --ark-film-scene
+ * (the --ark-scene-test / --ark-scene-fails checks turn it on for themselves). */
+s32 portArkSceneEnabled(void)
+{
+    static s32 on = -1;
+    if (on < 0) {
+        const char *e = getenv("GE_ARK_FILMSCENE");
+        on = (e && e[0] && e[0] != '0');
+        printf(ARK ": film scene %s\n", on ? "ON (GE_ARK_FILMSCENE / --ark-film-scene)" : "off (Facility plays stock; GE_ARK_FILMSCENE=1 or --ark-film-scene turns it on)");
+    }
+    return on;
+}
 s32 portArkSceneHasEvent(const char *name)
 {
     s32 i;
@@ -836,6 +849,7 @@ void portArkSceneTick(void)
     s32 dt, n, i;
     s32 room;
     if (!portArkLive() || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    if (!portArkSceneEnabled()) return;
     dt = g_ClockTimer > 0 ? g_ClockTimer : 1;
     room = g_CurrentPlayer->prop->stan ? g_CurrentPlayer->prop->stan->room : 0;
     if (!S.inited) {
@@ -981,6 +995,7 @@ void portArkSceneTestReset(void)
 s32 portArkSceneConsoleReset(void)
 {
     s32 was = S.phase, i;
+    if (!portArkSceneEnabled()) { printf(ARK ": ark_gashall: film scene off - teleport only\n"); return 0; }
     if (!S.inited) return 0;
     S.failed = 0; S.fail[0] = 0; S.hostile = 0; S.fuseIgnored = 0; S.countN = 0; S.ticks = 0; S.locked = 0;
     S.ev = 0; S.nMined = 0; S.plantedViaTest = 0; S.barrelT = 0;

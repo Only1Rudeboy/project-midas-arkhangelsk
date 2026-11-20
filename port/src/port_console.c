@@ -424,7 +424,7 @@ static void conCmdHelp(void)
     conPrintLn(0, "  caverns_flut [start|vor|zeit <s>|status]  Bond to the first two pump controls / flood now / +30 s / jump to s / state");
     conPrintLn(0, "arkhangelsk test commands (Arkhangelsk only):");
     conPrintLn(0, "  ark_bungee            Bond to the dam walkway before the jump platform (pad 330), facing the jump");
-    conPrintLn(0, "  ark_gashall           Bond to the Facility gas hall before the mines (film scene reset)");
+    conPrintLn(0, "  ark_gashall           Bond to the Facility gas hall before the mines (teleport; film scene reset only if it is on)");
     conPrintLn(0, "keys: PgUp/PgDn/Home/End scroll, Up/Down recall");
 }
 

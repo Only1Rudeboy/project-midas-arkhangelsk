@@ -132,6 +132,7 @@ void portArkCheckInit(int argc, char **argv)
         if (!strcmp(argv[i], "--ark-scene-test")) K.sceneTest = 1;
         if (!strcmp(argv[i], "--ark-scene-fails")) K.sceneFail = 1;
     }
+    if (K.sceneTest || K.sceneFail) b3sSetEnv("GE_ARK_FILMSCENE", "1");   /* v0.2.8: the scene is off by default */
     { const char *s = getenv("GE_ARK_STILLS"); K.stills = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_CONTEST"); K.conTest = (s && s[0] && s[0] != '0'); }
     for (int i = 1; i < argc; i++) {
@@ -975,6 +976,7 @@ void portArkCheckTick(void)
             K.gasChecks++;
             if (gas || coughs != K.c0) { K.gasBad++; issue("gas: active after walking back although no tank was shot (on %d, coughs %d -> %d)", gas, K.c0, coughs); }
             else lg("gas: still none back in the Facility (no tank shot)");
+            if (!portArkSceneEnabled()) { lg("film scene: off by default in v0.2.8 (GE_ARK_FILMSCENE=1 / --ark-film-scene) - skipped, Facility stock"); K.sub = 13; K.t = 0; return; }
             K.sub = 10; K.tank = -1; K.tankTry = 0; K.t = 0; return;
         case 10:
         case 11:
@@ -1010,6 +1012,10 @@ void portArkCheckTick(void)
         case 17:
             if (K.t < 5 * TPS) return;
             K.gasChecks++;
+            if (!portArkSceneEnabled()) {   /* v0.2.8: no film scene, no mines - the Facility stays gas-free */
+                if (gas || coughs != K.c1) { K.gasBad++; issue("gas: active after walking back although the film scene is off (on %d, coughs %d -> %d)", gas, K.c1, coughs); }
+                else { K.backIn = 1; lg("gas: none back in the Facility (film scene off, stock Facility)"); }
+            } else
             if (!gas || coughs <= K.c1 || ent < 2) { K.gasBad++; issue("gas: not on again after walking back (on %d, coughs %d -> %d, entries %d)", gas, K.c1, coughs, ent); }
             else { K.backIn = 1; lg("gas: ON again (entry %d), %d cough(s) in 5 s, health %.3f", ent, coughs - K.c1, g_CurrentPlayer->bondhealth); }
             face(cx, fl + 26, dz - 200.0f); shot("back_in_facility_gas"); K.sub = 2; K.walkT = 0; return;

@@ -13,6 +13,7 @@
 #include <string.h>
 #include <math.h>
 #include <ultra64.h>
+extern int strcmp(const char *, const char *);   /* include/string.h (port stub) has no strcmp */
 #include "bondtypes.h"
 #include "bondconstants.h"
 #include "game/bg.h"
@@ -89,6 +90,8 @@ void portArkSpawnInit(int argc, char **argv)
             on = 1;
         if (!strcmp(argv[i], "--ark-spawn-gashall") || !strcmp(argv[i], "--ark-scene-test") || !strcmp(argv[i], "--ark-scene-fails"))
             gas = 1;
+        if (!strcmp(argv[i], "--ark-film-scene") || !strcmp(argv[i], "--ark-scene-test") || !strcmp(argv[i], "--ark-scene-fails"))
+            b3sSetEnv("GE_ARK_FILMSCENE", "1");   /* v0.2.8: film scene is off unless asked for */
     }
     if (!on && !gas) return;
     if (gas) {

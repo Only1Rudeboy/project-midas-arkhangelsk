@@ -329,6 +329,7 @@ static void hatchClearHole(DoorRecord *h)
  * masked, that leaves the plate sunk in the hole and a rim gap that z-fights
  * with the steel lip / Dam sky. Seat it on the moss from the start, covering
  * the hole; the slide then only moves +X, same height. */
+static const s32 s_boltDbg = 1;
 static void hatchSeatFlush(void)
 {
     DoorRecord *h = door(ARKS_HATCH_PD);
@@ -344,7 +345,21 @@ static void hatchSeatFlush(void)
         /* v0.2.8: move the bolt's object too - render and hit tests use runtime_pos, not prop->pos.
          * Before, only prop->pos rose: the bolts stayed drawn 6 units low, inside the lifted plate,
          * so every laser ray hit the plate and no bolt could ever be cut. */
-        if (o && o->prop) { o->prop->pos.y += dy; o->runtime_pos.y += dy; if (o->ptr_allocated_collisiondata_block) chrobjCollisionRelated(o); }
+        if (o && o->prop) {
+            o->prop->pos.y += dy; o->runtime_pos.y += dy;
+            /* v0.2.8: a bolt is placed off its pad by its bound-pad box (rotated, uniform Train scale - the bolt
+             * model must not stretch), while the hatch and the pads were stretched per axis to the F13 well
+             * (TRA_SX / TRA_SZ). Stretch that placement offset the same way, or the bolt ring sits shrunk and
+             * shifted on the plate (west / south bolts over the edge, east / north ones inside the plate). */
+            {
+                f32 kx = (f32)(ARK_TRA_SX / ARK_TRA_S) - 1.0f, kz = (f32)(ARK_TRA_SZ / ARK_TRA_S) - 1.0f;
+                f32 ddx = kx * (o->runtime_pos.x - o->prop->pos.x), ddz = kz * (o->runtime_pos.z - o->prop->pos.z);
+                o->prop->pos.x += ddx; o->runtime_pos.x += ddx;
+                o->prop->pos.z += ddz; o->runtime_pos.z += ddz;
+                if (s_boltDbg) printf(ARK ": bolt %d placed at %.1f %.1f (ring stretched %+.1f %+.1f)\n", b, o->runtime_pos.x / sc, o->runtime_pos.z / sc, ddx / sc, ddz / sc);
+            }
+            if (o->ptr_allocated_collisiondata_block) chrobjCollisionRelated(o);
+        }
     }
     /* v0.2.8: no door collision prism for the floor plate - the ledge stan carries Bond over it. The prism (now
      * 26.4 wide, ~3 high) pushed Bond sideways while he stood next to / on it and turned his xz into NaN every
