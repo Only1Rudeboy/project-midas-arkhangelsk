@@ -85,7 +85,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -640,7 +640,8 @@ static void fullStart(void)
                    sqrtf(dx * dx + dz * dz), d->openPosition, d->maxFrac, d->openstate, d->keyflags);
         }
     }
-    {   /* the stock AI's music slot 0 in the Dam part (Dam's bungee cinema is not in the level): must change nothing */
+    if (!portArkSpawnGashall()) {   /* the stock AI's music slot 0 in the Dam part (Dam's bungee cinema is not in the level): must change nothing
+                                    * (a gas-hall spawn starts in the Facility part: slot 0 is Facility X there, as it must be) */
         extern void musicPlaySlot(s32 slot, s32 min, s32 sec); extern s32 portArkMusicStockX(void);
         musicPlaySlot(0, 255, 255);
         if (portArkMusicStockX() || portArkMusicPhase() != 0) issue("music: stock slot 0 in the Dam changed the music (stockX %d, phase %d)", portArkMusicStockX(), portArkMusicPhase());
@@ -866,6 +867,7 @@ void portArkCheckTick(void)
         if (K.spawnTest) { lg("bungee spawn test: already at the crest walkway"); next(P_BSPAWN); return; }
         if (K.sceneFail) { g_PlayerInvincible = 1; lg("film scene fail-state test: start in the gas hall"); next(P_SCENEFAIL); return; }
         if (K.sceneTest) { g_PlayerInvincible = 1; lg("film scene test: start in the gas hall"); next(P_SCENE); return; }
+        if (portArkFull() && getenv("GE_ARK_GUARDSHOTS")) { g_PlayerInvincible = 1; lg("guard shots: 2 stock guards per section, Bond put in front of each"); next(P_GSHOT); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_DAM:
         if (shotBusy()) return;
@@ -1383,6 +1385,47 @@ void portArkCheckTick(void)
         if (w > 0 && !K.sub) { lg("aircraft: reached after %d ticks of walking", K.walkT); if (K.full) guardCensus("at the plane"); K.sub = 1; K.t = 0; return; }
         if (K.sub == 1 && K.t > 30) { face(x, y + 10, z); stopCheck("aircraft", 3); shot("airplane"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) finish("route complete");
+        return; }
+
+    case P_GSHOT: {   /* v0.3 review: the stock guards - Bond in front of 2 guards per section (D < 0x40, F 0x40..0x8F, R 0x90..);
+                       * GE_ARK_GUARDSEC picks sections (d f r); candidate spots round each guard until it is on screen */
+        extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots;
+        static s32 sel[6], nsel = -1; static const char *kSec[3] = { "dam", "facility", "runway" };
+        static const f32 kR[3] = { 110.0f, 170.0f, 240.0f };
+        f32 sc = SC();
+        #define GSEC(c) ((c)->chrnum < 0x40 ? 0 : (c)->chrnum < 0x90 ? 1 : 2)
+        if (nsel < 0) {
+            const char *want = getenv("GE_ARK_GUARDSEC"); s32 cnt[3] = { 0 }, ord[3] = { 0 }; nsel = 0;
+            for (s32 i = 0; i < g_NumChrSlots; i++) { ChrRecord *c = &g_ChrSlots[i];   /* spread: the guards at 1/3 and 2/3 of each section's list */
+                if (c->model && c->prop && c->actiontype != ACT_DIE && c->actiontype != ACT_DEAD) cnt[GSEC(c)]++; }
+            for (s32 i = 0; i < g_NumChrSlots && nsel < 6; i++) { ChrRecord *c = &g_ChrSlots[i]; s32 sec, o;
+                if (!c->model || !c->prop || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD) continue;
+                sec = GSEC(c); o = ord[sec]++;
+                if (want && !strchr(want, "dfr"[sec])) continue;
+                if (o == cnt[sec] / 3 || o == (2 * cnt[sec]) / 3) sel[nsel++] = i; }
+            lg("guard shots: %d guards picked", nsel);
+        }
+        if (K.sub >= nsel) { finish("guard shots complete"); return; }
+        { ChrRecord *c = &g_ChrSlots[sel[K.sub]];
+          if (!c->prop) { lg("guard shot %d: chr gone", K.sub); K.sub++; K.t = 0; K.sj = 0; return; }
+          f32 gx = c->prop->pos.f[0] / sc, gy = c->prop->pos.f[1] / sc, gz = c->prop->pos.f[2] / sc;
+          if (!K.midShot) {
+              if (K.t <= g_ClockTimer) {   /* next candidate spot */
+                  s32 ok = 0;
+                  while (!ok && K.sj < 24) { extern f32 getsubroty(Model *); f32 ang = getsubroty(c->model) + (K.sj % 8) * (M_TAU_F / 8), r = kR[K.sj / 8], fl = 0;   /* in front of the guard first */
+                      ok = placeAt(gx + r * sinf(ang), gy + 40.0f, gz + r * cosf(ang), &fl) && fabsf(fl - gy) < 60.0f; K.sj++; }
+                  if (!ok) { lg("guard shot %d: chr 0x%02x (%s) - no spot with the guard on screen", K.sub, c->chrnum, kSec[GSEC(c)]); K.sub++; K.t = 0; K.sj = 0; return; }
+              }
+              face(gx, gy + 20.0f, gz);
+              if (K.t < 14) return;
+              if (!(c->prop->flags & PROPFLAG_ONSCREEN) && K.sj < 24) { K.t = 0; return; }   /* behind a wall or a crate: next spot */
+              lg("guard shot %d: chr 0x%02x (%s) at %.0f %.0f %.0f room %d, spot %d, %s", K.sub, c->chrnum, kSec[GSEC(c)], gx, gy, gz, bondRoom(), K.sj, c->prop->flags & PROPFLAG_ONSCREEN ? "on screen" : "NOT on screen");
+              { char nm[48]; snprintf(nm, sizeof nm, "guard_%s_%d", kSec[GSEC(c)], K.sub); shot(nm); } K.midShot = 1; return;
+          }
+          face(gx, gy + 20.0f, gz);
+          if (!shotBusy()) { K.sub++; K.t = 0; K.sj = 0; K.midShot = 0; }
+        }
+        #undef GSEC
         return; }
 
     case P_STILLS: {
