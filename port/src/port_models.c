@@ -58,6 +58,10 @@
  *   "# muzzle point (beam origin) = (x, y, z)" or "#@muzzle x y z" records the
  *   muzzle for portModelMuzzle (the piton gun's laser origin).
  *
+ * Variants: portModelVariant() may pick a different OBJ for a model at load
+ * time (the piton gun's gloved hand: pitongun_glove.obj), so a menu switch
+ * takes effect on the next model load.
+ *
  * If the file is missing, the ROM model is used untouched.
  * GE_NOMODELS=1 disables replacement.
  */
@@ -104,6 +108,7 @@ extern void *portAllocHigh(u32 size);              /* pcsched.c */
 extern void portConLogf(const char *fmt, ...);     /* port_console.c */
 extern s32 portModelTexBmp(const char *name, s32 fmt, s32 *w, s32 *h); /* port_modeltex.c */
 extern s32 portModelTexSize(s32 num, s32 *w, s32 *h);         /* port_modeltex.c */
+extern const char *portModelVariant(const char *base);        /* port_pitongun.c */
 
 #define PORT_MODEL_DIR      "Data/Models"
 #define PORT_MODEL_SECTIONS 64  /* v-piton v6: sections are also the draw order (guns draw without Z-buffer) */
@@ -1224,10 +1229,19 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
     }
     if (disabled || hdr == NULL || name == NULL || hdr->RootNode == NULL) return;
 
-    /* v-piton: the cache key is the OBJ file */
+    /* v-piton: a model may come in variants (pitongun / pitongun_glove);
+     * the cache key is the OBJ file, so switching variants needs no rebuild */
     modelBaseName(name, base, sizeof(base));
-    snprintf(obj, sizeof(obj), "%s", base);
-    snprintf(rel, sizeof(rel), "%s/%s.obj", PORT_MODEL_DIR, obj);
+    {
+        const char *v = portModelVariant(base);
+        snprintf(obj, sizeof(obj), "%s", v != NULL ? v : base);
+        snprintf(rel, sizeof(rel), "%s/%s.obj", PORT_MODEL_DIR, obj);
+        if (v != NULL && !fileExists(rel))
+        {
+            snprintf(obj, sizeof(obj), "%s", base);
+            snprintf(rel, sizeof(rel), "%s/%s.obj", PORT_MODEL_DIR, obj);
+        }
+    }
 
     for (i = 0; i < PORT_MODEL_CACHE; i++)
     {

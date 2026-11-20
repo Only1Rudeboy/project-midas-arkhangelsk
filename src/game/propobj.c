@@ -8,6 +8,9 @@
 
 #include <ultra64.h>
 #ifndef TARGET_N64
+extern s32 portPitonLaser(s32 item); /* v-piton: port_pitongun.c */
+#endif
+#ifndef TARGET_N64
 #include <stdio.h> /* GE_DUMP_BOND glass hit-path probes */
 #include <stdlib.h>
 #endif
@@ -10260,7 +10263,11 @@ void objHit(ShotData *shotdata, BulletHit *hit)
         recall_joy2_hits_edit_detail_edit_flag(shotdata->weapon, hit->prop, hit->hit.texturenum);
     }
 
-    if (shotdata->weapon != ITEM_WATCHLASER)
+    if (shotdata->weapon != ITEM_WATCHLASER
+#ifndef TARGET_N64
+        && !portPitonLaser(shotdata->weapon) /* v-piton: no bullet impact, as the watch laser */
+#endif
+       )
     {
         if (hit->countsAsPenetration == 0)
         {
@@ -11422,6 +11429,10 @@ TICKOP propPickupByPlayer(PropRecord *prop, bool showstring)
                 {   /* egg_v19: the Jungle corridor AR33 gives 100 rounds */
                     extern s32 portEgg19PickupQty(WeaponObjRecord *wep, s32 qty);
                     pickupqty = portEgg19PickupQty(wep, pickupqty);
+                }
+                {   /* v-piton: a Grapple Laser pickup is a full charge (no "1 piton" text) */
+                    extern s32 portPitonPickupQty(s32 weaponnum, s32 qty);
+                    pickupqty = portPitonPickupQty((s32) wep->weaponnum, pickupqty);
                 }
 #endif
 

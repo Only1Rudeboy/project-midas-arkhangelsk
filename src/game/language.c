@@ -427,6 +427,11 @@ u8 * langGet(s32 slotID)
         const char *b3 = portBunker3Lang((s32) slotID);
         if (b3 != NULL) return (u8 *) b3;
     }
+    {   /* v-piton: the Grapple Laser's upper watch text (port_pitongun.c) */
+        extern const char *portPitonLang(s32 slot);
+        const char *pt = portPitonLang((s32) slotID);
+        if (pt != NULL) return (u8 *) pt;
+    }
     {   /* Arkhangelsk v0.1: the Mission Select name and the walkthrough briefing pages */
         extern const char *portArkLang(s32 slot);
         const char *ak = portArkLang((s32) slotID);

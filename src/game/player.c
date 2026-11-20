@@ -591,6 +591,13 @@ PROP getPropForHeldItem(ITEM_IDS arg0)
         case ITEM_UNARMED:       break;
         case ITEM_TASER:         break;
     }
+#ifndef TARGET_N64
+    {   /* v-piton: the Grapple Laser drops / shows its own world model PchrpitongunZ */
+        extern s32 portPitonPropForItem(s32 item);
+        s32 p = portPitonPropForItem((s32) arg0);
+        if (p >= 0) ret = (PROP) p;
+    }
+#endif
     return ret;
 }
 

@@ -1,4 +1,7 @@
 #include <ultra64.h>
+#ifndef TARGET_N64
+extern s32 portPitonLaser(s32 item); /* v-piton: port_pitongun.c */
+#endif
 #include <assert.h>
 #include <bondgame.h>
 #include <bondtypes.h>
@@ -1653,7 +1656,11 @@ void chraiCheckUseHeldItem(s32 hand)
             || item_id == ITEM_PROXIMITYMINE
             || item_id == ITEM_TIMEDMINE
             || item_id == ITEM_FLAREPISTOL
+#ifndef TARGET_N64
+            || (item_id == ITEM_PITONGUN && !portPitonLaser(item_id)) /* v-piton: the Grapple Laser shoots */
+#else
             || item_id == ITEM_PITONGUN
+#endif
             || item_id == ITEM_BOMBCASE
             || item_id == ITEM_BUG
             || item_id == ITEM_MICROCAMERA
