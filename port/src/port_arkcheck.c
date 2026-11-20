@@ -364,7 +364,8 @@ static void fullStuck(const f32 p[3], f32 x, f32 z)
         DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
         if (!d || d->type != PROPDEF_DOOR || !propOk(d->prop, d)) continue;
         f32 dx = d->prop->pos.f[0] / sc - p[0], dz = d->prop->pos.f[2] / sc - p[2], dd = sqrtf(dx * dx + dz * dz);
-        if (dd < 90.0f) lg("stuck: door propdef %d at %.0f, state %d, open %.2f/%.2f, keyflags %02x", i, dd, d->openstate, d->openPosition, d->maxFrac, d->keyflags);
+        if (dd < 90.0f) lg("stuck: door propdef %d at %.0f (%.0f %.0f, room %d), state %d, open %.2f/%.2f, keyflags %02x", i, dd, d->prop->pos.f[0] / sc, d->prop->pos.f[2] / sc,
+                           d->prop->stan ? (s32)d->prop->stan->room : -1, d->openstate, d->openPosition, d->maxFrac, d->keyflags);
     }
 }
 static s32 fullDoors(const f32 p[3], f32 x, f32 z)
@@ -599,6 +600,18 @@ static void fullStart(void)
     if (objectiveGetCount() != ARKS3_NOBJ) issue("%d objectives registered, %d expected", objectiveGetCount(), ARKS3_NOBJ);
     if (ni < 1) issue("full setup: no plate tool records");
     for (s32 i = 0; i < ni; i++) if (!bondinvItemAvailable((ITEM_IDS)it[i])) issue("full setup: plate tool item %d not in Bond's start inventory", it[i]);
+    {   /* the doors round the shared door (Facility exit = Runway hut door): where they stand */
+        f32 sc = SC();
+        for (s32 i = 0; i < ARK_NPDX; i++) {
+            DoorRecord *d = (DoorRecord *)setupGetPtrToCommandByIndex(i);
+            if (!d || d->type != PROPDEF_DOOR || !propOk(d->prop, d)) continue;
+            f32 dx = d->prop->pos.f[0] / sc - kHutOut[0][0], dz = d->prop->pos.f[2] / sc - kHutOut[0][1];
+            if (dx * dx + dz * dz < 150.0f * 150.0f)
+                lg("start: door propdef %d (layer %d) at %.0f %.0f room %d, %.0f from the shared door, open %.2f/%.2f, state %d, keyflags %02x",
+                   i, arkPdLayer(i), d->prop->pos.f[0] / sc, d->prop->pos.f[2] / sc, d->prop->stan ? (s32)d->prop->stan->room : -1,
+                   sqrtf(dx * dx + dz * dz), d->openPosition, d->maxFrac, d->openstate, d->keyflags);
+        }
+    }
     {   /* the stock AI's music slot 0 in the Dam part (Dam's bungee cinema is not in the level): must change nothing */
         extern void musicPlaySlot(s32 slot, s32 min, s32 sec); extern s32 portArkMusicStockX(void);
         musicPlaySlot(0, 255, 255);
