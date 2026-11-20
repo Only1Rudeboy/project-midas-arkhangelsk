@@ -86,7 +86,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_RST, P_RSTWAIT, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -102,6 +102,7 @@ static struct {
     s32 press, magenta, stills, approach; f32 lookV; s32 conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
+    s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
 } K;
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
@@ -146,6 +147,7 @@ void portArkCheckInit(int argc, char **argv)
     { char p[700]; snprintf(p, sizeof p, "%sarkcheck.log", K.dir); K.log = fopen(p, "w"); }
     K.phase = P_WAIT;
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
+    { const char *r = getenv("GE_ARK_RESTARTS"); K.rstN = r ? atoi(r) : 0; { const char *d = getenv("GE_DIFF"); K.rstDiff0 = d ? d[0] - '0' : 0; } }
     { const char *s = getenv("GE_ARK_SPAWNTEST"); K.spawnTest = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_AUDIT"); K.audit = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_SCENETEST"); K.sceneTest = (s && s[0] && s[0] != '0'); }
@@ -827,6 +829,60 @@ static s32 filmSceneTick(void)
     }
 }
 
+/* ---------------------------------------------------------------- v0.3.1 restart test (GE_ARK_RESTARTS=n)
+ * Rudi: v0.3 crashed when Arkhangelsk was started a second time in the same session (restart after Abort / back to
+ * Mission Select). Leg 1 is the normal start; each leg checks the level against leg 1 (pad / Bond start / room count /
+ * bolts / plate), walks and fires for a few seconds, then aborts to the title exactly like the watch's Abort, and
+ * front.c (portArkCheckNextLeg) starts Arkhangelsk again from its Mission Select entry, difficulty cycling d0..d3. */
+#include "game/front.h"
+extern void bossRunTitleStage(void);
+extern void set_missionstate(s32 state);
+extern s32 lvlGetCurrentStageToLoad(void);
+extern s32 portArkHatchIsOpen(void);
+static s32 rstRoomCount(void) { s32 n = 0; for (s32 r = 1; r < 400; r++) if (portArkPart(r)) n++; return n; }
+static void rstLegStart(void)
+{
+    f32 b[3], s = SC(); PadRecord *pd = &g_CurrentSetup.pads[330]; s32 rooms = rstRoomCount(), bolts = boltCount();
+    f32 pp[3] = { pd->pos.x / s, pd->pos.y / s, pd->pos.z / s };
+    bondAuth(b);
+    lg("restart test: leg %d of %d live, difficulty %d, full %d, Bond %.1f %.1f %.1f room %d, pad 330 %.1f %.1f %.1f, rooms %d, bolts %d, plate open %d, piton %d, objectives %d",
+       K.rstLeg + 1, K.rstN + 1, (s32) lvlGetSelectedDifficulty(), portArkFull(), b[0], b[1], b[2], bondRoom(), pp[0], pp[1], pp[2], rooms, bolts, portArkHatchIsOpen(), bondinvItemAvailable(ITEM_PITONGUN), objectiveGetCount());
+    if (K.rstLeg == 0) { memcpy(K.rstPad, pp, sizeof pp); memcpy(K.rstBond, b, sizeof b); K.rstRooms = rooms; K.rstBolts = bolts; }
+    else {
+        for (s32 k = 0; k < 3; k++) {
+            if (fabsf(pp[k] - K.rstPad[k]) > 0.5f) issue("restart leg %d: pad 330 moved (axis %d: %.1f, leg 1 %.1f)", K.rstLeg + 1, k, pp[k], K.rstPad[k]);
+            if (fabsf(b[k] - K.rstBond[k]) > 2.0f) issue("restart leg %d: Bond start differs (axis %d: %.1f, leg 1 %.1f)", K.rstLeg + 1, k, b[k], K.rstBond[k]);
+        }
+        if (rooms != K.rstRooms) issue("restart leg %d: %d rooms (leg 1 %d)", K.rstLeg + 1, rooms, K.rstRooms);
+        if (bolts != K.rstBolts) issue("restart leg %d: %d bolts (leg 1 %d)", K.rstLeg + 1, bolts, K.rstBolts);
+        if (portArkHatchIsOpen()) issue("restart leg %d: plate already open", K.rstLeg + 1);
+    }
+    if (!bondinvItemAvailable(ITEM_PITONGUN) && !portArkFull()) issue("restart leg %d: no Piton Gun", K.rstLeg + 1);
+}
+static s32 rstTick(void)
+{
+    if (K.t < 200) { g_PortGotoActive = 1; g_PortGotoStickX = 20; g_PortGotoStickY = 50; g_PortTrainFire = (K.t / 20) & 1; return 0; }
+    g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; g_PortTrainFire = 0;
+    if (K.t < 260) return 0;
+    if (K.rstLeg >= K.rstN) { finish("restart test complete"); return 0; }
+    lg("restart test: leg %d done, abort to the title (as the watch's Abort)", K.rstLeg + 1);
+    set_missionstate(0);
+    bossRunTitleStage();
+    mission_failed_or_aborted = TRUE;
+    K.rstLeg++; K.rstCalls = 0;
+    return 1;
+}
+/* front.c frontend tick: start the next leg from the Arkhangelsk Mission Select entry once the title runs */
+s32 portArkCheckNextLeg(s32 *diff)
+{
+    if (!K.enabled || K.phase != P_RSTWAIT || lvlGetCurrentStageToLoad() != LEVELID_TITLE) return 0;
+    if (++K.rstCalls < 120) return 0;
+    *diff = (K.rstDiff0 + K.rstLeg) & 3;
+    lg("restart test: leg %d: starting Arkhangelsk again (difficulty %d)", K.rstLeg + 1, *diff);
+    next(P_WAIT);
+    return 1;
+}
+
 void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
@@ -859,6 +915,7 @@ void portArkCheckTick(void)
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
         if (!portArkLive()) { issue("Arkhangelsk not live (stock Dam loaded)"); finish("not live"); return; }
+        if (K.rstN > 0) { rstLegStart(); next(P_RST); return; }
         if (portArkFull()) fullStart(); else   /* v0.3 full setup; the walkthrough checks below */
         { s32 n = 0; for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
           lg("start: %d guard records in the setup (want 0), piton gun %d, watch laser %d", n, bondinvItemAvailable(ITEM_PITONGUN), bondinvItemAvailable(ITEM_WATCHLASER)); if (n) issue("%d guards in the walkthrough setup", n);
@@ -882,6 +939,11 @@ void portArkCheckTick(void)
         if (K.sceneTest) { g_PlayerInvincible = 1; lg("film scene test: start in the gas hall"); next(P_SCENE); return; }
         if (portArkFull() && getenv("GE_ARK_GUARDSHOTS")) { g_PlayerInvincible = 1; lg("guard shots: 2 stock guards per section, Bond put in front of each"); next(P_GSHOT); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
+    case P_RST:
+        if (rstTick()) next(P_RSTWAIT);
+        return;
+    case P_RSTWAIT:
+        return;
     case P_DAM:
         if (shotBusy()) return;
         if (K.sub == 0) { probePads("Dam pads", 0, ARKS_NP_D, 23, 1); doorPropsCheck(); doorSpotsBegin(1, 2); K.sub = 1; return; }

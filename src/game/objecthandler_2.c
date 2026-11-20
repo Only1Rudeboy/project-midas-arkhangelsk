@@ -455,6 +455,12 @@ void load_object_fill_header(struct ModelFileHeader *objheader, u8 *name, u8* ds
         filedata = _fileNameLoadToBank(name, 0, 0x100, 4);
     }
     
+#ifndef TARGET_N64
+    {   /* v0.3.1: an OBJ replacement changed numtextures on the last load - stock counts before placing the root */
+        extern s32 portModelHeaderPristine(ModelFileHeader *hdr);
+        portModelHeaderPristine(objheader);
+    }
+#endif
     objheader->Switches = (struct ModelNode **)filedata;
     
     // hmmmmmmmmmmmm

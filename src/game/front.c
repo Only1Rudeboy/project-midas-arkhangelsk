@@ -19200,6 +19200,21 @@ static void portS1B1CheckLegTick(void)
     printf("ge: s1b1check leg launch: levelid=%d diff=%d row=%d %s (briefing entry %d)\n", stage, diff, row, bxs ? "SurBunk" : "stock", briefingpage);
 }
 
+/* v0.3.1 arkcheck restart test (GE_ARK_RESTARTS): Arkhangelsk again from its Mission Select entry, same session */
+static void portArkCheckLegTick(void)
+{
+    extern s32 portArkCheckNextLeg(s32 *diff);
+    s32 diff;
+    if (!portArkCheckNextLeg(&diff)) return;
+    selected_folder_num = FOLDER1;
+    set_selected_difficulty(diff);
+    g_portDiffMode = 0;
+    set_solo_and_ptr_briefing(LEVELID_DAM);
+    if (portArkMenuEntry() >= 0) { briefingpage = portArkMenuEntry(); portArkMenuPicked(1); }
+    frontChangeMenu(MENU_RUN_STAGE, TRUE);
+    printf("ge: arkcheck restart leg launch: Arkhangelsk diff=%d (briefing entry %d)\n", diff, briefingpage);
+}
+
 /* v12: bondview2's per-frame stage hook; the front tick does not run in-stage */
 void portDirectLaunchStageTick(void)
 {
@@ -19720,6 +19735,7 @@ void menu_init(void)
     }
     portDirectLaunchTick();
     portS1B1CheckLegTick();
+    portArkCheckLegTick();
     portDirectLaunchMpTick();
     portDirectLaunchDemoTick();
     portMenuHarnessTick();

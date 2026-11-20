@@ -8,3 +8,4 @@
 - 19:21 tests _c all 0 issues (full d0-3, stills, flicker, laser, walk, console, scene)
 - 19:29 review sheet done (mksheet_v03_combo.py). next: zip
 - 19:30 zip done
+- v0.3.1 notes: /workspace/ge/ark/v031/PROGRESS.md

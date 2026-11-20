@@ -1082,11 +1082,14 @@ static f32 meshDistFrom(const ModelRepl *r, const coord3d *o)
  *         least the mesh's reach both from the model origin (what the stock
  *         radii measure: PchrsniperrifleZ 616.9 = max |v| 617) and from the
  *         node's Origin (PchrsniperrifleZ: 666.7), plus one unit. */
+static void noteStockHeader(ModelFileHeader *hdr);
 static void applyBounds(ModelFileHeader *hdr, const ModelRepl *r)
 {
     static const coord3d zero = {{{0.0f, 0.0f, 0.0f}}};
     ModelNode *n;
-    f32 rad = hdr->BoundingVolumeRadius;
+    f32 rad;
+    noteStockHeader(hdr);
+    rad = hdr->BoundingVolumeRadius;
     for (n = hdr->RootNode; n != NULL; n = nextNode(n))
     {
         const s32 op = n->Opcode & 0xff;
@@ -1166,10 +1169,44 @@ static void buildTexTable(ModelRepl *r, const ModelFileHeader *hdr, const Gfx *t
     }
 }
 
+/* v0.3.1 (Rudi: v0.3 crashed when Arkhangelsk was started a second time): the header of a ROM-served model is a
+ * static record that the loader (objecthandler_2.c) reads on EVERY load - numtextures places Textures[] and the
+ * RootNode inside the freshly loaded file. applyTexTable / applyBounds below change numtextures and the radius for
+ * the replacement, so the next load of the same file (a restart, Mission Select again, a weapon reload) found the
+ * root numtextures-delta x 12 bytes off (PchrsniperrifleZ: the BBOX node became the root -> no BBOX -> NULL deref in
+ * moveToPad, signal 11). The stock values are remembered per header the first time and put back by
+ * portModelHeaderPristine before every load, so each load starts from the stock header again. */
+#define PORT_MODEL_HDRS 64
+static struct { ModelFileHeader *hdr; s16 numtextures; f32 radius; ModelFileTextures *tex; } s_Hdr[PORT_MODEL_HDRS];
+static s32 s_NumHdr;
+static void noteStockHeader(ModelFileHeader *hdr)
+{
+    s32 i;
+    for (i = 0; i < s_NumHdr; i++) if (s_Hdr[i].hdr == hdr) return;
+    if (s_NumHdr >= PORT_MODEL_HDRS) { portConLogf("ge: models: header table full - a reload may misplace the model root\n"); return; }
+    s_Hdr[s_NumHdr].hdr = hdr; s_Hdr[s_NumHdr].numtextures = hdr->numtextures;
+    s_Hdr[s_NumHdr].radius = hdr->BoundingVolumeRadius; s_Hdr[s_NumHdr].tex = hdr->Textures; s_NumHdr++;
+}
+/** objecthandler_2.c, before a model file is (re)loaded: the stock header counts again. 1 = restored. */
+s32 portModelHeaderPristine(ModelFileHeader *hdr)
+{
+    s32 i;
+    for (i = 0; i < s_NumHdr; i++)
+    {
+        if (s_Hdr[i].hdr != hdr) continue;
+        hdr->numtextures = s_Hdr[i].numtextures;
+        hdr->BoundingVolumeRadius = s_Hdr[i].radius;
+        hdr->Textures = s_Hdr[i].tex;
+        return 1;
+    }
+    return 0;
+}
+
 static void applyTexTable(ModelFileHeader *hdr, const ModelRepl *r)
 {
     s32 i;
     if (r->texTab == NULL) return;
+    noteStockHeader(hdr);
     for (i = 0; i < r->numTex; i++) r->texTab[i] = r->texSnap[i]; /* texLoad turns IDs into pointers */
     hdr->Textures = r->texTab;
     hdr->numtextures = r->numTex;
