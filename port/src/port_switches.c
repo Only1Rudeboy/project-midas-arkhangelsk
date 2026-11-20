@@ -18,6 +18,8 @@
  *                                                        stay in RAM up to this many MB; 0 = free at once)
  *   hq_mode              GE_TRAINV3TEX=0 -> 0        1 (v14 "HQ Mode", port_hqmode.c portHqMode)
  *   train_textures       (legacy alias of hq_mode)    read only while the ini has no hq_mode line
+ *   piton_gloves         GE_PITON_GLOVE              0 (v-piton "Piton Gun Gloves": 1 = the Grapple
+ *                                                        Laser in the glove, pitongun_glove.obj)
  *   anim_extras          -                           1 (v25 kill switch: 0 = stock animations only,
  *                                                        no extra deaths / golden headshot / idles;
  *                                                        port_animext.c g_PortAnimExtras, cl_anim_extras)
@@ -57,6 +59,7 @@ static struct PortSwitch sSw[] = {
     { "hd_texture_keep_mb", 128, 128,  NULL },   /* v24: read by port_textures.c texHdKeepBudget */
     { "hq_mode",           1,    1,    NULL },
     { "anim_extras",       1,    1,    &g_PortAnimExtras },   /* v25 */
+    { "piton_gloves",      0,    0,    NULL },   /* v-piton: read by port_pitongun.c portPitonGlove */
 };
 /* control_v14: the old "Train Textures" key is an alias of hq_mode. An ini
  * written by an older build has only train_textures: it is used until a
@@ -106,7 +109,8 @@ int portSwitch(const char *key)
  * switches that have a menu row. 1 = handled. */
 static s32 swHasRow(const char *key)
 {
-    return key != NULL && (strcasecmp(key, "hq_mode") == 0 || strcasecmp(key, "train_textures") == 0);
+    return key != NULL && (strcasecmp(key, "hq_mode") == 0 || strcasecmp(key, "train_textures") == 0
+                           || strcasecmp(key, "piton_gloves") == 0); /* v-piton */
 }
 s32 portSwitchOptionGet(const char *key, s32 *out)
 {

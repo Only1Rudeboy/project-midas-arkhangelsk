@@ -510,6 +510,12 @@ void load_object_fill_header(struct ModelFileHeader *objheader, u8 *name, u8* ds
             if (converted)
             {
                 sub_GAME_7F075A90(objheader, 0x5000000, (u32) filedata);
+                /* v-piton: the OBJ replacement for ROM-served G/C/P files too
+                 * (Data/Models/<name>.obj, port_models.c; absent = ROM model) */
+                {
+                    extern void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name);
+                    portModelReplaceCompiled(objheader, (const char *) name);
+                }
             }
             else
             {

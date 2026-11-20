@@ -121,6 +121,7 @@ static struct {
     s32 landT;                 /* v0.2.8 landing dip ticks */
     StandTile *last;
     s32 done[4];               /* 1 jump done, 2 shaft drop done, 3 Runway reached */
+    f32 v0[2];                 /* v0.2.12: Bond's walking velocity (auth / tick, xz) when the drop starts */
 } R;
 
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
@@ -158,11 +159,37 @@ s32 portArkArrived(void) { return s_arrived; }
 s32 portArkRtState(s32 *layer, s32 *done) { if (layer) *layer = R.layer; if (done) for (s32 i = 0; i < 4; i++) done[i] = R.done[i]; return R.st; }
 s32 portArkEnvLevel(s32 level) { s32 L = R.envL ? R.envL : R.layer; return portArkLive() && L >= 1 && L <= 3 ? kLayerLevel[L] : level; }
 
+static f32 expRough(f32 x) { f32 y = 1.0f + x / 256.0f; if (y < 0) y = 0; for (s32 i = 0; i < 8; i++) y *= y; return y; }   /* (1 + x/256)^256; no libm expf here */
 static f32 sm(f32 t) { if (t <= 0) return 0; if (t >= 1) return 1; return t * t * (3 - 2 * t); }
 static StandTile *tileBelow(f32 x, f32 y, f32 z, const u8 *rooms)
 {
     f32 sc = get_room_data_float2(); coord3d q; q.x = x * sc; q.y = y * sc; q.z = z * sc;
     return stanFindTileBelowPos(&q, (u8 *)rooms, NULL);
+}
+/* v0.2.12 (Rudi: the drop into the Facility felt like a camera reset): change_player_pos_to_target resets the view
+ * vectors (applied_view = +X, up = +Y, theta_transform = +Z). MoveBond rebuilds them from theta / verta every frame,
+ * but every re-pose AFTER MoveBond (snapEye in portArkAfterViewport, each tick of the drop) left the reset ones in
+ * place for the render: the whole drop was drawn looking level along +X, then the player's view came back at the
+ * landing. Every re-pose here keeps the view vectors. */
+static s32 s_stockEye = 1;   /* off for the scripted audit / still / debug cameras (they place the eye exactly) */
+/* v0.2.12: the stock eye over the feet (bondviewUpdatePlayerCollisionPositionFields): collision eye = feet + eye
+ * height (+ head / duck offset, at least 30), the drawn eye a little lower when looking down (field_29C0). The
+ * scripted rides used feet + eyeheight for both, so the camera jumped at every ride start / end (~0.6 up / down). */
+static f32 stockEyeAbove(void)
+{
+    f32 phi = g_CurrentPlayer->eyeheight + (g_CurrentPlayer->field_88 + g_CurrentPlayer->ducking_height_offset) * g_playerPerm->player_perspective_height;
+    return phi < 30.0f ? 30.0f : phi;
+}
+static f32 stockLookDrop(void)
+{
+    return g_CurrentPlayer->vv_verta < 0.0f ? -(1.0f - g_CurrentPlayer->vv_cosverta) * g_CurrentPlayer->field_29C0 : 0.0f;
+}
+static void repose(coord3d *eye, StandTile *t)
+{
+    struct coord3d v1 = g_CurrentPlayer->field_488.applied_view, v2 = g_CurrentPlayer->field_488.applied_view2, tt = g_CurrentPlayer->field_488.theta_transform;
+    change_player_pos_to_target(&g_CurrentPlayer->field_488, eye, t);
+    g_CurrentPlayer->field_488.applied_view = v1; g_CurrentPlayer->field_488.applied_view2 = v2; g_CurrentPlayer->field_488.theta_transform = tt;
+    if (s_stockEye) g_CurrentPlayer->field_488.pos.y = eye->y + stockLookDrop();
 }
 static void hold(f32 x, f32 feet, f32 z, StandTile *t)
 {
@@ -172,7 +199,7 @@ static void hold(f32 x, f32 feet, f32 z, StandTile *t)
     if (!t) t = R.last;
     if (!t) return;
     R.last = t; R.cur[0] = x; R.cur[1] = feet; R.cur[2] = z;
-    ex = x * sc; ey = feet * sc + g_CurrentPlayer->eyeheight; ez = z * sc;
+    ex = x * sc; ey = feet * sc + (s_stockEye ? stockEyeAbove() : g_CurrentPlayer->eyeheight); ez = z * sc;
     bp->pos.x = ex; bp->pos.y = ey; bp->pos.z = ez; bp->stan = t;
     /* keep collision434.pos/pos3/collision_position and bondprevpos in lockstep during the scripted ride */
     g_CurrentPlayer->field_488.collision_position.x = g_CurrentPlayer->field_488.pos.x = g_CurrentPlayer->field_488.pos3.x = ex;
@@ -183,6 +210,12 @@ static void hold(f32 x, f32 feet, f32 z, StandTile *t)
     g_CurrentPlayer->bondprevpos.x = ex; g_CurrentPlayer->bondprevpos.y = ey; g_CurrentPlayer->bondprevpos.z = ez;
     g_CurrentPlayer->field_70 = feet * sc;
     g_CurrentPlayer->field_7C = 0.0f;
+    /* v0.2.12: the engine's floor height + its lag too, as the stock spawn does (bondview2.c). Left at the old
+     * floor, bondviewUpdatePlayerY kept the OLD height whenever a tile edge was within reach (walls, railings) -
+     * after ark_bungee Bond hung at the previous floor height / was wedged until he got away from the edge. */
+    g_CurrentPlayer->stanHeight = feet * sc;
+    g_CurrentPlayer->field_6C = feet * sc / 0.17000002f;
+    if (s_stockEye) g_CurrentPlayer->field_488.pos.y = ey + stockLookDrop();   /* the drawn eye, as stock */
 }
 static s32 land(f32 x, f32 y, f32 z, const u8 *rooms, const char *what)
 {
@@ -203,7 +236,7 @@ static s32 land(f32 x, f32 y, f32 z, const u8 *rooms, const char *what)
     hold(x, bondviewYPositionRelated(t, x * sc, z * sc) / sc, z, t);
     R.st = RT_WALK; R.rides++; R.jvy = 0; R.jphase = 0;
     { coord3d eye = g_CurrentPlayer->prop->pos;
-      change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
+      repose(&eye, t);
       g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
       g_CurrentPlayer->bondprevpos = eye;
       /* spawn-style reset of the lag-smoothed eye (field_3B8); a NaN here after the spring
@@ -388,7 +421,6 @@ static void hatchClearHole(DoorRecord *h)
  * its thickness so it comes to rest lying ON the moss (bottom = PT). */
 extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
 static const s32 s_boltDbg = 1;
-#define ARK_BOLT_RIM 0.25f   /* v0.2.10: bolt bars end this far inside the plate edge (auth units) */
 static void hatchExtent(DoorRecord *h, f32 lo[3], f32 hi[3])
 {   /* world-space offsets of the model bbox from the origin (row vectors: world = pos + sum_i local[i] * m[i]) */
     struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord((ObjectRecord *)h);
@@ -403,6 +435,38 @@ static void hatchExtent(DoorRecord *h, f32 lo[3], f32 hi[3])
             if (w < lo[k]) lo[k] = w;
             if (w > hi[k]) hi[k] = w;
         }
+    }
+}
+static s32 s_boltEdge[20]; static f32 s_boltAlong[20];
+#define ARK_BOLT_GAP 4.6f   /* v0.2.12: spacing of the 5 bars along an edge (auth) */
+/* v0.2.12: second pass of hatchSeatFlush - each edge's bars ranked along the edge, then centred on the edge line */
+static void boltsStraddle(DoorRecord *h, const f32 lo[3], const f32 hi[3])
+{
+    f32 sc = get_room_data_float2();
+    f32 pcx = h->runtime_pos.x + 0.5f * (lo[0] + hi[0]), pcz = h->runtime_pos.z + 0.5f * (lo[2] + hi[2]);
+    f32 hx = 0.5f * (hi[0] - lo[0]), hz = 0.5f * (hi[2] - lo[2]);
+    for (s32 b = 0; b < 20; b++) {
+        struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b);
+        f32 bl[3], bh[3], bx, bz, tx, tz, mx, mz;
+        s32 n = 0, rank = 0;
+        if (!o || !o->prop) continue;
+        for (s32 c = 0; c < 20; c++) if (s_boltEdge[c] == s_boltEdge[b]) { n++; if (s_boltAlong[c] < s_boltAlong[b] || (s_boltAlong[c] == s_boltAlong[b] && c < b)) rank++; }
+        hatchExtent((DoorRecord *)o, bl, bh);
+        bx = o->runtime_pos.x + 0.5f * (bl[0] + bh[0]); bz = o->runtime_pos.z + 0.5f * (bl[2] + bh[2]);
+        {   f32 along = (rank - 0.5f * (n - 1)) * ARK_BOLT_GAP * sc;
+            switch (s_boltEdge[b]) {
+            case 0: tx = pcx - hx; tz = pcz + along; break;
+            case 1: tx = pcx + hx; tz = pcz + along; break;
+            case 2: tx = pcx + along; tz = pcz - hz; break;
+            default: tx = pcx + along; tz = pcz + hz; break;
+            } }
+        mx = tx - bx; mz = tz - bz;
+        o->prop->pos.x += mx; o->runtime_pos.x += mx;
+        o->prop->pos.z += mz; o->runtime_pos.z += mz;
+        if (o->ptr_allocated_collisiondata_block) chrobjCollisionRelated(o);
+        if (s_boltDbg) printf(ARK ": bolt %d straddles edge %c (%d of %d): box x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f, centre %.2f %.2f (plate x %.2f..%.2f z %.2f..%.2f)\n", b,
+                              "WESN"[s_boltEdge[b]], rank + 1, n, (o->runtime_pos.x + bl[0]) / sc, (o->runtime_pos.x + bh[0]) / sc, (o->runtime_pos.y + bl[1]) / sc, (o->runtime_pos.y + bh[1]) / sc,
+                              (o->runtime_pos.z + bl[2]) / sc, (o->runtime_pos.z + bh[2]) / sc, tx / sc, tz / sc, (pcx - hx) / sc, (pcx + hx) / sc, (pcz - hz) / sc, (pcz + hz) / sc);
     }
 }
 static void hatchSeatFlush(void)
@@ -442,33 +506,25 @@ static void hatchSeatFlush(void)
                 o->prop->pos.z += ddz; o->runtime_pos.z += ddz;
                 if (s_boltDbg) printf(ARK ": bolt %d placed at %.1f %.1f (ring stretched %+.1f %+.1f)\n", b, o->runtime_pos.x / sc, o->runtime_pos.z / sc, ddx / sc, ddz / sc);
             }
-            {   /* v0.2.10 (Rudi: the bolt bars stuck out past the plate rim and hovered over the moss): seat every bar
-                 * by its own model box - bottom on the plate top (y = PT, coplanar with the moss) and pulled in until
-                 * the whole bar lies on the plate rim (ARK_BOLT_RIM inside the plate edge). */
+            {   /* v0.2.12 (Rudi: a bolt that is lasered away must hold the plate TO the floor - half on the plate,
+                 * half on the moss): every bar (it lies across its edge, 4.38 x 2.19) is centred exactly ON its plate
+                 * edge line, so it bridges the seam; the 5 bars of each edge are spaced evenly along it. Bottom on
+                 * PT - plate top and moss are coplanar there, so both halves sit flush (no float, no pit). */
                 f32 bl[3], bh[3], pcx = h->runtime_pos.x + 0.5f * (lo[0] + hi[0]), pcz = h->runtime_pos.z + 0.5f * (lo[2] + hi[2]);
-                f32 hx = 0.5f * (hi[0] - lo[0]) - ARK_BOLT_RIM * sc, hz = 0.5f * (hi[2] - lo[2]) - ARK_BOLT_RIM * sc, mx = 0, mz = 0, my;
+                f32 hx = 0.5f * (hi[0] - lo[0]), hz = 0.5f * (hi[2] - lo[2]), bx, bz, d[4], my;
+                s32 e = 0, k;
                 hatchExtent((DoorRecord *)o, bl, bh);
-                if (o->runtime_pos.x + bh[0] > pcx + hx) mx = pcx + hx - (o->runtime_pos.x + bh[0]);
-                if (o->runtime_pos.x + bl[0] < pcx - hx) mx = pcx - hx - (o->runtime_pos.x + bl[0]);
-                if (o->runtime_pos.z + bh[2] > pcz + hz) mz = pcz + hz - (o->runtime_pos.z + bh[2]);
-                if (o->runtime_pos.z + bl[2] < pcz - hz) mz = pcz - hz - (o->runtime_pos.z + bl[2]);
+                bx = o->runtime_pos.x + 0.5f * (bl[0] + bh[0]); bz = o->runtime_pos.z + 0.5f * (bl[2] + bh[2]);
+                d[0] = fabsf(bx - (pcx - hx)); d[1] = fabsf(bx - (pcx + hx)); d[2] = fabsf(bz - (pcz - hz)); d[3] = fabsf(bz - (pcz + hz));
+                for (k = 1; k < 4; k++) if (d[k] < d[e]) e = k;
+                s_boltEdge[b] = e; s_boltAlong[b] = e < 2 ? bz - pcz : bx - pcx;
                 my = ARK_PT * sc - (o->runtime_pos.y + bl[1]);
-                o->prop->pos.x += mx; o->runtime_pos.x += mx;
                 o->prop->pos.y += my; o->runtime_pos.y += my;
-                o->prop->pos.z += mz; o->runtime_pos.z += mz;
-                if (s_boltDbg && b == 0) { struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord(o);
-                    if (bb) printf(ARK ": bolt 0 model bbox x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f, mtx rows %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f\n",
-                        bb->Bounds.xmin, bb->Bounds.xmax, bb->Bounds.ymin, bb->Bounds.ymax, bb->Bounds.zmin, bb->Bounds.zmax,
-                        o->mtx.m[0][0], o->mtx.m[0][1], o->mtx.m[0][2], o->mtx.m[1][0], o->mtx.m[1][1], o->mtx.m[1][2], o->mtx.m[2][0], o->mtx.m[2][1], o->mtx.m[2][2]); }
-                if (s_boltDbg && b == 0) printf(ARK ": bolt 0 prop parent %s (drawn %s)\n", o->prop->parent == h->prop ? "= the hatch" : o->prop->parent ? "other" : "none", o->prop->parent == h->prop ? "inside the hatch's draw" : "on its own");
-                if (s_boltDbg) printf(ARK ": bolt %d seated: box x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f (plate x %.2f..%.2f z %.2f..%.2f), moved %+.2f %+.2f %+.2f\n", b,
-                                      (o->runtime_pos.x + bl[0]) / sc, (o->runtime_pos.x + bh[0]) / sc, (o->runtime_pos.y + bl[1]) / sc, (o->runtime_pos.y + bh[1]) / sc,
-                                      (o->runtime_pos.z + bl[2]) / sc, (o->runtime_pos.z + bh[2]) / sc, (pcx + 0.5f * (lo[0] - hi[0])) / sc, (pcx + 0.5f * (hi[0] - lo[0])) / sc,
-                                      (pcz + 0.5f * (lo[2] - hi[2])) / sc, (pcz + 0.5f * (hi[2] - lo[2])) / sc, mx / sc, my / sc, mz / sc);
             }
             if (o->ptr_allocated_collisiondata_block) chrobjCollisionRelated(o);
         }
     }
+    boltsStraddle(h, lo, hi);
     /* v0.2.8: no door collision prism for the floor plate - the ledge stan carries Bond over it. The prism (now
      * 26.4 wide, ~3 high) pushed Bond sideways while he stood next to / on it and turned his xz into NaN every
      * frame (seen at the bolt spots). Laser / bullet hits test the model, not this prism. */
@@ -608,7 +664,7 @@ static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
 }
 
 #define DROP_T 72           /* the drop down shaft 1 */
-#define LAND_T 18
+#define LAND_T 40           /* v0.2.12: knee dip ticks (was 18 and only moved the lag eye, not the camera) */
 static s32 layerOf(s32 room)
 {
     s32 p = portArkPart(room);
@@ -663,7 +719,7 @@ static void snapEye(StandTile *tt)
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !tt) return;
     {
         coord3d eye = g_CurrentPlayer->prop->pos;
-        change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, tt);
+        repose(&eye, tt);
         g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
         g_CurrentPlayer->bondprevpos = eye;
         g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f;
@@ -757,7 +813,7 @@ static void nanGuard(const char *where)
         g_CurrentPlayer->field_70 = s_good.feet;
         g_CurrentPlayer->field_488.collision_position = g_CurrentPlayer->field_488.pos = g_CurrentPlayer->field_488.pos3 = eye;
         g_CurrentPlayer->field_488.current_tile_ptr = g_CurrentPlayer->field_488.current_tile_ptr_for_portals = s_good.stan;
-        change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, s_good.stan);
+        repose(&eye, s_good.stan);
         g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
         g_CurrentPlayer->bondprevpos = eye;
         g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f; g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f; g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
@@ -772,7 +828,7 @@ static void nanGuard(const char *where)
 /* v0.2.8 drop pose at tick t (also used by the verification stills, same path): feet fall y = PT - D*u^2,
  * xz eases from where Bond stepped in to the well centre in the first DROP_EASE ticks; the stan tile (= the
  * camera room) follows the EYE: ledge while the eye is above the plate, shaft 1 in the well, F13 below the cap */
-#define DROP_EASE 24
+#define DROP_EASE 30
 static StandTile *dropPose(s32 t, f32 p[3])
 {
     static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };
@@ -781,8 +837,13 @@ static StandTile *dropPose(s32 t, f32 p[3])
     f32 u = t / (f32)DROP_T, e = sm(t / (f32)DROP_EASE), ey;
     StandTile *tt;
     if (u > 1.0f) u = 1.0f;
-    p[0] = R.a[0] + (R.b[0] - R.a[0]) * e;
-    p[2] = R.a[2] + (R.b[2] - R.a[2]) * e;
+    /* v0.2.12: cubic Hermite from where Bond stepped in WITH his walking velocity to the well centre at rest - no
+     * velocity step at the edge (before: he stopped dead and eased in from zero) */
+    {   f32 q = t >= DROP_EASE ? 1.0f : t / (f32)DROP_EASE, q2 = q * q, q3 = q2 * q;
+        f32 h00 = 2 * q3 - 3 * q2 + 1, h10 = q3 - 2 * q2 + q, h01 = -2 * q3 + 3 * q2;
+        p[0] = h00 * R.a[0] + h10 * DROP_EASE * R.v0[0] + h01 * R.b[0];
+        p[2] = h00 * R.a[2] + h10 * DROP_EASE * R.v0[1] + h01 * R.b[2];
+        (void)e; }
     p[1] = R.a[1] + (R.b[1] - R.a[1]) * u * u;
     ey = p[1] + eh;
     if (ey > ARK_PT - 2.0f) tt = tileBelow(p[0], ARK_PT + 5.0f, p[2], kRooms);
@@ -809,10 +870,12 @@ static void dropTrace(const char *what, f32 x, f32 y, f32 z)
 /* verification still: hold the RT_DROP pose of tick t (t < 0: off). Bond stays frozen there, camera free (verta /
  * theta set by the caller); runs the identical pose / stan code as the live drop. */
 static s32 s_still = -1;
+static f32 s_stillH;   /* v0.2.12b diag: still pose this far above the plate (feet), t must be 0 */
+void portArkDropStillH(f32 h) { s_stillH = h; }
 void portArkDropStill(s32 t, f32 ax, f32 az)
 {
     s_still = t;
-    if (t >= 0) { R.a[0] = ax; R.a[1] = ARK_PT; R.a[2] = az; R.b[0] = ARK_PLAT_X; R.b[1] = ARK_VENT_FLOOR; R.b[2] = ARK_PLAT_Z; }
+    if (t >= 0) { R.a[0] = ax; R.a[1] = ARK_PT + (t == 0 ? s_stillH : 0.0f); R.a[2] = az; R.b[0] = ARK_PLAT_X; R.b[1] = ARK_VENT_FLOOR; R.b[2] = ARK_PLAT_Z; R.v0[0] = R.v0[1] = 0; }
 }
 static void dropStillApply(void)
 {
@@ -822,8 +885,47 @@ static void dropStillApply(void)
     hold(p[0], p[1], p[2], t); snapEye(t); memcpy(R.cur, p, sizeof R.cur);
     g_CurrentPlayer->speedtheta = 0.0f; g_CurrentPlayer->speedverta = 0.0f;
 }
+/* v0.2.12 per-frame trace (GE_ARK_FRAMETRACE=file; the harness switches it on / off with portArkFrameTraceOn):
+ * one line per game frame with the state the renderer uses this frame - camera (field_488.pos), look / up vectors,
+ * angles, feet, eye height, rooms, view scale, z range, fog, environment / layer blend, the frame's wall time and
+ * the loading events in it (rooms, models, tex, shaders, uploads - hitchlog.c), music phase / Track-1 ticks. */
+static FILE *s_ftr; static s32 s_ftrOn, s_ftrN; static unsigned long long s_ftrLast;
+void portArkFrameTraceOn(s32 on, const char *tag)
+{
+    const char *fn = getenv("GE_ARK_FRAMETRACE");
+    if (!fn) return;
+    if (!s_ftr) { s_ftr = fopen(fn, "w"); if (s_ftr) fprintf(s_ftr, "# f us clk st t room camroom feet camx camy camz lookx looky lookz upx upy upz verta theta eyeh x29c0 vis zn zf fogd fogf envL layer envT rooms models tex shaders uploads evus mphase mticks speedf speeds eye3c8\n"); }
+    if (s_ftr && on != s_ftrOn) { fprintf(s_ftr, "# trace %s %s\n", on ? "on" : "off", tag ? tag : ""); fflush(s_ftr); }
+    s_ftrOn = on;
+}
+static void frameTrace(void)
+{
+    extern unsigned long long portProfNow(void);
+    extern void portHitchTraceTake(unsigned int n[5], unsigned long long us[5]);
+    extern void viGetZRange(f32 *z);
+    extern s32 musicTrack1GetTicks(void);
+    extern s32 g_BgCurrentRoom;
+    unsigned int n[5]; unsigned long long us[5], now = portProfNow(), ev;
+    f32 sc = get_room_data_float2(), zr[2];
+    struct collision434 *c;
+    if (!s_ftr || !s_ftrOn || !g_CurrentPlayer || !g_CurrentPlayer->prop) { s_ftrLast = now; portHitchTraceTake(n, us); return; }
+    portHitchTraceTake(n, us); ev = us[0] + us[1] + us[2] + us[3] + us[4];
+    viGetZRange(zr);
+    c = &g_CurrentPlayer->field_488;
+    fprintf(s_ftr, "%d %llu %d %d %d %d %d %.3f %.3f %.3f %.3f %.4f %.4f %.4f %.4f %.4f %.4f %.2f %.2f %.3f %.2f %.4f %.1f %.1f %d %d %d %d %d %u %u %u %u %u %llu %d %d %.3f %.3f %.3f\n",
+            s_ftrN++, s_ftrLast ? now - s_ftrLast : 0ull, g_ClockTimer, R.st, R.t, g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1, g_BgCurrentRoom,
+            g_CurrentPlayer->field_70 / sc, c->pos.x / sc, c->pos.y / sc, c->pos.z / sc,
+            c->applied_view.x, c->applied_view.y, c->applied_view.z, c->applied_view2.x, c->applied_view2.y, c->applied_view2.z,
+            g_CurrentPlayer->vv_verta, g_CurrentPlayer->vv_theta, g_CurrentPlayer->eyeheight / sc, g_CurrentPlayer->field_29C0,
+            bgGetLevelVisibilityScale(), zr[0], zr[1], (s32)g_CurrentEnvironment.DifferenceFromFarIntensity, (s32)g_CurrentEnvironment.FarIntensity,
+            R.envL, R.layer, R.envT, n[0], n[1], n[2], n[3], n[4], ev, portArkMusicPhase(), musicTrack1GetTicks(),
+            g_CurrentPlayer->speedforwards, g_CurrentPlayer->speedsideways, g_CurrentPlayer->field_3C8 / sc);
+    fflush(s_ftr);
+    s_ftrLast = now;
+}
 void portArkAfterViewport(void)
 {
+    s_stockEye = !(s_auditOn || s_dbgHold || s_still >= 0);
     if (portArkLive()) nanGuard("after viewport");
     StandTile *tt;
     if (!portArkLive() || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
@@ -851,6 +953,29 @@ void portArkAfterViewport(void)
         }
         if (s_auditOn) applyAuditLook();
     }
+    {   /* v0.2.12: Bond's walking velocity (drawn position per tick) and the drop start. It used to start in
+         * portArkRtTick, BEFORE MoveBond, from the position of the frame before: the first drop frame threw away
+         * that frame's step (a hitch / ~1 auth jump back) and the walk speed stopped dead at the edge. */
+        static f32 px, pz; static s32 have;
+        PropRecord *bp = g_CurrentPlayer->prop;
+        f32 sc = get_room_data_float2(), fx = g_CurrentPlayer->field_488.collision_position.x / sc, fz = g_CurrentPlayer->field_488.collision_position.z / sc;
+        f32 fy = g_CurrentPlayer->field_70 / sc;
+        s32 clk = g_ClockTimer > 0 ? g_ClockTimer : 0;
+        if (R.st == RT_WALK && clk > 0) {
+            if (have) { f32 vx = (fx - px) / clk, vz = (fz - pz) / clk;
+                        if (vx == vx && vz == vz && vx * vx + vz * vz < 25.0f) { R.v0[0] = vx; R.v0[1] = vz; } }
+            px = fx; pz = fz; have = 1;
+        } else if (R.st != RT_WALK) have = 0;
+        if (R.st == RT_WALK && bp->stan && !s_dbgHold && !s_auditOn && s_still < 0 && hatchOpen() && !R.done[2]
+            && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 1.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 1.0f && fabsf(fy - ARK_PT) < 30.0f) {
+            f32 a[3] = { fx, ARK_PT, fz }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z }, v = sqrtf(R.v0[0] * R.v0[0] + R.v0[1] * R.v0[1]);
+            if (!(v == v)) { R.v0[0] = R.v0[1] = 0; v = 0; }
+            if (v > 2.0f) { R.v0[0] *= 2.0f / v; R.v0[1] *= 2.0f / v; }
+            startRide(RT_DROP, a, b, "shaft drop");
+            printf(ARK ": shaft drop: carried walk velocity %.2f %.2f auth/tick\n", R.v0[0], R.v0[1]);
+            if (!R.last) R.last = bp->stan;
+        }
+    }
     if (R.st == RT_DROP && R.last && !s_dbgHold && !s_auditOn && s_still < 0) {
         /* re-apply the pose after the viewport update (no lip clamp any more: the camera room follows the eye) */
         f32 p[3]; StandTile *t = dropPose(R.t, p);
@@ -860,10 +985,15 @@ void portArkAfterViewport(void)
     dropStillApply();
     if (R.landT > 0 && R.st == RT_WALK && !s_dbgHold && !s_auditOn) {
         /* soft landing: the eye dips ~5 auth and comes back over LAND_T ticks (knees), no hard stop */
-        f32 sc = get_room_data_float2(), u = R.landT / (f32)LAND_T, dip = 5.0f * sinf(u * 3.14159265f) * (1.0f - 0.3f * u);
+        /* v0.2.12: knee dip on the DRAWN eye (field_488.pos; before only the lag eye moved, so the camera stopped
+         * dead from ~8 auth/tick): d(t) = A (t/tau) e^(1 - t/tau) - it starts with the fall's downward motion, peaks
+         * at tau and settles back without overshoot */
+        f32 sc = get_room_data_float2(), q = R.landT / 5.0f, dip = 4.0f * q * expRough(1.0f - q);
+        g_CurrentPlayer->field_488.pos.y -= dip * sc;
         g_CurrentPlayer->field_3C8 -= dip * sc;
         g_CurrentPlayer->field_3B8.y = g_CurrentPlayer->field_3C8 / 0.100000024f;
     }
+    frameTrace();
 }
 void portArkRtTick(void)
 {
@@ -873,6 +1003,7 @@ void portArkRtTick(void)
     s32 dt, room;
     if (!portArkLive() || !g_CurrentPlayer || !(bp = g_CurrentPlayer->prop) || !bp->stan) return;
     nanGuard("rt tick");
+    s_stockEye = !(s_auditOn || s_dbgHold || s_still >= 0);
     hatchSeatFlush();
     if (s_conReq) { s32 k = s_conReq; s_conReq = 0; conTeleport(k); }
     if (g_ClockTimer <= 0) return;
@@ -971,11 +1102,7 @@ void portArkRtTick(void)
         if (room == 64 && !R.done[1] && g_CameraMode == CAMERAMODE_FP) {
             f32 a[3] = { fx, fy, fz }, b[3] = { ARK_LAND_X, ARK_PT, ARK_LAND_Z };   /* stock pad 366 on the ledge */
             startRide(RT_FALL, a, b, "jump");
-        } else if (!s_dbgHold && !s_auditOn && s_still < 0 && hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 1.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 1.0f && fabsf(fy - ARK_PT) < 30.0f) {
-            /* v0.2.8: the drop starts where Bond steps over the edge (no snap to the centre) */
-            f32 a[3] = { fx, ARK_PT, fz }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z };
-            startRide(RT_DROP, a, b, "shaft drop");
-        }
+        }   /* v0.2.12: the shaft drop starts in portArkAfterViewport (after MoveBond, from the drawn position) */
         break;
     case RT_FALL: {   /* free-fall with stock g + Z-drift, then an analytic soft land (1-2 bobs, no feedback spring) */
         static const u8 kRooms[] = { 64, 51, ARK_LEDGE_ROOM, 0xff };
@@ -1237,9 +1364,19 @@ void portArkForceShaftRooms(void)
     inwell = (cam == ARK_R_SHAFT1 || cam == vent);
     sc = get_room_data_float2();
     ex = g_CurrentPlayer->field_3C4 / sc; ey = g_CurrentPlayer->field_3C8 / sc; ez = g_CurrentPlayer->field_3CC / sc;
-    if (sideOf(cam) == 0 && hatchOpen() && fabsf(ex - ARK_PLAT_X) < ARK_HOLE_X + 6.0f && fabsf(ez - ARK_PLAT_Z) < ARK_HOLE_Z + 6.0f
-        && ey > ARK_PT - 2.0f && ey < ARK_PT + 120.0f)
-        s_ventFromDam = 1;
+    /* v0.2.12b: F13 whenever a line of sight through the open hole can reach below the seam (CAPY), at ANY eye
+     * height. Before, the eye had to be within 120 of the plate: falling / looking down from higher up drew shaft 1
+     * without F13, so the well ended in a clear-colour (sky) patch at the seam that vanished only on the way in.
+     * From eye height h above the plate at horizontal offset d from the hole centre, the deepest point seen on the
+     * far wall is h * 2 * HOLE / (d - HOLE) below the plate -> F13 can show while d < HOLE + 2 * HOLE * h / (PT - CAPY)
+     * (per axis, + 4 margin). Inside that cone the ledge still hides F13's crawl duct (it runs out under the ledge). */
+    if (sideOf(cam) == 0 && hatchOpen() && ey > ARK_PT - 2.0f) {
+        f32 h = ey - ARK_PT, D = ARK_PT - ARK_CAPY;
+        if (h < 0.0f) h = 0.0f;
+        if (fabsf(ex - ARK_PLAT_X) < ARK_HOLE_X + 2.0f * ARK_HOLE_X * h / D + 4.0f
+            && fabsf(ez - ARK_PLAT_Z) < ARK_HOLE_Z + 2.0f * ARK_HOLE_Z * h / D + 4.0f)
+            s_ventFromDam = 1;
+    }
     if (inwell || (sideOf(cam) == 0 && g_BgRoomInfo[ARK_LEDGE_ROOM].room_rendered)) {
         /* always (not only when missing): the portal walk adds shaft 1 clipped to the hole's screen rect, which
          * would cut the moss ring outside it; this widens the rect to the full view (bgRectOutersect) */
@@ -1285,6 +1422,33 @@ void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *
     if ((!portArkSpawnBungee() && !portArkSpawnGashall()) || !portArkSelected() || !pos || !stan) return;
     spawnSpot(portArkSpawnGashall(), pos, stan, stanh, look);
 }
+/* v0.2.12 (Rudi: after ark_bungee Bond "walked oddly and got stuck at first"): the bungee spot was only checked for a
+ * floor tile, not for Bond's collision circle - it sat 9 live units from the walkway's back edge (radius ~ 30), an
+ * illegal stance: every move was refused until the port's wedge escape pushed him ~6 auth after ~6 ticks (a stall,
+ * then a lurch). A spot must now hold the whole collision circle (+ a margin), as bondviewTryMoveToStan tests it. */
+static s32 spotClear(StandTile *t, f32 x, f32 z)
+{
+    f32 sc = get_room_data_float2(), r = 0, h = 0, a = 0;
+    StandTile *tt = t;
+    f32 fl0, ra;
+    if (!t) return 0;
+    /* 1) the stan ring (works at level start too, before Bond's prop / collision exist): 8 points on the circle
+     *    (collision radius + 2 auth) must have floor at the same height (no tile edge / wall / drop inside it) */
+    if (g_CurrentPlayer && g_CurrentPlayer->prop) bondviewGetCollisionRadius(g_CurrentPlayer->prop, &r, &h, &a);
+    if (r <= 0) r = 30.0f;   /* collision434 default (live) */
+    ra = r / sc + 2.0f;
+    fl0 = bondviewYPositionRelated(t, x * sc, z * sc) / sc;
+    for (s32 k = 0; k < 8; k++) {
+        f32 px = x + ra * sinf(k * 0.785398f), pz = z + ra * cosf(k * 0.785398f), fl;
+        StandTile *c = tileBelow(px, fl0 + 30.0f, pz, NULL);
+        if (!c) return 0;
+        fl = bondviewYPositionRelated(c, px * sc, pz * sc) / sc;
+        if (!(fl == fl) || fabsf(fl - fl0) > 3.0f) return 0;
+    }
+    /* 2) props / doors in the circle, once Bond's prop is set up (as bondviewTryMoveToStan tests it) */
+    if (!g_CurrentPlayer || !g_CurrentPlayer->prop || h <= 0) return 1;
+    return stanTestVolume(&tt, x * sc, z * sc, r + 4.0f * sc, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER, h, a) < 0;
+}
 /* the spot of --ark-spawn-bungee / --ark-spawn-gashall (also the console teleports ark_bungee / ark_gashall) */
 static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look)
 {
@@ -1299,6 +1463,23 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
         f32 x = 1920.0f, y = ((f32)ARK_DY) + 40.0f, z = -1220.0f, fl;
         sc = get_room_data_float2();
         t = tileBelow(x, y, z, NULL);
+        /* v0.2.12: 1920 / -1220 is on the stair landing (12 above the hall floor) with a railing post 12 auth ahead:
+         * the first step north ran into it. Take the first spot west of it whose circle is clear and whose way north
+         * (30 auth) is open; the old spot stays the fallback. */
+        {   static const f32 kDx[5] = { 0, -15, -30, -45, -60 };
+            for (s32 k = 0; k < 5; k++) {
+                f32 cx = 1920.0f + kDx[k], r = 0, hh = 0, aa = 0;
+                StandTile *c = tileBelow(cx, y, z, NULL), *lt;
+                if (!c || !spotClear(c, cx, z)) continue;
+                bondviewGetCollisionRadius(g_CurrentPlayer->prop, &r, &hh, &aa);
+                lt = c;
+                if (!stanTestLineUnobstructed(&lt, cx * sc, z * sc, cx * sc, (z + 30.0f) * sc, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER, hh, aa, 0.0f, 1.0f)) continue;
+                lt = c;
+                if (!stanTestLineUnobstructed(&lt, (cx - 20.0f) * sc, z * sc, (cx - 20.0f) * sc, (z + 30.0f) * sc, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER, hh, aa, 0.0f, 1.0f)) continue;
+                lt = c;
+                if (!stanTestLineUnobstructed(&lt, (cx + 20.0f) * sc, z * sc, (cx + 20.0f) * sc, (z + 30.0f) * sc, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER, hh, aa, 0.0f, 1.0f)) continue;
+                x = cx; t = c; break;
+            } }
         if (!t) {
             printf(ARK ": gashall spawn: no floor at %.0f %.0f %.0f; keeping the normal start\n", x, y, z);
             return;
@@ -1323,8 +1504,11 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
     if (len < 0.001f) { lx = 0.0f; lz = 1.0f; len = 1.0f; }
     lx /= len; lz /= len;
     /* farthest solid floor behind the pad that is not already room 64 (the platform) */
-    for (d = 80; d >= 20 && !t; d -= 10) {
-        f32 x = (pd->pos.x - lx * (f32)d * sc) / sc, z = (pd->pos.z - lz * (f32)d * sc) / sc;
+    for (s32 pass = 0; pass < 2 && !t; pass++)   /* pass 0: the collision circle must be clear; 1: floor only (old rule) */
+    for (d = 80; d >= 20 && !t; d -= 10)
+    for (s32 sI = 0; sI < 5 && !t; sI++) {   /* straight behind the pad, then 8 / 16 auth to either side */
+        static const f32 kSide[5] = { 0, 8, -8, 16, -16 };
+        f32 x = (pd->pos.x - lx * (f32)d * sc) / sc + lz * kSide[sI], z = (pd->pos.z - lz * (f32)d * sc) / sc - lx * kSide[sI];
         f32 y = pd->pos.y / sc + 30.0f;
         StandTile *c = tileBelow(x, y, z, NULL);
         f32 fl;
@@ -1332,7 +1516,9 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
         fl = bondviewYPositionRelated(c, x * sc, z * sc) / sc;
         if (!(fl == fl) || fabsf(fl - pd->pos.y / sc) > 40.0f) continue;
         if ((s32)c->room == 64) continue;
+        if (pass == 0 && !spotClear(c, x, z)) continue;
         t = c; ax = x; az = z; feet = fl;
+        if (pass) printf(ARK ": bungee spawn: no spot with a clear collision circle - using a floor-only spot\n");
     }
     if (!t) {
         printf(ARK ": bungee spawn: no floor behind pad 330; keeping the normal Dam start\n");
@@ -1370,7 +1556,16 @@ static void conTeleport(s32 kind)
     spawnSpot(kind == 2, &pos, &t, &h, &look);
     if (!t) { printf(ARK ": console %s: no spawn floor found - Bond not moved\n", kind == 2 ? "ark_gashall" : "ark_bungee"); return; }
     s_dbgHold = 0; s_auditOn = 0; s_auditKeepLedge = 0; s_still = -1;
-    R.st = RT_WALK; R.t = 0; R.landT = 0; R.musT = 0; R.musDoor = 0; R.musDropLogged = 0; R.plateT = 0;
+    /* v0.2.12: no music reset here any more - a running fallback crossfade (R.musT) finishes normally; only the
+     * Runway door bleed (Track 2) is faded out because Bond leaves the door */
+    if (R.musDoor) { musicTrack2FadeOut(1.0f); R.musDoor = 0; }
+    R.st = RT_WALK; R.t = 0; R.landT = 0; R.musDropLogged = 0; R.plateT = 0; R.v0[0] = R.v0[1] = 0;
+    /* v0.2.12 (Rudi: after ark_bungee Bond walked oddly and got stuck): a full stock-spawn reset of the movement
+     * state - fall speed, landing bounce, the 'on a prop / lift' tile override (field_2A6C / 2A70, which put Bond
+     * back on a tile of the OLD place), all speeds, any shot / forced push */
+    g_CurrentPlayer->field_2A6C = 0; g_CurrentPlayer->field_2A70 = NULL;
+    g_CurrentPlayer->field_8C = 0; g_CurrentPlayer->vertical_bounce_adjust = 0.0f;
+    g_CurrentPlayer->speedstrafe = g_CurrentPlayer->speedboost = 0.0f;
     if (kind == 2) { R.done[1] = 1; R.done[2] = 1; } else { R.done[1] = 0; R.done[2] = 0; R.musDropLogged = 0; }
     R.done[3] = 0;
     hold(pos.x / sc, h / sc, pos.z / sc, t);
@@ -1405,4 +1600,16 @@ void portArkPlateProbe(s32 on)
     if (on == 1) hatchPlace(h, HF.x0, HF.y0, HF.z0);
     else if (on == 2) hatchPlace(h, HF.x0 + 20000.0f * sc, HF.y0, HF.z0);
     else if (saved) { saved = 0; hatchPlace(h, keep.x, keep.y, keep.z); }
+}
+
+/* v0.2.11 (Rudi): the 20 plate bolts are cut by the lasers only - the Piton Gun ("Grapple Laser", item 36, Bond's
+ * Arkhangelsk loadout) and the watch laser (item 23, e.g. with the All Weapons cheat); bullets, explosions and
+ * other weapons leave them whole. propobj.c objApplyDamage; 1 = the damage goes through. Not a bolt: always. */
+s32 portArkBoltDamageAllowed(struct ObjectRecord *obj, s32 item)
+{
+    if (!obj || !portArkLive()) return 1;
+    for (s32 b = 0; b < 20; b++)
+        if (obj == setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b))
+            return item == ITEM_PITONGUN || item == ITEM_WATCHLASER;
+    return 1;
 }

@@ -1,4 +1,7 @@
 #include <ultra64.h>
+#ifndef TARGET_N64
+extern s32 portPitonLaser(s32 item); /* v-piton: port_pitongun.c */
+#endif
 #include "include/limits.h"
 #include <bondconstants.h>
 #include <bondtypes.h>
@@ -905,6 +908,12 @@ void gunUpdateAndFire(GUNHAND handnum)
             hand->field_B58.z = hand->throw_item_pos_related.m[3][2];
             hand->field_B64 = -hand->gunmtx_camspace.m[3][2];
         }
+#ifndef TARGET_N64
+        {   /* v-piton: the Grapple Laser's beam leaves the model's muzzle point (port_pitongun.c) */
+            extern s32 portPitonMuzzle(s32 item, const Mtxf *gunmtx, coord3d *outWorld, f32 *outDepth);
+            portPitonMuzzle(item, &gunmtx, &hand->field_B58, &hand->field_B64);
+        }
+#endif
 
         node = mdlhdr->Switches[6];
 
@@ -983,6 +992,11 @@ void gunUpdateAndFire(GUNHAND handnum)
 
         if (hand->weapon_firing_status != 0)
         {
+#ifndef TARGET_N64
+            { /* v-piton: the Grapple Laser fires the watch laser's beam */
+                if (portPitonLaser(item)) gunCreateBeamForHand(handnum);
+            }
+#endif
             switch (item)
             {
             case ITEM_WPPK:
@@ -1095,6 +1109,10 @@ void gunUpdateAndFire(GUNHAND handnum)
 
         if (item == ITEM_PITONGUN)
         {
+#ifndef TARGET_N64
+            /* v-piton: a beam, not the flare-style grenade */
+            if (!portPitonLaser(item))
+#endif
             gunSpawnGLGrenade(handnum);
         }
     }
@@ -1105,6 +1123,9 @@ void gunUpdateAndFireBothHands(void)
 {
     gunUpdateAndFire(GUNRIGHT);
     gunUpdateAndFire(GUNLEFT);
+#ifndef TARGET_N64
+    { extern void portPitonTick(void); portPitonTick(); } /* v-piton: steady beam while the trigger is held */
+#endif
 }
 
 
@@ -1181,6 +1202,13 @@ void CapBeamLengthAndDecideIfRendered(struct BeamRecord *arg0, ITEM_IDS item, co
     {
         phi_f12_2 = 500.0f;
     }
+
+#ifndef TARGET_N64
+    { /* v-piton: the Grapple Laser's beam runs the whole way, every shot */
+        extern s32 portPitonBeamCap(struct BeamRecord *b, s32 item);
+        if (portPitonBeamCap(arg0, item)) return;
+    }
+#endif
 
     if (item == ITEM_LASER)
     {
@@ -1358,6 +1386,12 @@ Gfx *sub_GAME_7F061E18(Gfx *gdl, BeamRecord *flash, s32 arg2)
         {
             radius = 30.0f;
         }
+#ifndef TARGET_N64
+        { /* v-piton: thin, steady red Grapple Laser line */
+            extern s32 portPitonBeamStyle(const BeamRecord *b, f32 *radius, Vtx *tmpl);
+            if (portPitonBeamStyle(flash, &radius, &templatevtx)) image = flareimage4;
+        }
+#endif
 
         pos.f[0] = flash->pos.f[0];
         pos.f[1] = flash->pos.f[1];
@@ -2464,6 +2498,9 @@ void recall_joy2_hits_edit_detail_edit_flag(enum ITEM_IDS item, PropRecord *prop
     {
         return;
     }
+#ifndef TARGET_N64
+    { if (portPitonLaser(item)) return; } /* v-piton: as the watch laser */
+#endif
 
 #ifdef BUGFIX_R1
     if (g_ClockTimer <= 0) { return; }
@@ -2590,7 +2627,11 @@ void recall_joy2_hits_edit_flag(enum ITEM_IDS item, coord3d* arg1, s32 texture_i
     sound_state = gunGetFreeSfxState();
     if (sound_state != NULL)
     {
-        if (item != ITEM_WATCHLASER)
+        if (item != ITEM_WATCHLASER
+#ifndef TARGET_N64
+            && !portPitonLaser(item) /* v-piton: no ricochet, as the watch laser */
+#endif
+           )
         {
             if (item == ITEM_LASER)
             {
@@ -2638,7 +2679,11 @@ void sub_GAME_7F064934(ITEM_IDS item)
 #ifdef BUGFIX_R1
     if (g_ClockTimer <= 0) { return; }
 #endif
-    if ((item != ITEM_LASER) && (item != ITEM_WATCHLASER))
+    if ((item != ITEM_LASER) && (item != ITEM_WATCHLASER)
+#ifndef TARGET_N64
+        && !portPitonLaser(item) /* v-piton */
+#endif
+       )
     {
         copied = ear_whistle_sounds;
         sndPlaySfx((struct ALBankAlt_s*) g_musicSfxBufferPtr, copied.arr[randomGetNext() % 5], 0);
@@ -3565,7 +3610,11 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
                         }
                     }
 
-                    if (var_s1 == ITEM_WATCHLASER)
+                    if (var_s1 == ITEM_WATCHLASER
+#ifndef TARGET_N64
+                        || portPitonLaser(var_s1) /* v-piton: the watch laser's zap */
+#endif
+                       )
                     {
                         sp1B0 = watchlaser_fire_sounds;
                         sndPlaySfx((struct ALBankAlt_s *) g_musicSfxBufferPtr, sp1B0.half[randomGetNext() & 1], NULL);
@@ -3644,7 +3693,7 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
              * wait at about 6 fields. Held fire only (field_888 == 0), so tap
              * fire is untouched. */
 #define GUN_LASER_HELD_WAIT(authored) \
-    ((((var_s1 == ITEM_LASER) || (var_s1 == ITEM_WATCHLASER)) && (authored) < 4) ? 4 : (authored))
+    ((((var_s1 == ITEM_LASER) || (var_s1 == ITEM_WATCHLASER) || portPitonLaser(var_s1)) && (authored) < 4) ? 4 : (authored))
             if ((
                     (handptr->field_888 != 0)
                     && (handptr->field_890 >= (sp1A4 + sp1A0))

@@ -154,6 +154,9 @@ static const s32 sLangVals[] = { 0, 1 };
 static const char *const sLangText[] = { "English\n", "Deutsch\n" };
 static const char *const sLangIni[] = { "en", "de" };
 
+/* v-piton: "Piton Gun Gloves" reads Off / On */
+static const char *const sPitonGlovesText[] = { "Off\n", "On\n" };
+
 static const s32 sHealthWideVals[] = { 0, 1 };
 static const char *const sHealthWideText[] = { "4:3\n", "Wide\n" };
 
@@ -266,6 +269,10 @@ static const struct PortOpt sOpts[] = {
     TOGGLE("true_enemy_rockets", "[display]", "True Enemy Rockets\n", PORTOPT_CAT_GAMEPLAY),
     /* v13: the silencer key (gunsilencer.c); silencer_any / silencer_anim_ms are ini-only */
     TOGGLE("silencer_removable", "[display]", "Detachable Silencer\n", PORTOPT_CAT_GAMEPLAY),
+    /* v-piton: the Grapple Laser's hand - Off = Bond's own (pitongun.obj), On = the glove
+     * (pitongun_glove.obj); value kept by port_switches.c (midas.ini piton_gloves=0/1),
+     * read with portSwitch("piton_gloves"), applied on the next weapon load */
+    TOGGLET("piton_gloves",      "[display]", "Piton Gun Gloves\n",   PORTOPT_CAT_GAMEPLAY, sPitonGlovesText),
     /* adzy (play as ssf character) is ini-only */
     TOGGLE("unlock_all",         "[display]", "Unlock All\n",         PORTOPT_CAT_GAMEPLAY),
     TOGGLE("always_crosshair",   "[display]", "Always Crosshair\n",   PORTOPT_CAT_GAMEPLAY),

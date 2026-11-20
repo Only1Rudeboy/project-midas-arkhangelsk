@@ -133,7 +133,8 @@ static s32 build(void)
         for (s32 i = 0; i < E->np; i++) pbe(s_img + at + 4 * kArksPatch[E->p0 + i].w, kArksPatch[E->p0 + i].v);
     }
     { u8 w[4]; pbe(w, 48); put(w, 4); }
-    /* intro: Dam's minus its END, + the watch laser and its ammo, END */
+    /* intro: Dam's minus its END, + the Piton Gun (Grapple Laser, item 36) and a full charge (AMMO_PITON 18, 1000), END.
+     * v0.2.11: was the watch laser (23) + 300 (AMMO_WATCH_LASER 24); the plate bolts take the Piton Gun / watch laser */
     {
         static const u8 kInWords[10] = { 3,4,4,8,2,2,10,3,2,1 };
         const u8 *D = sSrc[0]; u32 o;
@@ -141,8 +142,8 @@ static s32 build(void)
         for (o = intro0; o + 4 <= kLen[0]; ) { u8 t = D[o + 3]; if (t > 9) { bad_ = 5; return 0; } if (t == 9) break; o += 4 * kInWords[t]; }
         introEnd = o;
         h[2] = s_len; put(D + intro0, introEnd - intro0);
-        { u8 w[36]; pbe(w, 1); pbe(w + 4, 23); pbe(w + 8, 0xffffffffu); pbe(w + 12, 0);
-          pbe(w + 16, 2); pbe(w + 20, 24); pbe(w + 24, 300); pbe(w + 28, 0); pbe(w + 32, 9); put(w, 36); }
+        { u8 w[36]; pbe(w, 1); pbe(w + 4, 36); pbe(w + 8, 0xffffffffu); pbe(w + 12, 0);
+          pbe(w + 16, 2); pbe(w + 20, 18); pbe(w + 24, 1000); pbe(w + 28, 0); pbe(w + 32, 9); put(w, 36); }
     }
     /* pooled strings, first use order */
     for (k = 0; k < s_nfix; k++) {

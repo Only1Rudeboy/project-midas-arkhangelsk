@@ -1,0 +1,399 @@
+/**
+ * port_pitongun.c - v-piton: the Piton Gun (ITEM_PITONGUN, 36) as a working
+ * "Grapple Laser", made to feel like a stock weapon.
+ *
+ *  - stats: the watch laser's (damage, held fire, energy use) with the PP7's
+ *    hand position and play; one-handed, no dual wield.
+ *  - ammo: its own ammo type AMMO_PITON (the watch laser's charge stays
+ *    separate), max 1000 = one full charge like the watch laser's 1000; a
+ *    piton gun pickup or drop fills the charge to max. The HUD uses the
+ *    watch laser's ammo icon.
+ *  - beam: the watch laser's hit-scan + beam pipeline (gunfire.c hooks), but a
+ *    thin, steady red line from the model's muzzle to the hit point for as
+ *    long as the trigger is held (no flicker, no random tint).
+ *  - watch: upper "Grapple Laser" (own LGUN slot), lower the ROM's
+ *    "Piton Gun" (GUN_STR_59); watch / equip positions set below.
+ *  - drops: Bond's death drop and the MP third-person model use
+ *    PchrpitongunZ (player.c getPropForHeldItem).
+ *  - glove: midas.ini [display] piton_gloves (Port Options "Piton Gun Gloves",
+ *    default off = Bond's own hand) makes port_models.c load
+ *    Data/Models/pitongun_glove.obj instead of pitongun.obj (fallback: the
+ *    standard OBJ); it applies on the next weapon load.
+ *
+ * GE_PITONGUN=0 turns all of it off (the ROM piton gun: flare-style grenade).
+ * Harness builds (MIDAS_DEV_HARNESS, port_dev.h) only:
+ * GE_PITONGUN_GIVE=1 puts the gun (full charge) in Bond's inventory each stage;
+ * GE_PITONCHECK=1 prints the item table check at start-up and exits
+ * (=2: print and continue); GE_PITONLOG=1 logs the first beams.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <ultra64.h>
+#include "bondtypes.h"
+#include "bondconstants.h"
+#include "game/gun.h"
+#include "game/bondview.h"
+#include "game/player.h"
+#include "game/bondinv.h"
+#include "game/matrixmath.h"
+#include "assets/obseg/text/LgunE.h"
+#include "port_dev.h" /* PORT_DEV_ENV: the dev switches exist only in harness builds */
+
+extern int   strcmp(const char *, const char *);
+extern void *memcpy(void *, const void *, size_t);
+extern int   portSwitch(const char *key);                 /* port_switches.c */
+extern s32   portModelMuzzle(const char *base, f32 *out); /* port_models.c */
+extern s32   check_cur_player_ammo_amount_in_inventory(AMMOTYPE type);
+extern s32   bondinvHasInvItem(ITEM_IDS item);
+extern s32   getPlayerCount(void);
+
+extern WeaponStats watchlaser_stats;
+extern WeaponStats wppk_stats;
+extern WeaponStats pitongun_stats;
+extern GunModelFileRecord gitem_structs[];
+extern AmmoStats ammo_related[];
+
+#define PITON_MAXAMMO     1000
+#define PITON_TEXT_SLOT   0x3E0   /* LGUN: past the bank's 0xDF strings, served by portPitonLang */
+#define PITON_BEAM_IDLE   8       /* fields without a shot before the beam goes out (held refire is ~4) */
+#define PITON_BEAM_RADIUS 4.0f    /* the watch laser's is 10 */
+
+static s32 s_On = -1;
+static s32 s_Done;
+
+s32 portPitonOn(void)
+{
+    if (s_On < 0)
+    {
+        const char *e = getenv("GE_PITONGUN");
+        s_On = !(e != NULL && e[0] == '0');
+    }
+    return s_On;
+}
+
+/** the piton gun with the laser behaviour (every hook asks this first) */
+s32 portPitonLaser(s32 item)
+{
+    return item == ITEM_PITONGUN && portPitonOn();
+}
+
+s32 portPitonGlove(void)
+{
+    const char *e = getenv("GE_PITON_GLOVE");
+    if (e != NULL && e[0] != 0) return e[0] != '0';
+    return portSwitch("piton_gloves") > 0;
+}
+
+/** port_models.c: the OBJ to try for a model base name, NULL = <base>.obj */
+const char *portModelVariant(const char *base)
+{
+    if (portPitonOn() && strcmp(base, "pitongun") == 0 && portPitonGlove()) return "pitongun_glove";
+    return NULL;
+}
+
+void portPitonInit(void)
+{
+    WeaponStats *s = &pitongun_stats;
+    GunModelFileRecord *g = &gitem_structs[ITEM_PITONGUN];
+
+    if (s_Done || !portPitonOn()) return;
+    s_Done = 1;
+
+    /* the watch laser's weapon: damage, rates, sound, recoil, noise */
+    memcpy(s, &watchlaser_stats, sizeof(*s));
+    /* held like the PP7 */
+    s->PosX = wppk_stats.PosX; s->PosY = wppk_stats.PosY; s->PosZ = wppk_stats.PosZ;
+    s->PlayX = wppk_stats.PlayX; s->PlayY = wppk_stats.PlayY; s->PlayZ = wppk_stats.PlayZ;
+    s->AmmoType = AMMO_PITON;
+    s->MagSize = PITON_MAXAMMO;
+    s->BitFlags &= ~(u32) (WEAPONSTATBITFLAG_MIRROR_DUAL | WEAPONSTATBITFLAG_DUAL_WIELD_ALTERNATING_FIRE);
+
+    ammo_related[AMMO_PITON].MaxAmmo = PITON_MAXAMMO;
+    if (ammo_related[AMMO_PITON].IconImage == 0)
+    {
+        ammo_related[AMMO_PITON].IconImage = ammo_related[AMMO_WATCH_LASER].IconImage;
+        ammo_related[AMMO_PITON].IconYOffset = ammo_related[AMMO_WATCH_LASER].IconYOffset;
+    }
+
+    g->upper_watch_text = (u16) getStringID(LGUN, PITON_TEXT_SLOT);
+    g->watch_pos_x = 40.0f; g->watch_pos_y = 110.0f; g->watch_pos_z = 760.0f;
+    g->x_rotation = 0.0f; g->y_rotation = 0.0f;
+    g->equip_watch_x = 110.0f; g->equip_watch_y = 20.0f; g->equip_watch_z = 520.0f;
+}
+
+/* -------------------------------------------------------- item check --- */
+
+static s32 pitonCheck(void)
+{
+    const WeaponStats *s = &pitongun_stats, *w = &watchlaser_stats;
+    const GunModelFileRecord *g = &gitem_structs[ITEM_PITONGUN];
+    s32 bad = 0;
+#define CHK(cond, what) do { s32 ok_ = (cond) ? 1 : 0; bad += !ok_; printf("pitoncheck: %-44s %s\n", what, ok_ ? "ok" : "FAIL"); } while (0)
+    printf("pitoncheck: item %d stats pos %.1f %.1f %.1f ammo %d max %u mag %d flags %08x\n", ITEM_PITONGUN,
+           (double) s->PosX, (double) s->PosY, (double) s->PosZ, (int) s->AmmoType,
+           (unsigned) ammo_related[AMMO_PITON].MaxAmmo, (int) s->MagSize, (unsigned) s->BitFlags);
+    printf("pitoncheck: watch %.0f %.0f %.0f rot %.0f %.0f equip %.0f %.0f %.0f text %#x/%#x \"%s\"\n",
+           (double) g->watch_pos_x, (double) g->watch_pos_y, (double) g->watch_pos_z, (double) g->x_rotation,
+           (double) g->y_rotation, (double) g->equip_watch_x, (double) g->equip_watch_y, (double) g->equip_watch_z,
+           (unsigned) g->upper_watch_text, (unsigned) g->lower_watch_text, "Grapple Laser");
+    CHK(g->item_weapon_stats == &pitongun_stats, "record 36 uses pitongun_stats");
+    CHK(s->PosX == 11.0f && s->PosY > -20.81f && s->PosY < -20.79f && s->PosZ == -33.5f, "hand position = PP7 (11, -20.8, -33.5)");
+    CHK(g->watch_pos_x == 40.0f && g->watch_pos_y == 110.0f && g->watch_pos_z == 760.0f, "watch_pos (40, 110, 760)");
+    CHK(g->x_rotation == 0.0f && g->y_rotation == 0.0f, "watch rotation (0, 0)");
+    CHK(g->equip_watch_x == 110.0f && g->equip_watch_y == 20.0f && g->equip_watch_z == 520.0f, "equip_watch (110, 20, 520)");
+    CHK(g->upper_watch_text == getStringID(LGUN, PITON_TEXT_SLOT), "upper text = Grapple Laser slot");
+    CHK(g->lower_watch_text == getStringID(LGUN, GUN_STR_59_PITONGUN_LF), "lower text = GUN_STR_59 Piton Gun");
+    CHK(s->DestructionAmount == w->DestructionAmount && s->AutomaticFiringRate == w->AutomaticFiringRate &&
+        s->SingleFiringRate == w->SingleFiringRate && s->Sound == w->Sound, "damage / fire rate / sound = watch laser");
+    CHK(s->AmmoType == AMMO_PITON && w->AmmoType == AMMO_WATCH_LASER, "own ammo type, watch laser's untouched");
+    CHK(ammo_related[AMMO_PITON].MaxAmmo == PITON_MAXAMMO && ammo_related[AMMO_WATCH_LASER].MaxAmmo == 1000, "max ammo 1000 / watch laser 1000");
+    CHK(!(s->BitFlags & WEAPONSTATBITFLAG_MIRROR_DUAL) && (s->BitFlags & WEAPONSTATBITFLAG_ONLY_1_HANDED), "one-handed, no dual wield");
+    CHK(wppk_stats.PosX == 11.0f && watchlaser_stats.PosX == -2.0f && wppk_stats.AmmoType == AMMO_9MM, "PP7 / watch laser stats unchanged");
+    CHK(gitem_structs[ITEM_WATCHLASER].item_weapon_stats == &watchlaser_stats &&
+        gitem_structs[ITEM_FLAREPISTOL].item_weapon_stats != &pitongun_stats, "other records unchanged");
+    {   /* the "Piton Gun Gloves" option (port_options.c sOpts -> port_switches.c) */
+        extern s32 portOptFind(const char *key);
+        extern s32 portOptGet(s32 i);
+        extern const char *portOptValueText(s32 i);
+        extern s32 portSwitchOptionSet(const char *key, s32 value);
+        const s32 o = portOptFind("piton_gloves");
+        s32 on, off;
+        CHK(o >= 0 && portSwitch("piton_gloves") == 0 && portOptGet(o) == 0 && strcmp(portOptValueText(o), "Off\n") == 0 && !portPitonGlove(),
+            "option piton_gloves: row, default Off");
+        portSwitchOptionSet("piton_gloves", 1);
+        on = portOptGet(o) == 1 && strcmp(portOptValueText(o), "On\n") == 0 && portPitonGlove() == (getenv("GE_PITON_GLOVE") ? portPitonGlove() : 1) &&
+             strcmp(portModelVariant("pitongun") ? portModelVariant("pitongun") : "", "pitongun_glove") == 0;
+        portSwitchOptionSet("piton_gloves", 0);
+        off = portOptGet(o) == 0 && portModelVariant("pitongun") == NULL && portModelVariant("wppk") == NULL;
+        CHK(on && off, "option piton_gloves: On -> pitongun_glove, Off -> std");
+    }
+#undef CHK
+    printf("pitoncheck: %s (%d failed)\n", bad ? "FAIL" : "PASS", bad);
+    return bad;
+}
+
+/* before main: the tables are static data, nothing else has read them yet */
+__attribute__((constructor)) static void portPitonCtor(void)
+{
+    const char *c = PORT_DEV_ENV("GE_PITONCHECK");
+    portPitonInit();
+    if (c != NULL && c[0] != '0')
+    {
+        s32 bad = portPitonOn() ? pitonCheck() : (printf("pitoncheck: GE_PITONGUN=0 - off\n"), 0);
+        fflush(stdout);
+        if (c[0] == '1') exit(bad ? 1 : 0);
+    }
+}
+
+/* ------------------------------------------------------------- text --- */
+
+const char *portPitonLang(s32 slot)
+{
+    if (slot == (s32) getStringID(LGUN, PITON_TEXT_SLOT) && portPitonOn()) return "Grapple Laser\n";
+    return NULL;
+}
+
+/* ------------------------------------------------------------- beam --- */
+
+/** gunfire.c, the hand model pass without a flash node: B58/B64 = the muzzle. 1 = done. */
+s32 portPitonMuzzle(s32 item, const Mtxf *gunmtx, coord3d *outWorld, f32 *outDepth)
+{
+    f32 p[3] = {0.0f, 38.0f, 292.0f};  /* stage_v3; the OBJ's "muzzle point" comment wins */
+    coord3d c;
+    if (!portPitonLaser(item)) return 0;
+    portModelMuzzle("pitongun", p);
+    c.x = p[0] * gunmtx->m[0][0] + p[1] * gunmtx->m[1][0] + p[2] * gunmtx->m[2][0] + gunmtx->m[3][0];
+    c.y = p[0] * gunmtx->m[0][1] + p[1] * gunmtx->m[1][1] + p[2] * gunmtx->m[2][1] + gunmtx->m[3][1];
+    c.z = p[0] * gunmtx->m[0][2] + p[1] * gunmtx->m[1][2] + p[2] * gunmtx->m[2][2] + gunmtx->m[3][2];
+    *outDepth = -c.z;
+    mtx4TransformVecInPlace(currentPlayerGetViewToWorldMtxf(), &c);
+    *outWorld = c;
+    return 1;
+}
+
+/** CapBeamLengthAndDecideIfRendered: a steady beam over its whole length. 1 = done. */
+s32 portPitonBeamCap(BeamRecord *b, s32 item)
+{
+    if (!portPitonLaser(item)) return 0;
+    b->unk24 = b->unk1c;  /* drawn length = hit distance (capped at 10000) */
+    b->unk20 = 0.0f;      /* never runs out by itself: portPitonTick ends it */
+    b->unk28 = 0.0f;      /* starts at the muzzle */
+    {   /* harness: GE_PITONLOG=1 logs the first beams */
+        static s32 log = -1, n;
+        if (log < 0) { const char *e = PORT_DEV_ENV("GE_PITONLOG"); log = e != NULL && e[0] == '1'; }
+        if (log && n < 12)
+        {
+            n++;
+            printf("ge: piton: beam %d from (%.1f %.1f %.1f) dir (%.3f %.3f %.3f) len %.1f\n", (int) n, (double) b->pos.x, (double) b->pos.y,
+                   (double) b->pos.z, (double) b->delta.x, (double) b->delta.y, (double) b->delta.z, (double) b->unk1c);
+        }
+    }
+    return 1;
+}
+
+/** sub_GAME_7F061E18: thinner than the watch laser, constant red, no flicker. 1 = ours. */
+s32 portPitonBeamStyle(const BeamRecord *b, f32 *radius, Vtx *tmpl)
+{
+    if (b->item_id != ITEM_PITONGUN || !portPitonOn()) return 0;
+    *radius = PITON_BEAM_RADIUS;
+    tmpl->v.cn[0] = 255; tmpl->v.cn[1] = 40; tmpl->v.cn[2] = 40; tmpl->v.cn[3] = 210;
+    return 1;
+}
+
+static void beamTrack(BeamRecord *b, const coord3d *from)
+{
+    coord3d end;
+    f32 len;
+    end.x = b->pos.x + b->delta.x * b->unk1c;
+    end.y = b->pos.y + b->delta.y * b->unk1c;
+    end.z = b->pos.z + b->delta.z * b->unk1c;
+    b->pos = *from;
+    b->delta.x = end.x - from->x; b->delta.y = end.y - from->y; b->delta.z = end.z - from->z;
+    len = sqrtf(b->delta.x * b->delta.x + b->delta.y * b->delta.y + b->delta.z * b->delta.z);
+    if (len < 1.0f) return;
+    b->delta.x /= len; b->delta.y /= len; b->delta.z /= len;
+    b->unk1c = b->unk24 = len;
+}
+
+#ifdef MIDAS_DEV_HARNESS
+/* v0.2.11 harness only (compiled out of release builds): GE_PITON_DROPTEST=n - on tick n Bond drops the Piton Gun and
+ * the sniper rifle through the stock MP death-drop path (player.c getPropForHeldItem -> something_with_generating_object
+ * -> propobjSetDropped -> objDrop, as bondview2.c drop_inventory; needs a player chr, so MP: GE_MP=...), each set down ahead (left / right) so the
+ * world models PchrpitongunZ / PchrsniperrifleZ lie on the floor in view; both leave the inventory, so walking over them
+ * is a real pickup (logged when they come back). */
+#include "game/propobj.h"
+#include "game/stan.h"
+extern PROP getPropForHeldItem(ITEM_IDS item);
+extern float sinf(float); extern float cosf(float);
+#ifndef M_TAU_F
+#define M_TAU_F 6.2831855f
+#endif
+extern void bondinvRemoveItemByID(ITEM_IDS weaponnum);
+extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY;
+extern s32 get_cur_playernum(void);   /* the drop needs a player chr: MP (GE_MP), player 1 */
+static void pitonDropTest(void)
+{
+    static s32 at = -1, tick, done, had[2], walkT;
+    static PropRecord *drop[2];
+    static coord3d last[2];
+    static const ITEM_IDS kIt[2] = { ITEM_PITONGUN, ITEM_SNIPERRIFLE };
+    s32 i;
+    if (at < 0) { const char *e = PORT_DEV_ENV("GE_PITON_DROPTEST"); at = e != NULL ? atoi(e) : 0; }
+    if (at <= 0 || g_CurrentPlayer == NULL || g_CurrentPlayer->prop == NULL || g_CurrentPlayer->prop->chr == NULL || get_cur_playernum() != 0) return;
+    tick++;
+    if (!done && tick == at - 30)
+    {   /* turn round first (MP spawns often face a wall), then the two guns go down ahead of Bond */
+        const char *e = PORT_DEV_ENV("GE_PITON_DROPYAW");
+        g_CurrentPlayer->vv_theta = e != NULL ? (f32) atoi(e) : g_CurrentPlayer->vv_theta + 180.0f;
+        if (g_CurrentPlayer->vv_theta >= 360.0f) g_CurrentPlayer->vv_theta -= 360.0f;
+    }
+    if (!done && tick >= at)
+    {
+        f32 yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
+        done = 1;
+        currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_UNARMED);
+        for (i = 0; i < 2; i++)
+        {
+            s32 propid = (s32) getPropForHeldItem(kIt[i]);
+            PropRecord *pr;
+            if (!bondinvHasInvItem(kIt[i])) bondinvAddInvItem(kIt[i]);
+            pr = propid >= 0 ? something_with_generating_object(g_CurrentPlayer->prop->chr, propid, kIt[i], 0x20000000, NULL, NULL) : NULL;
+            if (pr == NULL) { printf("ge: piton: droptest: item %d (prop %d) - no drop\n", kIt[i], propid); continue; }
+            propobjSetDropped(pr, DROPTYPE_DEFAULT);
+            objDrop(pr);
+            if (pr->obj != NULL && (pr->obj->runtime_bitflags & RUNTIMEBITFLAG_HASPROJECTILE) && pr->obj->projectile != NULL)
+            {   /* set down ahead of Bond, a little to either side (else he stands on them and the stock pickup takes them at once) */
+                const char *e = PORT_DEV_ENV("GE_PITON_DROPDIST");
+                f32 a = yaw + (i ? -0.25f : 0.25f), d = e != NULL ? (f32) atoi(e) : 120.0f;
+                pr->pos.x += -sinf(a) * d; pr->pos.z += cosf(a) * d;
+                if (pr->obj != NULL) { pr->obj->runtime_pos.x = pr->pos.x; pr->obj->runtime_pos.z = pr->pos.z; }   /* the pickup / draw position */
+                { f32 x = pr->pos.x, y = pr->pos.y, z = pr->pos.z; struct StandTile *t = sub_GAME_7F0AFB78(&x, &y, &z, 30.0f); if (t != NULL) pr->stan = t; }   /* its floor tile there (pickup line test) */
+                pr->obj->projectile->speed.x = 0.0f; pr->obj->projectile->speed.z = 0.0f;
+            }
+            bondinvRemoveItemByID(kIt[i]);
+            drop[i] = pr; last[i] = pr->pos;
+            printf("ge: piton: droptest: item %d dropped as prop %d at (%.0f %.0f %.0f), in inventory %d\n", kIt[i], propid,
+                   pr->pos.x, pr->pos.y, pr->pos.z, bondinvHasInvItem(kIt[i]));
+        }
+    }
+    if (!done) return;
+    for (i = 0; i < 2; i++)
+    {
+        s32 h = bondinvHasInvItem(kIt[i]);
+        if (h && !had[i])
+        {
+            printf("ge: piton: droptest: item %d picked up at tick %d (Bond at %.0f %.0f %.0f, it lay at %.0f %.0f %.0f), charge %d\n", kIt[i], tick,
+                   g_CurrentPlayer->prop->pos.x, g_CurrentPlayer->prop->pos.y, g_CurrentPlayer->prop->pos.z, last[i].x, last[i].y, last[i].z,
+                   kIt[i] == ITEM_PITONGUN ? check_cur_player_ammo_amount_in_inventory(AMMO_PITON) : -1);
+            drop[i] = NULL;
+        }
+        had[i] = h;
+        if (drop[i] != NULL) last[i] = drop[i]->pos;
+        if (drop[i] != NULL && (tick - at) % 60 == 0)
+            printf("ge: piton: droptest: tick %d item %d prop at %.1f %.1f %.1f flags %x onscreen %d\n", tick, kIt[i], last[i].x, last[i].y, last[i].z,
+                   (unsigned) drop[i]->flags, (drop[i]->flags & PROPFLAG_ONSCREEN) != 0);
+    }
+    {   /* GE_PITON_DROPWALK=t: from t ticks after the drop walk straight ahead over the two guns (the stock pickup takes them) */
+        static s32 wa = -1;
+        if (wa < 0) { const char *e = PORT_DEV_ENV("GE_PITON_DROPWALK"); wa = e != NULL ? atoi(e) : 0; }
+        if (wa > 0 && tick - at >= wa && (drop[0] != NULL || drop[1] != NULL) && ++walkT < 600) { g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 45; }
+        else if (wa > 0 && tick - at >= wa) { g_PortGotoActive = 0; g_PortGotoStickY = 0; }
+    }
+}
+#endif
+
+/** gunUpdateAndFireBothHands, after both hands: keep the beam on the muzzle while firing, end it after. */
+void portPitonTick(void)
+{
+    s32 h;
+    if (!portPitonOn() || g_CurrentPlayer == NULL) return;
+#ifdef MIDAS_DEV_HARNESS
+    pitonDropTest();
+#endif
+    {
+        static s32 give = -1;
+        if (give < 0) { const char *e = PORT_DEV_ENV("GE_PITONGUN_GIVE"); give = e != NULL && e[0] == '1'; }
+        static s32 retry;
+        if (give && g_CurrentPlayer->prop != NULL && !bondinvHasInvItem(ITEM_PITONGUN))
+        {
+            bondinvAddInvItem(ITEM_PITONGUN);
+            give_cur_player_ammo(AMMO_PITON, PITON_MAXAMMO);
+            printf("ge: piton: GE_PITONGUN_GIVE - added to the inventory\n");
+        }
+        if (give && g_CurrentPlayer->prop != NULL && getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_PITONGUN && ++retry >= 60)
+        {   /* draw it (retried: the stage intro ignores weapon requests) */
+            retry = 0;
+            currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_PITONGUN);
+        }
+    }
+    for (h = 0; h < 2; h++)
+    {
+        struct hand *hp = &g_CurrentPlayer->hands[h];
+        BeamRecord *b = &hp->weapon_beam;
+        if (b->item_id != ITEM_PITONGUN || b->unk00 < 0) continue;
+        if (b->unk00 > PITON_BEAM_IDLE || getCurrentPlayerWeaponId(h) != ITEM_PITONGUN)
+        {
+            b->unk00 = -1;
+            if (g_CurrentPlayer->prop != NULL && g_CurrentPlayer->prop->chr != NULL)
+                g_CurrentPlayer->prop->chr->beams[h].unk00 = -1;
+            continue;
+        }
+        beamTrack(b, &hp->field_B58);
+    }
+}
+
+/* --------------------------------------------------------- pickups --- */
+
+/** propobj.c weapon pickup: a piton gun is a full charge. Returns the qty left for the stock path. */
+s32 portPitonPickupQty(s32 weaponnum, s32 qty)
+{
+    if (!portPitonLaser(weaponnum)) return qty;
+    give_cur_player_ammo(AMMO_PITON, PITON_MAXAMMO);   /* clamps like any give; no "1000 pitons" text */
+    return 0;
+}
+
+/** player.c getPropForHeldItem: the world model for drops / third person. -1 = not ours. */
+s32 portPitonPropForItem(s32 item)
+{
+    return portPitonLaser(item) ? (s32) PROP_CHRPITONGUN : -1;
+}
