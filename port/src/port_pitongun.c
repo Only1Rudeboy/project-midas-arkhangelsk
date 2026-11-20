@@ -244,18 +244,20 @@ s32 portPitonBeamStyle(const BeamRecord *b, f32 *radius, Vtx *tmpl)
 }
 
 /* v0.3.1: the film laser's colour, measured on the reference frame (ref/beam_crop.png): a teal-green with no
- * white-hot centre. core = median of the saturated core pixels (range 46,200,184 .. 62,199,180),
- * glow = median of all beam pixels (same hue), drawn wider at a lower alpha. The impact is the film's
- * hot spark flare (warm white), not green. */
+ * white-hot centre - saturated core pixels median 55,200,180 (range 46,200,184 .. 62,199,180), all beam pixels
+ * median 78,198,176. The vertex colours below are tuned so the RENDERED beam matches those (measured in game
+ * the same way, tools/beam_measure: core 52,201,181, all beam pixels 78,195,177): the thin core blends with the
+ * wide, nearly opaque glow band on top, so the core vertex is darker in G/B and the glow lighter than the targets.
+ * The impact is the film's hot spark flare (warm white), not green. */
 #define PITON_GREEN_MEASURED 1
-#define PITON_CORE_RGB    55, 200, 180
-#define PITON_GLOW_RGB    78, 198, 176
+#define PITON_CORE_RGB   56, 192, 174
+#define PITON_GLOW_RGB   110, 222, 200
 #define PITON_HIT_RGB    255, 214, 150
 #define PITON_CORE_A     255
-#define PITON_GLOW_A     110
+#define PITON_GLOW_A     235
 #define PITON_HIT_A      190
-#define PITON_GLOW_R     6.0f     /* 1/10 world units, as the stock beam radius */
-#define PITON_CORE_R     2.6f
+#define PITON_GLOW_R     9.0f     /* 1/10 world units, as the stock beam radius */
+#define PITON_CORE_R     3.4f
 #define PITON_IMPACT_R  18.0f
 s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], u8 hit[4], f32 *glowR, f32 *coreR, f32 *impactR)
 {
