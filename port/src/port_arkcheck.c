@@ -341,6 +341,10 @@ static void probePads(const char *what, s32 lo, s32 hi, s32 step, s32 want)
 extern PropRecord g_Props[];
 extern bool bondinvCheckHasKeyFlags(u32 wantkeyflags);
 static s32 propOk(PropRecord *pr, void *rec) { return pr >= g_Props && pr < g_Props + MAX_PROPS && pr->voidp == rec; }   /* a live prop of this record */
+/* one use/B press from tick `at` of the phase: held 4 ticks as before, but for at least one frame even when a slow
+ * frame (low fps, several ticks per frame) jumps over the 4-tick window - otherwise the press is never seen */
+static s32 s_pressSeen;
+static s32 pressWin(s32 at) { if (K.t < at) { s_pressSeen = 0; return 0; } if (K.t < at + 4 || !s_pressSeen) { s_pressSeen = 1; return 1; } return 0; }
 static void fullDoors(const f32 p[3], f32 x, f32 z)
 {
     extern s32 g_PortTrainUse;
@@ -819,7 +823,7 @@ void portArkCheckTick(void)
         if (K.sub == 20) {   /* v0.2.8 negative test: use/B on the still-bolted plate must do nothing */
             extern s32 g_PortTrainUse; extern s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks);
             if (K.t < 6) { placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + 25.0f, NULL); face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); }
-            g_PortTrainUse = K.t >= 10 && K.t < 14;
+            g_PortTrainUse = pressWin(10);
             if (K.t < 40) return;
             g_PortTrainUse = 0;
             if (portArkHatchSlideState(NULL, NULL, NULL, NULL) != 0) issue("plate: use/B moved the plate although no bolt was cut");
@@ -916,7 +920,7 @@ void portArkCheckTick(void)
         if (K.sub == 1) {
             if (shotBusy()) return;
             face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
-            g_PortTrainUse = K.t >= 4 && K.t < 8;   /* one B press */
+            g_PortTrainUse = pressWin(4);   /* one B press */
             if (hs >= 1) { g_PortTrainUse = 0; lg("plate: use/B press %d -> slide started (t %d)", K.press + 1, ht); K.sub = 2; K.t = 0; K.slideShots = 0; return; }
             if (K.t > 40) {
                 g_PortTrainUse = 0;
