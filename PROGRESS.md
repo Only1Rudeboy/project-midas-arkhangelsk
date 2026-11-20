@@ -1,0 +1,10 @@
+- 17:25 52d9dc0; serial matrix: nohup v03/queue.sh -> v03/q/LOG (19 runs; rerun queue.sh with same args to resume, done ones skipped)
+- queue2 (chained after queue1): full_d0..3_b, laser_full_b, laser23_full_b
+- 18:55 guards_f issue1 = music slot-0 false positive on gas-hall spawn (harness check, fixed by skip, guards_f3 0). Starting combo: branch arkhangelsk_v03_combo merge 3e43f20
+- 18:56 combo committed b6838bd (conflict in filmTick resolved keep both). next: linux+win build, gate, tests
+- combo built
+- 19:01 combo built (linux+win), strict gate OK on all port_ark* files. next: tests via queue.sh (names *_c)
+- 19:01 queue _c started (q/LOG, q/queue_c.out); resume by same cmd
+- 19:21 tests _c all 0 issues (full d0-3, stills, flicker, laser, walk, console, scene)
+- 19:29 review sheet done (mksheet_v03_combo.py). next: zip
+- 19:30 zip done
