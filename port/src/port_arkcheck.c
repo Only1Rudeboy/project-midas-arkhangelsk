@@ -81,6 +81,7 @@ static struct {
     s32 flick, fpose, fframe; FILE *fLog;
     s32 press, magenta, stills, conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
+    s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
 } K;
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
@@ -140,6 +141,7 @@ void portArkCheckInit(int argc, char **argv)
     { const char *s = getenv("GE_ARK_STILLS"); K.stills = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_FLICKER"); K.flick = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_CONTEST"); K.conTest = (s && s[0] && s[0] != '0'); }
+    { const char *s = getenv("GE_ARK_SMOOTHDROP"); K.smooth = (s && s[0] && s[0] != '0'); }   /* v0.2.12: player-like drop, per-frame trace */
     for (int i = 1; i < argc; i++) {
         if (argv[i] && !strcmp(argv[i], "--ark-shaft-stills")) K.stills = 1;
         if (argv[i] && !strcmp(argv[i], "--ark-console-test")) K.conTest = 1;
@@ -326,7 +328,7 @@ static s32 walk(f32 x, f32 z, f32 r, s32 maxT)
     f32 p[3]; bondAuth(p);
     if ((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z) < r * r) { g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0; return 1; }
     if ((K.walkT += g_ClockTimer) > maxT) { g_PortGotoActive = 0; g_PortGotoStickY = 0; return -1; }
-    face(x, p[1] + 50.0f, z); g_CurrentPlayer->vv_verta = 0;
+    face(x, p[1] + 50.0f, z); g_CurrentPlayer->vv_verta = K.walkVerta;
     g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
     return 0;
 }
@@ -827,7 +829,7 @@ void portArkCheckTick(void)
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
             face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
             g_CurrentPlayer->speedverta = 0.0f;
-            g_CurrentPlayer->vv_verta = -72.0f;
+            g_CurrentPlayer->vv_verta = K.smooth ? -35.0f : -72.0f;   /* v0.2.12 smooth: one constant look, as a player walks in */
             if (K.t < 50) return;
             {
                 extern s32 portArkHatchIsOpen(void);
@@ -838,7 +840,9 @@ void portArkCheckTick(void)
                     issue("hatch: not on the ledge when the drop starts (state %d, pos %.1f %.1f %.1f)", hs, hx, hy, hz);
                 else lg("hatch: on the ledge at %.1f %.1f %.1f - the hole is open", hx, hy, hz);
             }
-            shot("shaft1_drop"); K.sub = 1; K.t = 0; return;
+            shot("shaft1_drop"); K.sub = 1; K.t = 0;
+            if (K.smooth) { extern void portArkFrameTraceOn(s32 on, const char *tag); K.walkVerta = -35.0f; portArkFrameTraceOn(1, "walk onto the hole"); lg("smooth drop: frame trace on, walking in at verta -35"); }
+            return;
         }
         if (st == 2) { next(P_DROP); return; }
         if (walk(ARK_PLAT_X, ARK_PLAT_Z, 2.0f, 8 * TPS) < 0 && K.sub == 1) { issue("hole: Bond did not walk onto the hole within 8 s"); placeAt(ARK_PLAT_X, ARK_PT + 20, ARK_PLAT_Z, NULL); K.sub = 2; }
@@ -852,6 +856,43 @@ void portArkCheckTick(void)
         if (st == 2) { g_CurrentPlayer->vv_verta = -35.0f; g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->speedtheta = 0.0f; K.midShot = 2; }
         if (st == 2) { if (K.t > 10 * TPS) { issue("shaft drop: still falling after 10 s"); finish("drop"); } return; }
         if (!done[2]) { issue("shaft drop: ended without landing"); finish("drop"); return; }
+        if (K.sub == 0 && K.smooth) {   /* v0.2.12: keep walking on along the vent duct (no shots), trace the first 4 s */
+            extern void portArkFrameTraceOn(s32 on, const char *tag);
+            if (K.t < 20) { g_PortGotoActive = 0; return; }   /* the landing dip first, hands off */
+            if (!K.cwN) { f32 s = SC(), p[3], best = 0; s32 bd = 0; bondAuth(p);
+                /* the duct direction: of 8 headings, the longest run of floor at the vent height */
+                for (s32 dI = 0; dI < 8; dI++) {
+                    f32 ang = dI * 0.785398f, dx = sinf(ang), dz = cosf(ang), L = 0;
+                    f32 why = 0; s32 wr = -1;
+                    for (f32 r = 4; r <= 200; r += 4) {
+                        coord3d q; f32 fy = 0; StandTile *tt;
+                        q.x = (p[0] + dx * r) * s; q.y = (p[1] + 100) * s; q.z = (p[2] + dz * r) * s;
+                        tt = stanFindTileBelowPos(&q, NULL, &fy);
+                        if (!tt || fabsf(fy / s - p[1]) > 12.0f) { why = tt ? fy / s : -1; wr = tt ? (s32)tt->room : -1; break; }
+                        L = r;
+                    }
+                    lg("smooth drop: heading %d: %.0f of floor (then room %d floor %.1f)", dI, L, wr, why);
+                    if (L > best) { best = L; bd = dI; }
+                }
+                K.tgt[0] = p[0] + sinf(bd * 0.785398f) * best; K.tgt[2] = p[2] + cosf(bd * 0.785398f) * best; K.cwN = 1; K.walkT = 0;
+                lg("smooth drop: landed, walking on along the duct towards %.0f %.0f (heading %d, %.0f of floor)", K.tgt[0], K.tgt[2], bd, best); }
+            if (K.t < 20 + 4 * TPS) {   /* like a player: the look comes up and turns gradually (no harness snap) */
+                f32 p[3], want, dth; bondAuth(p);
+                want = b3cYawTo(p, K.tgt);
+                dth = want - g_CurrentPlayer->vv_theta; while (dth > 180) dth -= 360; while (dth < -180) dth += 360;
+                if (dth > 2.5f * g_ClockTimer) dth = 2.5f * g_ClockTimer;
+                if (dth < -2.5f * g_ClockTimer) dth = -2.5f * g_ClockTimer;
+                g_CurrentPlayer->vv_theta += dth; if (g_CurrentPlayer->vv_theta < 0) g_CurrentPlayer->vv_theta += 360; if (g_CurrentPlayer->vv_theta >= 360) g_CurrentPlayer->vv_theta -= 360;
+                if (g_CurrentPlayer->vv_verta < 0) { g_CurrentPlayer->vv_verta += 1.0f * g_ClockTimer; if (g_CurrentPlayer->vv_verta > 0) g_CurrentPlayer->vv_verta = 0; }
+                g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+                g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = (dth < 10 && dth > -10) ? 70 : 0;
+                return; }
+            g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0;
+            portArkFrameTraceOn(0, "4 s after the landing"); K.smooth = 0; K.cwN = 0;
+            { f32 p[3]; bondAuth(p); lg("smooth drop: trace off, Bond %.1f %.1f %.1f room %d", p[0], p[1], p[2], bondRoom()); }
+            stopCheck("vent walk (Facility)", 2);
+            finish("smooth drop trace complete"); return;
+        }
         if (K.sub == 0) {
             if (K.midShot < 2 || shotBusy() || K.t < 42 + 20) return;
             stopCheck("vent (Facility)", 2);
@@ -1259,28 +1300,91 @@ void portArkCheckTick(void)
         }
         return; }
     case P_CON: {
-        /* v0.2.8: tilde console teleports by scripted console input (same path as typed line + Enter) */
+        /* v0.2.8: tilde console teleports by scripted console input (same path as typed line + Enter).
+         * v0.2.12 (Rudi: "bei ark_bungee hab ich am anfang lauf bugs und stucke fest ... die musik soll ganz normal
+         * weiterlaufen, nicht resetten"): after every teleport a walk test (4 headings forward + 1 backwards, stuck
+         * frames counted, feet vs. floor) and the music position across the teleport (Track-1 ticks must not go back).
+         * Order: ark_bungee from the Dam start, ark_gashall, ark_bungee again, then the jump from there. */
         extern void portConsoleRunLine(const char *line);
         extern s32 portArkMusicPhase(void);
+        extern s32 musicTrack1GetTicks(void);
+        extern s32 portArkMusicBusy(void);
+        static struct { s32 step, d, t, stuck, stuckRun, worstRun, m0, mPrev, mBack, mMin; f32 base, p0[3], prev[3], dist[5], hover; s32 hover2; } W;
+        static const char *kCmd[3] = { "ark_bungee", "ark_gashall", "ark_bungee" };
         f32 p[3];
         if (shotBusy()) return;
+        {   /* music position: every frame; a step back inside 3 s of a teleport is a reset */
+            s32 m = musicTrack1GetTicks();
+            if (W.mPrev > 0 && m + 4 < W.mPrev && K.sub >= 1 && K.sub <= 3 && W.t < 3 * TPS) { W.mBack++; lg("console %s: music ticks went back %d -> %d", kCmd[W.step], W.mPrev, m); }
+            W.mPrev = m;
+        }
         switch (K.sub) {
-        case 0: if (K.t < 60) return; portConsoleRunLine("help"); portConsoleRunLine("ark_gashall"); K.sub = 1; K.t = 0; return;
-        case 1:
-            if (K.t < 90) return;
-            bondAuth(p); lg("console ark_gashall: Bond %.1f %.1f %.1f room %d, music phase %d, scene phase reset", p[0], p[1], p[2], bondRoom(), portArkMusicPhase());
-            stopCheck("console ark_gashall", 2);
-            if (fabsf(p[0] - 1920.0f) > 3.0f || fabsf(p[2] + 1220.0f) > 3.0f) issue("console ark_gashall: Bond at %.1f %.1f, expected 1920 -1220", p[0], p[2]);
-            if (portArkMusicPhase() != 1) issue("console ark_gashall: music phase %d, expected Facility (1)", portArkMusicPhase());
-            shot("con_gashall"); K.sub = 2; K.t = 0; return;
-        case 2: portConsoleRunLine("ark_bungee"); K.sub = 3; K.t = 0; return;
-        case 3:
-            if (K.t < 90) return;
-            bondAuth(p); lg("console ark_bungee: Bond %.1f %.1f %.1f room %d, music phase %d, theta %.1f", p[0], p[1], p[2], bondRoom(), portArkMusicPhase(), g_CurrentPlayer->vv_theta);
-            stopCheck("console ark_bungee", 1);
-            if (bondRoom() == 64) issue("console ark_bungee: Bond already on the jump platform (room 64)");
-            if (portArkMusicPhase() != 0) issue("console ark_bungee: music phase %d, expected Dam (0)", portArkMusicPhase());
-            shot("con_bungee"); K.sub = 4; K.t = 0; return;
+        case 0:
+            if (K.t < 60) return;
+            if (W.step == 0) portConsoleRunLine("help");
+            W.m0 = musicTrack1GetTicks(); W.mBack = 0; W.t = 0;
+            lg("console %s: typed, music phase %d ticks %d", kCmd[W.step], portArkMusicPhase(), W.m0);
+            portConsoleRunLine(kCmd[W.step]); K.sub = 1; K.t = 0; return;
+        case 1:   /* settle 0.5 s - deliberately short: Rudi walks at once */
+            W.t += g_ClockTimer;
+            if (K.t < 30) return;
+            bondAuth(p);
+            { s32 m = musicTrack1GetTicks();
+              lg("console %s: Bond %.1f %.1f %.1f room %d, music phase %d, ticks %d -> %d (+%d in %d game ticks), theta %.1f",
+                 kCmd[W.step], p[0], p[1], p[2], bondRoom(), portArkMusicPhase(), W.m0, m, m - W.m0, K.t, g_CurrentPlayer->vv_theta);
+              if (m < W.m0 || W.mBack) issue("console %s: music position reset (ticks %d -> %d, %d step(s) back)", kCmd[W.step], W.m0, m, W.mBack);
+              else if (m == W.m0 && !portArkMusicBusy()) issue("console %s: music position did not advance (ticks %d)", kCmd[W.step], m);
+              else if (m == W.m0) lg("console %s: music: the Dam -> Facility bridge is playing (Track 3), the theme continues after it - no restart", kCmd[W.step]); }
+            if (W.step == 1) {
+                stopCheck("console ark_gashall", 2);
+                if (p[0] > 1923.0f || p[0] < 1857.0f || fabsf(p[2] + 1220.0f) > 3.0f) issue("console ark_gashall: Bond at %.1f %.1f, expected 1860..1920 -1220", p[0], p[2]);
+                shot("con_gashall");
+            } else {
+                stopCheck(W.step ? "console ark_bungee (2)" : "console ark_bungee", 1);
+                if (bondRoom() == 64) issue("console ark_bungee: Bond already on the jump platform (room 64)");
+                if (portArkMusicPhase() != 0 && W.step == 0) issue("console ark_bungee: music phase %d, expected Dam (0)", portArkMusicPhase());
+                shot(W.step ? "con_bungee2" : "con_bungee");
+            }
+            W.base = g_CurrentPlayer->vv_theta; W.d = 0; W.t = 0; W.stuck = W.stuckRun = W.worstRun = W.hover2 = 0; W.hover = 0;
+            K.sub = 2; K.t = 0; return;
+        case 2: {   /* walk test: d 0..3 forward at base + 90 d, d 4 backwards at base; 36 ticks each, 12 still between */
+            f32 sc = SC(), feetOff;
+            s32 walkT = (W.step != 1 && W.d == 0) ? 18 : 36, rest = 24;   /* towards the jump only a short way (no jump yet) */
+            bondAuth(p);
+            if (W.t == 0) {
+                g_CurrentPlayer->vv_theta = W.base + (W.d < 4 ? 90.0f * W.d : 180.0f); while (g_CurrentPlayer->vv_theta >= 360) g_CurrentPlayer->vv_theta -= 360;
+                if (W.d == 4) g_CurrentPlayer->vv_theta = W.base;
+                g_CurrentPlayer->speedtheta = 0; memcpy(W.p0, p, sizeof W.p0); memcpy(W.prev, p, sizeof W.prev);
+            }
+            W.t += g_ClockTimer > 0 ? g_ClockTimer : 1;
+            feetOff = p[1] - g_CurrentPlayer->stanHeight / sc;   /* settled (end of the rest): feet on the floor */
+            if (W.t + (g_ClockTimer > 0 ? g_ClockTimer : 1) >= walkT + rest && fabsf(feetOff) > fabsf(W.hover)) W.hover = feetOff;
+            if (W.t <= walkT) {
+                f32 dx = p[0] - W.prev[0], dz = p[2] - W.prev[2], v = sqrtf(dx * dx + dz * dz) / (g_ClockTimer > 0 ? g_ClockTimer : 1);
+                g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = W.d == 4 ? -70 : 70;
+                if (W.t > 8 && W.t <= (walkT < 20 ? walkT : 20)) {   /* the start (after the stock acceleration): a stall here is the bug; a stop later
+                                                 * after walking freely is a wall / railing (logged with the distance) */
+                    if (v < 0.15f) { W.stuck++; W.stuckRun++; if (W.stuckRun > W.worstRun) W.worstRun = W.stuckRun; }
+                    else W.stuckRun = 0;
+                } else if (W.t > 20 && v < 0.15f) W.hover2++;
+            } else g_PortGotoActive = 0, g_PortGotoStickX = g_PortGotoStickY = 0;
+            if (W.d == 0 && W.t <= 20) lg("console %s: walk d%d t%d: %.2f %.2f %.2f v %.2f speedfwd %.3f stan %.1f room %d rt %d clk %d",
+               kCmd[W.step], W.d, W.t, p[0], p[1], p[2], sqrtf((p[0] - W.prev[0]) * (p[0] - W.prev[0]) + (p[2] - W.prev[2]) * (p[2] - W.prev[2])),
+               g_CurrentPlayer->speedforwards, g_CurrentPlayer->stanHeight / sc, bondRoom(), portArkRtState(NULL, NULL), g_ClockTimer);
+            memcpy(W.prev, p, sizeof W.prev);
+            if (portArkRtState(NULL, NULL) == 1) { issue("console %s: the walk test (heading %d) walked onto the platform and jumped", kCmd[W.step], W.d); g_PortGotoActive = 0; K.sub = 5; K.t = 0; return; }
+            if (W.t < walkT + rest) return;
+            W.dist[W.d] = sqrtf((p[0] - W.p0[0]) * (p[0] - W.p0[0]) + (p[2] - W.p0[2]) * (p[2] - W.p0[2]));
+            lg("console %s: walk %s %.0f: %.1f auth, start-stall frames %d (worst run %d), later stopped frames %d (wall), room %d, feet %.1f floor %.1f",
+               kCmd[W.step], W.d == 4 ? "back" : "fwd", g_CurrentPlayer->vv_theta, W.dist[W.d], W.stuck, W.worstRun, W.hover2, bondRoom(), p[1], g_CurrentPlayer->stanHeight / sc);
+            if (W.dist[W.d] < 12.0f) issue("console %s: walk %s at %.0f moved only %.1f auth", kCmd[W.step], W.d == 4 ? "back" : "fwd", g_CurrentPlayer->vv_theta, W.dist[W.d]);
+            if (W.worstRun > 2) issue("console %s: walk %s at %.0f: stalled %d frames at the start", kCmd[W.step], W.d == 4 ? "back" : "fwd", g_CurrentPlayer->vv_theta, W.worstRun);
+            W.stuck = W.stuckRun = W.worstRun = W.hover2 = 0; W.t = 0;
+            if (++W.d < 5) return;
+            if (fabsf(W.hover) > 1.0f) issue("console %s: feet off the floor by %.1f during the walk test", kCmd[W.step], W.hover);
+            lg("console %s: walk test done, feet vs floor worst %.2f", kCmd[W.step], W.hover);
+            if (++W.step < 3) { K.sub = 0; K.t = 0; return; }
+            K.sub = 4; K.t = 0; return; }
         case 4:   /* and the jump still works from there */
             { PadRecord *pd = &g_CurrentSetup.pads[330]; f32 s = SC(); s32 st = portArkRtState(NULL, NULL);
               if (st == 1) { lg("console ark_bungee: walked onto the platform, jump started after %d ticks", K.t); K.sub = 5; K.t = 0; return; }

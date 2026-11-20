@@ -37,6 +37,8 @@ static const char *const sHitchName[HITCH_CATS] = { "rooms", "models", "tex", "s
 static unsigned int sHitchCount[HITCH_CATS];
 static unsigned long long sHitchUs[HITCH_CATS];
 static unsigned long long sHitchSimMaxUs;
+static unsigned int sTraceCount[HITCH_CATS];
+static unsigned long long sTraceUs[HITCH_CATS];
 
 /* cat: 0 rooms, 1 models, 2 tex, 3 shaders, 4 uploads */
 void portHitchNote(int cat, unsigned long long us)
@@ -47,6 +49,20 @@ void portHitchNote(int cat, unsigned long long us)
     }
     __atomic_fetch_add(&sHitchCount[cat], 1u, __ATOMIC_RELAXED);
     __atomic_fetch_add(&sHitchUs[cat], us, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&sTraceCount[cat], 1u, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&sTraceUs[cat], us, __ATOMIC_RELAXED);
+}
+
+/* Arkhangelsk v0.2.12 frame trace (port_ark_rt.c, GE_ARK_FRAMETRACE): the same events, read and cleared by the
+ * game thread once per game frame (independent of the render thread's per-present reset above) */
+void portHitchTraceTake(unsigned int n[5], unsigned long long us[5])
+{
+    int i;
+    for (i = 0; i < HITCH_CATS; i++)
+    {
+        n[i] = __atomic_exchange_n(&sTraceCount[i], 0u, __ATOMIC_RELAXED);
+        us[i] = __atomic_exchange_n(&sTraceUs[i], 0ull, __ATOMIC_RELAXED);
+    }
 }
 
 /* pcsched.c: one stretch of game code between two top-level pumps */
