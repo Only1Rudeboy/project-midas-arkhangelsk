@@ -12,6 +12,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
+extern double sqrt(double);   /* include/math.h (port stub) declares only the float forms */
 extern void *memset(void *, int, size_t);
 extern char *strcpy(char *, const char *); extern char *strncpy(char *, const char *, size_t); extern int strcmp(const char *, const char *);
 #include <ultra64.h>
@@ -62,13 +64,21 @@ static void padRec(s32 lv, const u8 *D, u32 o, s32 bound)
     else {
         if (lv == 1) { q[0] = ARK_AX + ARK_FA * (p[0] - ARK_FSX); q[1] = ARK_FY + ARK_FA * p[1]; q[2] = ARK_AZ + ARK_FA * (p[2] - ARK_FSZ); }
         else if (lv == 2) { q[0] = ARK_DX + ARK_FR * (p[0] - ARK_ROX); q[1] = ARK_DY + ARK_FR * (p[1] - ARK_ROY); q[2] = ARK_DZ + ARK_FR * (p[2] - ARK_ROZ); }
-        else { q[0] = (double)ARK_PLAT_X + ARK_TRA_S * (p[0] - ARK_TRA_CX); q[1] = (double)ARK_PT + ARK_HATCH_LIFT + ARK_TRA_S * (p[1] - ARK_TRA_CY); q[2] = (double)ARK_PLAT_Z + ARK_TRA_S * (p[2] - ARK_TRA_CZ); }
+        else { q[0] = (double)ARK_PLAT_X + ARK_TRA_SX * (p[0] - ARK_TRA_CX); q[1] = (double)ARK_PT + ARK_HATCH_LIFT + ARK_TRA_SY * (p[1] - ARK_TRA_CY); q[2] = (double)ARK_PLAT_Z + ARK_TRA_SZ * (p[2] - ARK_TRA_CZ); }
         for (s32 k = 0; k < 3; k++) pbef(r + 4 * k, q[k]);
         for (s32 v = 0; v < 2; v++) {
             double a = bef(D + o + 12 + 12 * v), b = bef(D + o + 16 + 12 * v), c = bef(D + o + 20 + 12 * v);
             pbef(r + 12 + 12 * v, a); pbef(r + 16 + 12 * v, b); pbef(r + 20 + 12 * v, c);
         }
-        if (bound) for (s32 i = 0; i < 6; i++) pbef(r + 44 + 4 * i, bef(D + o + 44 + 4 * i) * sc);
+        if (bound == 2 && lv == 3) {   /* v0.2.8: per-axis plate scale (the hatch only; bolts keep their uniform shape) (hole = F13 well); bbox axes = side (up x look), up, look */
+            double up[3], lk[3], sd[3], f[3], S[3] = { ARK_TRA_SX, ARK_TRA_SY, ARK_TRA_SZ };
+            for (s32 k = 0; k < 3; k++) { up[k] = bef(D + o + 12 + 4 * k); lk[k] = bef(D + o + 24 + 4 * k); }
+            sd[0] = up[1] * lk[2] - up[2] * lk[1]; sd[1] = up[2] * lk[0] - up[0] * lk[2]; sd[2] = up[0] * lk[1] - up[1] * lk[0];
+            for (s32 a = 0; a < 3; a++) { const double *ax = a == 0 ? sd : a == 1 ? up : lk; double q2 = 0;
+                for (s32 k = 0; k < 3; k++) q2 += (ax[k] * S[k]) * (ax[k] * S[k]);
+                f[a] = sqrt(q2); }
+            for (s32 i = 0; i < 6; i++) pbef(r + 44 + 4 * i, bef(D + o + 44 + 4 * i) * f[i / 2]);
+        } else if (bound) for (s32 i = 0; i < 6; i++) pbef(r + 44 + 4 * i, bef(D + o + 44 + 4 * i) * sc);
     }
     pbe(r + 36, 0); pbe(r + 40, 0);
     if (s_nfix >= MAXFIX || so >= kLen[lv]) { bad_ = 2; return; }
@@ -98,7 +108,7 @@ static s32 build(void)
     put(z, 44);
     h[7] = s_len;
     for (lv = 0; lv < 3; lv++) for (k = 0; k < nb[lv]; k++) padRec(lv, sSrc[lv], be(sSrc[lv] + 28) + 68 * k, 1);
-    for (k = 0; k < (s32)(sizeof kArksTBpad / sizeof kArksTBpad[0]); k++) padRec(3, sSrc[3], be(sSrc[3] + 28) + 68 * kArksTBpad[k], 1);
+    for (k = 0; k < (s32)(sizeof kArksTBpad / sizeof kArksTBpad[0]); k++) padRec(3, sSrc[3], be(sSrc[3] + 28) + 68 * kArksTBpad[k], k == 0 ? 2 : 1);
     put(z, 68);
     { u8 w[16]; pbe(w, 0xffffffffu); memset(w + 4, 0, 12); h[0] = s_len; put(w, 16); }
     h[1] = s_len; put(z, 12);

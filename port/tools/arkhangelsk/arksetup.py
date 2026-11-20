@@ -68,7 +68,7 @@ def padT(lv, p):
     x, y, z = p
     if lv == 'F': return A.TF((x, y, z))
     if lv == 'R': return A.TR((x, y, z))
-    if lv == 'T': return (CXo + A.TRA_S * (x - A.TRA_C[0]), A.PT + A.HATCH_LIFT + A.TRA_S * (y - A.TRA_C[1]), CZo + A.TRA_S * (z - A.TRA_C[2]))
+    if lv == 'T': return (CXo + A.TRA_SX * (x - A.TRA_C[0]), A.PT + A.HATCH_LIFT + A.TRA_SY * (y - A.TRA_C[1]), CZo + A.TRA_SZ * (z - A.TRA_C[2]))
     return (x, y, z)
 CXo, CZo = (A.S1X0 + A.S1X1) / 2, (A.S1Z0 + A.S1Z1) / 2
 SCALE = {'F': A.fa, 'R': A.fr, 'T': A.TRA_S}
@@ -92,7 +92,13 @@ def build():
                 a, b, c = bef(D, o + 12 + 12 * v), bef(D, o + 16 + 12 * v), bef(D, o + 20 + 12 * v)
                 r += pf(a) + pf(b) + pf(c)
             r += bytes(8)
-            if bound: r += b''.join(pf(bef(D, o + 44 + 4 * i) * SCALE[lv]) for i in range(6))
+            if bound == 2 and lv == 'T':
+                up = [bef(D, o + 12 + 4 * k) for k in range(3)]; lk = [bef(D, o + 24 + 4 * k) for k in range(3)]
+                sd = [up[1] * lk[2] - up[2] * lk[1], up[2] * lk[0] - up[0] * lk[2], up[0] * lk[1] - up[1] * lk[0]]
+                SW = (A.TRA_SX, A.TRA_SY, A.TRA_SZ)
+                f = [math.sqrt(sum((ax[k] * SW[k]) ** 2 for k in range(3))) for ax in (sd, up, lk)]
+                r += b''.join(pf(bef(D, o + 44 + 4 * i) * f[i // 2]) for i in range(6))
+            elif bound: r += b''.join(pf(bef(D, o + 44 + 4 * i) * SCALE[lv]) for i in range(6))
         struct.pack_into('>I', r, 36, 0); struct.pack_into('>I', r, 40, 0)
         fix.append((len(img) + 36, rename(lv, S.cstr(D, u32(D, o + 36)))))
         put(r)
@@ -105,7 +111,7 @@ def build():
     for lv in 'DFR':
         D = P[lv]['D']
         for p in P[lv]['bpads']: padrec(lv, D, p['off'], True)
-    for b in TB: padrec('T', DT, P['T']['bpads'][b]['off'], True)
+    for b in TB: padrec('T', DT, P['T']['bpads'][b]['off'], 2 if b == TB[0] else True)
     put(bytes(68))
     wp0 = len(img); put(struct.pack('>iiii', -1, 0, 0, 0))
     wg0 = len(img); put(bytes(12))

@@ -20,6 +20,9 @@
 #include <stdarg.h>
 #include <string.h>
 #include <ultra64.h>
+extern void *memset(void *, int, size_t);   /* include/string.h (port stub): no memset / strcmp */
+extern int strcmp(const char *, const char *);
+#define CON_STRLEN(s) strlen((const unsigned char *)(s))
 
 #include "port_console.h"
 #include "port_console_env.h"
@@ -419,6 +422,9 @@ static void conCmdHelp(void)
     conPrintLn(0, "caverns test commands (Caverns level, 007 only):");
     conPrintLn(0, "  caverns_soldat        Bond to the lower ramp of the big shaft, facing the yellow soldier");
     conPrintLn(0, "  caverns_flut [start|vor|zeit <s>|status]  Bond to the first two pump controls / flood now / +30 s / jump to s / state");
+    conPrintLn(0, "arkhangelsk test commands (Arkhangelsk only):");
+    conPrintLn(0, "  ark_bungee            Bond to the dam walkway before the jump platform (pad 330), facing the jump");
+    conPrintLn(0, "  ark_gashall           Bond to the Facility gas hall before the mines (film scene reset)");
     conPrintLn(0, "keys: PgUp/PgDn/Home/End scroll, Up/Down recall");
 }
 
@@ -746,7 +752,7 @@ static void conExecute(char *line)
     char *arg1 = NULL;
     char *arg2 = NULL;
     char *s = line;
-    s32 n = (s32) strlen(line);
+    s32 n = (s32) CON_STRLEN(line);
 
     /* trailing blanks off the whole line, so `set vsync on ` sets `on`;
      * the inner spaces of a key list in arg2 are kept */
@@ -867,6 +873,21 @@ static void conExecute(char *line)
             portConPrintf(0, "caverns_flut: only in the Caverns level (load Caverns on 007, then try again)\n");
         }
     }
+    else if (conStrEqI(cmd, "ark_bungee") || conStrEqI(cmd, "ark_gashall"))
+    {   /* Arkhangelsk v0.2.8: queued for the game thread (port_ark_rt.c portArkRtTick) */
+        extern s32 portArkConCmd(const char *cmd);
+        const char *c = conStrEqI(cmd, "ark_gashall") ? "ark_gashall" : "ark_bungee";
+
+        if (!portArkConCmd(c))
+        {
+            portConPrintf(0, "%s: only while Arkhangelsk is running (start Arkhangelsk, then try again)\n", c);
+            printf("ge: console: %s: only while Arkhangelsk is running (start Arkhangelsk, then try again)\n", c);
+        }
+        else
+        {
+            portConPrintf(0, "%s: teleporting Bond\n", c);
+        }
+    }
     else if (conStrEqI(cmd, "clear"))
     {
         if (conLockTry())
@@ -968,7 +989,7 @@ static void conRecallHistory(s32 dir)
     {
         snprintf(conInput, sizeof(conInput), "%s", conHistory[pos]);
     }
-    conInputCol = (s32) strlen(conInput);
+    conInputCol = (s32) CON_STRLEN(conInput);
 }
 
 void portConKey(s32 key)
@@ -1108,7 +1129,7 @@ static s32 conTextWidth(const char *text)
  *  one character, so a line always advances. */
 static s32 conFitLen(const char *text, s32 maxw)
 {
-    const s32 len = (s32) strlen(text);
+    const s32 len = (s32) CON_STRLEN(text);
     char buf[CON_COLS + 1];
     s32 lo = 1, hi = len, k;
 
@@ -1153,12 +1174,27 @@ static Gfx *conDrawRow(Gfx *gdl, s32 x, s32 y, const char *text, u32 colour)
     /* no master-DL room for this row: drop it, never overrun. Gated on the
      * row's own length (the worst case for 120 columns would drop rows for
      * nothing) */
-    if (dynGetFreeGfx2(gdl) < CON_GFX_ROWLEN(strlen(text)) + CON_GFX_TAIL)
+    if (dynGetFreeGfx2(gdl) < CON_GFX_ROWLEN(CON_STRLEN(text)) + CON_GFX_TAIL)
     {
         return gdl;
     }
     return textRender(gdl, &tx, &ty, (char *) text, ptrFontBankGothicChars, ptrFontBankGothic,
                       colour, conSpaceW, conSpaceH, 0, 0);
+}
+
+/* Scripted console input for the check harnesses (arkcheck): the same path as a typed line + Enter. */
+void portConsoleRunLine(const char *line)
+{
+    char work[256];
+
+    if (line == NULL || line[0] == '\0')
+    {
+        return;
+    }
+    snprintf(work, sizeof(work), "%s", line);
+    portConPrintf(0, "> %s", work);
+    portConPrint(0, "\n");
+    conExecute(work);
 }
 
 /**

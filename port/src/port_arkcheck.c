@@ -15,6 +15,8 @@
 #include <stdarg.h>
 #include <string.h>
 #include <ultra64.h>
+extern char *strstr(const char *, const char *);
+extern s32 portArkHatchIsOpen(void);
 #include "bondtypes.h"
 #include "bondconstants.h"
 #include "game/bg.h"
@@ -64,7 +66,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_DONE };
 static struct {
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
@@ -75,7 +77,10 @@ static struct {
     s32 point3, p3, gasChecks, gasBad, c0, c1, doorBothSides, backIn, wp, tank, tankTry, spawnTest, audit, film, filmN, filmAt, sceneTest, sceneFail, sceneShot, sceneHold;
     char issueText[40][200];
     f32 tgt[3];
+    s32 press, magenta, stills, conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
+    FILE *stLog;
 } K;
+s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
 static const s32 kLayerLv[4] = { 0, LEVELID_DAM, LEVELID_FACILITY, LEVELID_RUNWAY };
 static const f32 kVis[4] = { 0, 0.2f, 1.0f, 1.0f };
@@ -127,8 +132,16 @@ void portArkCheckInit(int argc, char **argv)
         if (!strcmp(argv[i], "--ark-scene-test")) K.sceneTest = 1;
         if (!strcmp(argv[i], "--ark-scene-fails")) K.sceneFail = 1;
     }
+    { const char *s = getenv("GE_ARK_STILLS"); K.stills = (s && s[0] && s[0] != '0'); }
+    { const char *s = getenv("GE_ARK_CONTEST"); K.conTest = (s && s[0] && s[0] != '0'); }
+    for (int i = 1; i < argc; i++) {
+        if (argv[i] && !strcmp(argv[i], "--ark-shaft-stills")) K.stills = 1;
+        if (argv[i] && !strcmp(argv[i], "--ark-console-test")) K.conTest = 1;
+    }
     if (K.audit) { K.film = 1; K.spawnTest = 0; }
-    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
+    { char p[700]; snprintf(p, sizeof p, "%sdroptrace.txt", K.dir); b3sSetEnv("GE_ARK_DROPTRACE", p); }
+    if (K.stills) b3sSetEnv("GE_ARK_SPAWN_BUNGEE", "1");   /* stills: bungee spawn + the real jump onto the ledge first */
+    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail || K.stills) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
     lg("Arkhangelsk walkthrough check ON, build %s%s%s%s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
        K.spawnTest ? " (bungee spawn test)" : "", K.audit ? " (shaft audit + drop film)" : "",
        K.sceneTest ? " (film scene test)" : "", K.sceneFail ? " (film scene fail states)" : "");
@@ -179,7 +192,12 @@ static void shotPoll(void)
 /* ------------------------------------------------------------------ helpers */
 static s32 isoCheck(const char *what, s32 verbose);
 static void logDrawn(const char *what)
-{
+{    { extern s32 portBgDrawnRoomBox(s32 i, s32 *room, f32 box[4], s32 *order); s32 rm, od; f32 bx[4]; char t[400]; s32 o = 0;
+      for (s32 k = 0; k < 12 && portBgDrawnRoomBox(k, &rm, bx, &od); k++) o += snprintf(t + o, sizeof t - o, "%d[%d L%d: %.0f,%.0f-%.0f,%.0f] ", rm, od & 255, od >> 8, bx[0], bx[1], bx[2], bx[3]);
+      if (o) lg("%s: room boxes %s", what, t);
+      { extern f32 fogGetScaledFarFogIntensity(void); extern f32 bgGetLevelVisibilityScale(void); extern void viGetZRange(f32 *z);
+        f32 zr[2]; viGetZRange(zr); lg("%s: zrange %.1f %.1f vs %.3f scaledfar %.1f", what, zr[0], zr[1], bgGetLevelVisibilityScale(), fogGetScaledFarFogIntensity()); } }
+
     s32 r[300], n = bgCopyDrawnRoomsToList(r, 300); char b[1400]; s32 o = 0;
     for (s32 i = 0; i < n && o < 1300; i++) o += snprintf(b + o, sizeof b - o, "%d ", r[i]);
     b[o] = 0; lg("%s: %d rooms drawn: %s", what, n, b);
@@ -205,7 +223,8 @@ static s32 isoCheck(const char *what, s32 verbose)
     char b[600]; s32 o = 0;
     for (s32 i = 0; i < n; i++) {
         s32 rs = isoSide(r[i]), leak;
-        if (cs == 0) leak = rs == 1 || (rs == 2 && !open);
+        /* v0.2.8: shaft 1 carries the ledge moss -> always allowed from the Dam; the vent only with the hatch open */
+        if (cs == 0) leak = rs == 1 || (r[i] == ARK_F_BASE + 13 && !open);
         else if (cs == 1) leak = rs != 1;
         else leak = rs == 0 && !open;
         if (rs != cs) other++;
@@ -215,7 +234,8 @@ static s32 isoCheck(const char *what, s32 verbose)
     if (bad) { ISO.leaks++; if (ISO.leaks <= 5) issue("visibility leak (%s): camera room %d (side %d, hatch %s) draws %d room(s) of the other side: %s", what, cam, cs, open ? "open" : "shut", bad, b); }
     if (verbose) {
         s32 last[3], tot[3], fr, dr[8], nd; char d[100]; s32 q = 0; portArkVisStats(last, tot, &fr, dr, &nd);
-        for (s32 i = 0; i < nd; i++) q += snprintf(d + q, sizeof d - q, "%d ", dr[i]); d[q] = 0;
+        for (s32 i = 0; i < nd; i++) q += snprintf(d + q, sizeof d - q, "%d ", dr[i]);
+        d[q] = 0;
         lg("%s: iso camera room %d side %d hatch %s: %d drawn, %d of another side, %d leak(s); vis filter dropped this frame Dam %d / F+R %d / shaft %d [%s]",
            what, cam, cs, open ? "open" : "shut", n, other, bad, last[0], last[1], last[2], d);
     }
@@ -334,6 +354,7 @@ void portArkObjHit(ObjectRecord *obj, s32 pen)
     for (s32 k = 0; k < 20; k++) if (obj == (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * k)) { s_hitBolt++; if (pen) s_hitBoltPen++; return; }
     s_hitOther++;
 }
+static s32 boltsCutNow(void);
 static s32 boltCount(void)
 {   /* the hatch's lock props: (PROP, LOCK_DOOR) pairs after the hatch door */
     s32 n = 0;
@@ -545,8 +566,8 @@ void portArkCheckTick(void)
     shotPoll();
     /* Film only the jump and the shaft drop. Laser/hatch named shots must own the
      * capture slot; a 10 fps film queue kept shotBusy() true and blocked the push. */
-    if (K.film && (K.phase == P_FALL || K.phase == P_DROP))
-        filmTick(6);
+    if ((K.film && K.phase == P_FALL) || K.phase == P_DROP) {   /* v0.2.8: the drop is always filmed (every 4 ticks) */
+        s32 f = K.film; K.film = 1; filmTick(K.phase == P_DROP ? 4 : 6); K.film = f; }
     if (K.wdSoft) { issue("watchdog: timed out in phase %d", K.phase); finish("timeout"); return; }
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
@@ -571,6 +592,8 @@ void portArkCheckTick(void)
             lg("depth-shot mode: start on the ledge, hatch + drop frames only");
             next(P_HATCH); return;
         }
+        if (K.stills) { g_PlayerInvincible = 1; lg("shaft stills: jump onto the ledge, then drop poses x angles, plate-edge sweep, vent (magenta gap probe)"); next(P_BSPAWN); return; }
+        if (K.conTest) { g_PlayerInvincible = 1; lg("console test: ark_bungee / ark_gashall by scripted console input"); next(P_CON); return; }
         if (K.point3) { lg("point 3: rock %s", portArkNoTrim() ? "UNTRIMMED (GE_ARK_NOTRIM)" : "trimmed + cap"); next(P_P3); return; }
         if (K.audit) { lg("shaft audit: start at the bungee walkway, film + 360 stills"); next(P_BSPAWN); return; }
         if (K.spawnTest) { lg("bungee spawn test: already at the crest walkway"); next(P_BSPAWN); return; }
@@ -624,6 +647,7 @@ void portArkCheckTick(void)
         }
         if (K.sub == 1 && K.t > 20 && !shotBusy()) { shot("jump_landing"); K.sub = 2; return; }
         if (K.sub == 2 && !shotBusy()) {
+            if (K.stills) { next(P_STILLS); return; }
             if (K.spawnTest && !K.audit) { finish("bungee spawn test complete"); return; }
             if (!placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z - 5.0f, NULL);
@@ -636,16 +660,28 @@ void portArkCheckTick(void)
     case P_LASER: {
         if (K.sub == 0) {
             if (K.t < 30) return;
-            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); shot("plate"); K.sub = 1; K.bolt = 0; return;
+            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); shot("plate_bolted"); K.sub = 20; K.bolt = 0; K.t = 0; return;
         }
         if (shotBusy()) return;
+        if (K.sub == 20) {   /* v0.2.8 negative test: use/B on the still-bolted plate must do nothing */
+            extern s32 g_PortTrainUse; extern s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks);
+            if (K.t < 6) { placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + 25.0f, NULL); face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); }
+            g_PortTrainUse = K.t >= 10 && K.t < 14;
+            if (K.t < 40) return;
+            g_PortTrainUse = 0;
+            if (portArkHatchSlideState(NULL, NULL, NULL, NULL) != 0) issue("plate: use/B moved the plate although no bolt was cut");
+            else lg("plate: use/B with 20 bolts in place -> plate stays (as it must)");
+            K.sub = 1; K.t = 0; return;
+        }
         if (K.sub == 1) { currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WATCHLASER); K.sub = 2; K.t = 0; lg("laser: %d bolts on the hatch", boltCount()); return; }
         if (K.bolt >= boltCount()) { g_PortTrainFire = 0; lg("laser: %d of %d bolts cut", K.nBolts, boltCount()); next(P_HATCH); return; }
         {
             ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * K.bolt);
             s32 t0 = K.t - g_ClockTimer;
             if (!o || o->type != PROPDEF_PROP) { issue("laser: bolt %d record missing", K.bolt); K.bolt++; return; }
-            if (!o->prop || !objIsHealthy(o)) { lg("laser: bolt %d cut after %d ticks (spot %d)", K.bolt, K.t, K.lspot); K.aimLogged = 0; K.lspot = 0; K.nBolts++; K.bolt++; K.t = 0; K.sub = 2; g_PortTrainFire = 0; return; }
+            if (!o->prop || !objIsHealthy(o)) { s32 w = getCurrentPlayerWeaponId(GUNRIGHT);
+                if (w != ITEM_WATCHLASER) { K.gunHit = 1; K.gunTried = 1; lg("gun: bolt %d cut with item %d (not the laser)", K.bolt, w); }
+                lg("laser: bolt %d cut after %d ticks (spot %d, weapon %d)", K.bolt, K.t, K.lspot, w); K.aimLogged = 0; K.lspot = 0; K.nBolts++; K.bolt++; K.t = 0; K.sub = 2; g_PortTrainFire = 0; return; }
             if (K.sub == 2) {   /* stand beside the bolt, outside the plate, like a player would */
                 f32 s = SC(), bx = o->prop->pos.x / s, bz = o->prop->pos.z / s, dx = bx - ARK_PLAT_X, dz = bz - ARK_PLAT_Z, n = sqrtf(dx * dx + dz * dz);
                 if (n < 1) { dx = 0; dz = -1; n = 1; }
@@ -680,6 +716,12 @@ void portArkCheckTick(void)
                 if (drawnAt(o, w)) { if (!K.aimLogged) { K.aimLogged = 1; lg("laser: bolt %d drawn at %.1f %.1f %.1f (prop pos %.1f %.1f %.1f)", K.bolt, w[0], w[1], w[2], o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); } face(w[0], w[1] + up, w[2]); }
                 else face(o->prop->pos.x / s, o->prop->pos.y / s, o->prop->pos.z / s); }
             { s32 want = getenv("GE_ARK_LASERGUN") ? atoi(getenv("GE_ARK_LASERGUN")) : ITEM_WATCHLASER;
+              /* v0.2.8: the last bolt first with the PP7 (stock: bolts are plain damageable props, no laser-only rule) */
+              s32 gun = bondinvItemAvailable(ITEM_WPPKSIL) ? ITEM_WPPKSIL : bondinvItemAvailable(ITEM_WPPK) ? ITEM_WPPK : 0;
+              if (K.bolt == boltCount() - 1 && gun && !K.gunTried) {
+                  if (K.t > 4 * TPS) { K.gunTried = 1; lg("gun: bolt %d not cut by the PP7 (item %d) in 4 s - laser instead", K.bolt, gun); K.t = 0; }
+                  else want = gun;
+              }
               if (getCurrentPlayerWeaponId(GUNRIGHT) != want && K.t % 60 < g_ClockTimer) currentPlayerEquipWeaponWrapper(GUNRIGHT, want); }
             g_PortTrainFire = K.t > 20 && (K.t / 6) % 2 == 0;
             if (K.bolt == 0 && t0 < 2 * TPS && K.t >= 2 * TPS && !shotBusy()) shot("laser_fire");
@@ -695,93 +737,63 @@ void portArkCheckTick(void)
                     g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta);
                 lg("laser: object hits so far: hatch %d, bolts %d (penetrating %d), other %d; bolt state %08x flags2 %08x", s_hitHatch, s_hitBolt, s_hitBoltPen, s_hitOther, o->state, o->flags2);
             }
-            if (K.t > 3 * TPS && o->maxdamage <= 0.0f && K.lspot < 3) {   /* no hit from here: next spot */
+            if (K.t > 3 * TPS && o->damage <= 0.0f && K.lspot < 3 && !(K.bolt == boltCount() - 1 && !K.gunTried && K.t < 4 * TPS)) {   /* no hit from here: next spot */
                 K.lspot++; g_PortTrainFire = 0; K.sub = 2; lg("laser: bolt %d not hit from spot %d - trying spot %d", K.bolt, K.lspot - 1, K.lspot); return; }
-            if (K.t > 8 * TPS) {
-                lg("KNOWN: laser plate: bolt %d not cut within 8 s - skipping the rest, waiting for the runtime hatch fallback", K.bolt);
-                K.laserFail = 1; g_PortTrainFire = 0; K.bolt = boltCount(); K.t = 0; }
+            if (K.t > 8 * TPS) {   /* v0.2.8: strict - no skip, no fallback */
+                issue("laser: bolt %d not cut within 8 s (4 spots)", K.bolt);
+                K.laserFail = 1; g_PortTrainFire = 0; K.bolt++; K.lspot = 0; K.sub = 2; K.t = 0; }
         }
         return; }
     case P_HATCH: {
-        extern s32 portArkHatchPush(void);
-        extern s32 portArkHatchIsOpen(void);
-        extern s32 portArkHatchPos(f32 *x, f32 *y, f32 *z);
-        /* after the laser: plate still covers the hole; Bond walks to the side and pushes it aside */
+        /* v0.2.8: real input - Bond stands north of the plate on the moss, looks at it and presses use/B
+         * (g_PortTrainUse -> B_BUTTON in input_pc.c); the runtime decides reach / angle / bolts. */
+        extern s32 g_PortTrainUse;
+        extern s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks);
+        f32 hx = 0, hy = 0, hz = 0; s32 ht = 0, hs = portArkHatchSlideState(&hx, &hy, &hz, &ht);
         if (K.sub == 0) {
-            /* Rudi's ledge stance: north of the hole, looking south so the
-             * pushed plate (at +X) sits to the left of the opening. */
             if (shotBusy()) return;
-            if (!placeAt(0.0f, ARK_PT + 20.0f, ARK_PLAT_Z + 22.0f, NULL))
-                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
+            if (K.t < 6) { if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + 25.0f, NULL)) placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL); }
             face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = -50.0f;
             g_CurrentPlayer->speedverta = 0.0f;
             if (K.t < 45) return;
-            shot("rudi_before"); K.sub = 3; K.t = 0; return;
-        }
-        if (K.sub == 3) {
-            if (shotBusy()) return;
-            shot("plate_cut"); K.sub = 1; K.t = 0; return;
+            lg("plate: before push: %d of %d bolts cut, plate %.2f %.2f %.2f state %d", boltsCutNow(), boltCount(), hx, hy, hz, hs);
+            if (boltsCutNow() < boltCount()) issue("plate: only %d of %d bolts cut before the push", boltsCutNow(), boltCount());
+            shot("plate_cut_before"); K.sub = 1; K.t = 0; K.press = 0; return;
         }
         if (K.sub == 1) {
+            if (shotBusy()) return;
             face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
-            if (K.t < 8 || !portArkHatchIsOpen()) portArkHatchPush();
-            if (portArkHatchIsOpen()) { f32 hx, hy, hz; portArkHatchPos(&hx, &hy, &hz); lg("hatch: pushed aside onto the ledge at %.1f %.1f %.1f", hx, hy, hz); K.sub = 2; K.t = 0; return; }
-            if (K.t > 4 * TPS) {
-                issue("hatch: did not slide aside within 4 s of the push (%d bolts cut)", K.nBolts);
-                if (K.audit) { portArkHatchPush(); lg("audit: forcing another plate push and continuing"); K.sub = 2; K.t = 0; return; }
-                finish("hatch");
+            g_PortTrainUse = K.t >= 4 && K.t < 8;   /* one B press */
+            if (hs >= 1) { g_PortTrainUse = 0; lg("plate: use/B press %d -> slide started (t %d)", K.press + 1, ht); K.sub = 2; K.t = 0; K.slideShots = 0; return; }
+            if (K.t > 40) {
+                g_PortTrainUse = 0;
+                if (++K.press >= 3) { issue("plate: 3 use/B presses did not move the plate (state %d)", hs); finish("hatch"); return; }
+                K.t = 0;
             }
             return;
         }
         if (K.sub == 2) {
-            /* North rim, same proven recipe as shaft1_drop: a -50 deg stance 22 units
-             * north hit the near 671 wall and read as a lid. From the lip at -72 the
-             * centre of the hole shows receding walls and the distant vent floor. */
-            extern void portArkAuditEye(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz);
-            extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
-            if (shotBusy()) return;
-            portArkAuditEye(0, 0, 0, 0, 0, 0, 0);
-            portArkDebugHold(0, 0, 0, 0);
-            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 3.0f, NULL))
-                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
-            face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
-            g_CurrentPlayer->speedverta = 0.0f;
-            g_CurrentPlayer->vv_verta = -72.0f;
-            if (K.t < 50) return;
-            shot("rudi_after"); K.sub = 5; K.t = 0; return;
+            g_PortTrainUse = 0;
+            if (hs == 1 && K.slideShots == 0 && ht >= 30 && !shotBusy()) { lg("plate: slide frame at t %d pos %.2f %.2f %.2f", ht, hx, hy, hz); shot("plate_slide_a"); K.slideShots = 1; }
+            if (hs == 1 && K.slideShots == 1 && ht >= 66 && !shotBusy()) { lg("plate: slide frame at t %d pos %.2f %.2f %.2f", ht, hx, hy, hz); shot("plate_slide_b"); K.slideShots = 2; }
+            if (hs == 2 && !shotBusy() && K.t > 20) {
+                f32 off = sqrtf((hx - ARK_PLAT_X) * (hx - ARK_PLAT_X) + (hz - ARK_PLAT_Z) * (hz - ARK_PLAT_Z));
+                lg("plate: at rest %.2f %.2f %.2f (%.1f off the hole centre, %d slide frames)", hx, hy, hz, off, K.slideShots);
+                if (off < 26.0f) issue("plate: rests only %.1f from the hole centre (needs >= 26 to clear the hole)", off);
+                if (fabsf(hy - (ARK_PT + 1.5f)) > 0.6f) issue("plate: rest height %.2f, expected %.2f (on the moss)", hy, ARK_PT + 1.5f);
+                if (!portArkHatchIsOpen()) issue("plate: at rest but the hole is not open");
+                shot("plate_open_after"); K.sub = 3; K.t = 0; return;
+            }
+            if (K.t > 4 * TPS) { issue("plate: slide did not finish within 4 s (state %d, t %d)", hs, ht); finish("hatch"); }
+            return;
         }
-        if (K.sub == 5) {
-            /* Steeper look down from the same plate rim (straight-down / top-down frame). */
-            if (shotBusy()) return;
-            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 3.0f, NULL))
-                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
-            face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
-            g_CurrentPlayer->speedverta = 0.0f;
-            g_CurrentPlayer->vv_verta = -80.0f;
-            if (K.t < 40) return;
-            shot("rudi_topdown"); K.sub = 4; K.t = 0; return;
-        }
-        if (K.sub == 4) {
-            extern void portArkAuditEye(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz);
-            extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
-            if (shotBusy()) return;
-            portArkAuditEye(0, 0, 0, 0, 0, 0, 0);
-            portArkDebugHold(0, 0, 0, 0);
-            /* south of the hole, looking north: open shaft, plate on the ledge to +X */
-            if (!placeAt(8.0f, ARK_PT + 20.0f, ARK_PLAT_Z - 22.0f, NULL))
-                placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
-            face(10.0f, ARK_PT, ARK_PLAT_Z);
-            g_CurrentPlayer->vv_verta = -48.0f;
-            if (K.t < 40) return;
-            shot("plate_open"); next(K.audit ? P_AUDIT : P_HOLE); return;
-        }
+        if (K.sub == 3 && !shotBusy()) next(K.audit ? P_AUDIT : P_HOLE);
         return; }
     case P_HOLE:
         if (shotBusy()) return;
         if (K.sub == 0) {
-            /* south lip of the open hole, looking down the Facility shaft (edge-down) */
-            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z - ARK_HOLE_Z - 3.0f, NULL))
+            /* north lip of the open hole (the plate was pushed south), looking down the Facility shaft */
+            if (!placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + ARK_HOLE_Z + 3.0f, NULL))
                 placeAt(ARK_LAND_X, ARK_PT + 20.0f, ARK_LAND_Z, NULL);
             face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
             g_CurrentPlayer->speedverta = 0.0f;
@@ -790,8 +802,9 @@ void portArkCheckTick(void)
             {
                 extern s32 portArkHatchIsOpen(void);
                 extern s32 portArkHatchPos(f32 *x, f32 *y, f32 *z);
-                f32 hx = 0, hy = 0, hz = 0; s32 hs = portArkHatchPos(&hx, &hy, &hz);
-                if (!portArkHatchIsOpen() || hs != 2 || fabsf(hy - ARK_PT) > 8.0f || fabsf(hx - ARK_PLAT_X) < 16.0f)
+                extern s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks);
+                f32 hx = 0, hy = 0, hz = 0; s32 hs = portArkHatchSlideState(&hx, &hy, &hz, NULL); (void)portArkHatchPos;
+                if (!portArkHatchIsOpen() || hs != 2 || fabsf(hy - ARK_PT) > 8.0f || (fabsf(hx - ARK_PLAT_X) < 26.0f && fabsf(hz - ARK_PLAT_Z) < 26.0f))
                     issue("hatch: not on the ledge when the drop starts (state %d, pos %.1f %.1f %.1f)", hs, hx, hy, hz);
                 else lg("hatch: on the ledge at %.1f %.1f %.1f - the hole is open", hx, hy, hz);
             }
@@ -805,17 +818,8 @@ void portArkCheckTick(void)
         /* Late in the drop (~50 auth above the vent floor) a -80 look still
          * threads the well and shows the distant floor; earlier mid-height
          * looks at -72/-84 hit a side wall and filled the frame. */
-        if (K.midShot <= 1) {
-            g_CurrentPlayer->vv_verta = -80.0f;
-            g_CurrentPlayer->speedverta = 0.0f;
-            g_CurrentPlayer->speedtheta = 0.0f;
-        }
-        if (K.midShot == 0 && K.t > 64 && !shotBusy()) {
-            shot("rudi_midshaft"); K.midShot = 1; return;
-        }
-        if (st == 2 && K.midShot >= 2) { g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->vv_verta = -80.0f; }
-        if (K.midShot == 1 && !shotBusy()) { shot("shaft1_midfall"); K.midShot = 2; }
-        if (getenv("GE_ARK_DEPTHSHOTS") && K.midShot >= 2 && !shotBusy()) { finish("depth shots"); return; }
+        /* v0.2.8: a player's view during the drop - looking down and ahead (-35), the film runs every 4 ticks */
+        if (st == 2) { g_CurrentPlayer->vv_verta = -35.0f; g_CurrentPlayer->speedverta = 0.0f; g_CurrentPlayer->speedtheta = 0.0f; K.midShot = 2; }
         if (st == 2) { if (K.t > 10 * TPS) { issue("shaft drop: still falling after 10 s"); finish("drop"); } return; }
         if (!done[2]) { issue("shaft drop: ended without landing"); finish("drop"); return; }
         if (K.sub == 0) {
@@ -1084,6 +1088,103 @@ void portArkCheckTick(void)
         if (K.sub == 2 && !shotBusy()) finish("route complete");
         return; }
 
+    case P_STILLS: {
+        /* v0.2.8 gap probe. Each still: pose -> frame A (magenta clear instead of sky), plate put back over the
+         * hole (render only) -> frame B. Eye under the plate: magenta in B = void. Eye above: magenta in A inside
+         * the A/B difference (the hole on screen) = void. stills.txt lists pose + eye per frame for tools. */
+        extern s32 portArkHatchPush(void);
+        extern void portArkDropStill(s32 t, f32 ax, f32 az);
+        extern void portArkPlateProbe(s32 on);
+        static const s32 kT[] = { 0, 6, 12, 18, 24, 30, 36, 42, 48, 54, 60, 66, 71, 72 };
+        static const f32 kAng[8][2] = { { 0, 0 }, { 90, 0 }, { 180, 0 }, { 270, 0 }, { 0, 89 }, { 0, -89 }, { 45, -45 }, { 225, 45 } };
+        enum { NT = sizeof kT / sizeof kT[0], NA = 8, NE = 12, NEV = 3, NV = 6 };
+        s32 total = NT * NA + NE * NEV + NV;
+        if (K.sub == 0) {
+            if (K.t < 6) { placeAt(ARK_PLAT_X, ARK_PT + 20.0f, ARK_PLAT_Z + 25.0f, NULL); }
+            portArkHatchPush();
+            if (!portArkHatchIsOpen()) { if (K.t > 6 * TPS) { issue("stills: plate did not open"); finish("stills"); } return; }
+            { char p[700]; snprintf(p, sizeof p, "%sstills.txt", K.dir); K.stLog = fopen(p, "w"); }
+            K.magenta = 1; K.si = 0; K.sj = 0; K.sub = 1; K.t = 0; return;
+        }
+        if (K.si >= total) {
+            portArkDropStill(-1, 0, 0); portArkPlateProbe(0); K.magenta = 0;
+            if (K.stLog) fclose(K.stLog);
+            K.stLog = NULL;
+            lg("stills: %d poses, %d frames", total, K.stillN); finish("shaft stills complete"); return;
+        }
+        {
+            s32 i = K.si; f32 theta = 0, verta = 0; char nm[48];
+            if (i < NT * NA) {   /* drop poses: entered from the north edge, as in the route */
+                s32 ti = i / NA, ai = i % NA;
+                if (K.sub == 1 && !K.sj) portArkDropStill(kT[ti], ARK_PLAT_X, ARK_PLAT_Z + ARK_HOLE_Z - 1.0f);
+                theta = kAng[ai][0]; verta = kAng[ai][1];
+                snprintf(nm, sizeof nm, "st_t%02d_y%03.0f_p%+03.0f", kT[ti], theta, verta);
+            } else if (i < NT * NA + NE * NEV) {   /* plate-edge sweep: 12 spots around the hole, 3 pitches */
+                s32 k = i - NT * NA, e = k / NEV, v = k % NEV; f32 a = e * (M_TAU_F / NE), r = 17.0f;
+                f32 x = ARK_PLAT_X + r * sinf(a), z = ARK_PLAT_Z + r * cosf(a);
+                portArkDropStill(-1, 0, 0);
+                if (K.sub == 1 && !K.sj) placeAt(x, ARK_PT + 20.0f, z, NULL);
+                face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); theta = g_CurrentPlayer->vv_theta;
+                verta = v == 0 ? -30.0f : v == 1 ? -60.0f : -85.0f;
+                snprintf(nm, sizeof nm, "edge_%02d_p%+03.0f", e, verta);
+            } else {   /* vent: landed pose looking up / along; crawl duct looking back east */
+                s32 k = i - NT * NA - NE * NEV;
+                static const f32 kV[NV][2] = { { 0, 89 }, { 90, 30 }, { 270, 0 }, { 0, 0 }, { 180, 60 }, { 270, 89 } };
+                if (k < 5) { if (K.sub == 1 && !K.sj) portArkDropStill(72, ARK_PLAT_X, ARK_PLAT_Z); }
+                else { portArkDropStill(-1, 0, 0); if (K.sub == 1 && !K.sj) placeAt(ARK_PLAT_X - 30.0f, ARK_VENT_FLOOR + 10.0f, ARK_PLAT_Z, NULL); }
+                theta = kV[k][0]; verta = kV[k][1];
+                if (k == 5) { theta = 270; verta = 20; }
+                snprintf(nm, sizeof nm, "vent_%d_y%03.0f_p%+03.0f", k, theta, verta);
+            }
+            g_CurrentPlayer->vv_theta = theta; g_CurrentPlayer->vv_verta = verta;
+            g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+            if (K.sub == 1 && !K.sj) { K.sj = 1; K.t = 0; portArkPlateProbe(2); return; }   /* A: plate out of the way */
+            if (K.sub == 1) { if (K.t < (i == total - 1 ? 90 : 8) || shotBusy()) return;   /* duct pose: let the stock low-ceiling duck settle */
+                { f32 sc = SC(); K.eyeY = g_CurrentPlayer->field_3C8 / sc;
+                  if (K.stLog) { fprintf(K.stLog, "%02d_%s A eye %.2f %.2f %.2f theta %.1f verta %.1f room %d\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, K.eyeY, g_CurrentPlayer->field_3CC / sc, theta, verta, bondRoom()); fflush(K.stLog); } }
+                { char n2[64]; snprintf(n2, sizeof n2, "%s_A", nm); shot(n2); } K.stillN++; K.sub = 2; K.t = 0; return; }
+            if (K.sub == 2) { if (shotBusy()) return; portArkPlateProbe(1); K.sub = 3; K.t = 0; return; }
+            if (K.sub == 3) { if (K.t < 3 || shotBusy()) return;
+                if (K.stLog) { f32 sc = SC(); fprintf(K.stLog, "%02d_%s B eye %.2f %.2f %.2f theta %.1f verta %.1f room %d\n", K.shotN + 1, nm, g_CurrentPlayer->field_3C4 / sc, g_CurrentPlayer->field_3C8 / sc, g_CurrentPlayer->field_3CC / sc, theta, verta, bondRoom()); fflush(K.stLog); }
+                { char n2[64]; snprintf(n2, sizeof n2, "%s_B", nm); shot(n2); } K.stillN++; K.sub = 4; K.t = 0; return; }
+            if (K.sub == 4) { if (shotBusy()) return; portArkPlateProbe(0); K.si++; K.sub = 1; K.sj = 0; K.t = 0; return; }
+        }
+        return; }
+    case P_CON: {
+        /* v0.2.8: tilde console teleports by scripted console input (same path as typed line + Enter) */
+        extern void portConsoleRunLine(const char *line);
+        extern s32 portArkMusicPhase(void);
+        f32 p[3];
+        if (shotBusy()) return;
+        switch (K.sub) {
+        case 0: if (K.t < 60) return; portConsoleRunLine("help"); portConsoleRunLine("ark_gashall"); K.sub = 1; K.t = 0; return;
+        case 1:
+            if (K.t < 90) return;
+            bondAuth(p); lg("console ark_gashall: Bond %.1f %.1f %.1f room %d, music phase %d, scene phase reset", p[0], p[1], p[2], bondRoom(), portArkMusicPhase());
+            stopCheck("console ark_gashall", 2);
+            if (fabsf(p[0] - 1920.0f) > 3.0f || fabsf(p[2] + 1220.0f) > 3.0f) issue("console ark_gashall: Bond at %.1f %.1f, expected 1920 -1220", p[0], p[2]);
+            if (portArkMusicPhase() != 1) issue("console ark_gashall: music phase %d, expected Facility (1)", portArkMusicPhase());
+            shot("con_gashall"); K.sub = 2; K.t = 0; return;
+        case 2: portConsoleRunLine("ark_bungee"); K.sub = 3; K.t = 0; return;
+        case 3:
+            if (K.t < 90) return;
+            bondAuth(p); lg("console ark_bungee: Bond %.1f %.1f %.1f room %d, music phase %d, theta %.1f", p[0], p[1], p[2], bondRoom(), portArkMusicPhase(), g_CurrentPlayer->vv_theta);
+            stopCheck("console ark_bungee", 1);
+            if (bondRoom() == 64) issue("console ark_bungee: Bond already on the jump platform (room 64)");
+            if (portArkMusicPhase() != 0) issue("console ark_bungee: music phase %d, expected Dam (0)", portArkMusicPhase());
+            shot("con_bungee"); K.sub = 4; K.t = 0; return;
+        case 4:   /* and the jump still works from there */
+            { PadRecord *pd = &g_CurrentSetup.pads[330]; f32 s = SC(); s32 st = portArkRtState(NULL, NULL);
+              if (st == 1) { lg("console ark_bungee: walked onto the platform, jump started after %d ticks", K.t); K.sub = 5; K.t = 0; return; }
+              walk(pd->pos.x / s, pd->pos.z / s, 3.0f, 12 * TPS);
+              if (K.t > 14 * TPS) { issue("console ark_bungee: no jump within 14 s of walking"); finish("console"); } }
+            return;
+        case 5: { s32 d[4]; s32 st = portArkRtState(NULL, d); if (st == 1) return;
+            if (!d[1]) issue("console ark_bungee: the jump after the teleport did not land");
+            else lg("console ark_bungee: jump landed on the ledge, room %d", bondRoom());
+            finish("console test complete"); return; }
+        }
+        return; }
     case P_AUDIT: {
         /* free-eye 360 audit: Bond is held on a safe tile, the render camera flies. */
         extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
@@ -1197,7 +1298,6 @@ void portArkCheckTick(void)
     case P_SOPT: {   /* in-game shaft design views (GE_ARK_SHAFTSHOTS): down, mid, up, top-fix */
         extern s32 portArkHatchFallState(f32 *y);
         extern void portArkDebugHold(s32 on, f32 x, f32 y, f32 z);
-        DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD);
         f32 midy = ARK_CAPY + 28.0f, hy, upy = ARK_PT - 70.0f, venty = ARK_VENT_FLOOR + 5.0f;
         if (K.sub == 0) {
             { extern s32 portArkHatchPush(void); extern s32 portArkHatchIsOpen(void); if (!portArkHatchIsOpen()) portArkHatchPush(); }
@@ -1282,7 +1382,7 @@ void portArkCheckTick(void)
         while (*s && k < i) { if (*s == ';') k++; s++; }
         if (!*s) { if (!shotBusy()) finish("stock views done"); return; }
         if (ph == 0) {
-            const char *colon = strchr(s, ':'); s32 n = colon ? (s32)(colon - s) : 0; if (n > 63) n = 63;
+            const char *colon = (const char *)strchr((const unsigned char *)s, ':'); s32 n = colon ? (s32)(colon - s) : 0; if (n > 63) n = 63;
             memcpy(name, s, n); name[n] = 0;
             if (!colon || sscanf(colon + 1, "%f,%f,%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6) { issue("stock view %d: bad spec", i); K.p3 += 3; return; }
             if (shotBusy()) return;
@@ -1316,4 +1416,11 @@ void portArkCheckTick(void)
         if (!shotBusy()) K.p3++;
         return; }
     }
+}
+
+static s32 boltsCutNow(void)
+{
+    s32 n = 0, b, nb = boltCount();
+    for (b = 0; b < nb; b++) { ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b); if (o && (!o->prop || !objIsHealthy(o))) n++; }
+    return n;
 }

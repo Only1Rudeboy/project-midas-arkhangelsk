@@ -1209,7 +1209,16 @@ Gfx* lvlRender(Gfx* DL)
             }
 
             DL = viSetupScreensForNumPlayers(DL);
+#ifndef TARGET_N64
+            {   /* Arkhangelsk v0.2.8 gap probe (arkcheck only, GE_ARK_MAGENTA=1): no sky, a magenta clear - every
+                 * pixel no geometry covers stays magenta, so gaps / void in the shaft can be counted in the frames */
+                extern s32 portArkMagentaProbe(void);
+                if (portArkMagentaProbe()) { DL = viSetFillColor(DL, 255, 0, 255); DL = viFillScreen(DL); }
+                else DL = skyRender(DL);
+            }
+#else
             DL = skyRender(DL);
+#endif
             bgRoomVisibilityRelated();
 #ifndef TARGET_N64
             { /* Random Spawns (bondview.c, safest-spawn picker): record which start

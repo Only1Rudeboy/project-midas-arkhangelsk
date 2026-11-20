@@ -1413,6 +1413,13 @@ void portBgSetVisibilityForLevel(s32 levelid)
     {
         if (levelinfotable[i].levelID == levelid)
         {
+            if (mCurrentLevelVisibilityScale != levelinfotable[i].visibility)
+            {   /* the cached room matrices (bgroomtrans.c slots) are packed with the old scale and stay
+                 * in use while the anchor room is unchanged - drop them so every room is rebuilt */
+                extern void portRoomMtxFlushAll(void);
+                mCurrentLevelVisibilityScale = levelinfotable[i].visibility;
+                portRoomMtxFlushAll();
+            }
             mCurrentLevelVisibilityScale = levelinfotable[i].visibility;
             sub_GAME_7F08976C(mCurrentLevelVisibilityScale);
             matrix_4x4_7F058C4C(mCurrentLevelVisibilityScale);
@@ -6324,6 +6331,16 @@ s32 bgCopyVisibleRoomsToList(s32 *rooms, s32 max)
  * through-portal fix so the hitscan can test every room on screen, not
  * just the stan-tile-walk room and the shooter's own room.
  */
+/* port diagnostics: scissor box and draw order of drawn room i */
+s32 portBgDrawnRoomBox(s32 i, s32 *room, f32 box[4], s32 *order)
+{
+    if (i < 0 || i >= g_BgNumberOfRoomsDrawn) return 0;
+    *room = dword_CODE_bss_8007FFA0[i].roomid; *order = dword_CODE_bss_8007FFA0[i].unk1;
+    box[0] = dword_CODE_bss_8007FFA0[i].bbox.min.x; box[1] = dword_CODE_bss_8007FFA0[i].bbox.min.y;
+    box[2] = dword_CODE_bss_8007FFA0[i].bbox.max.x; box[3] = dword_CODE_bss_8007FFA0[i].bbox.max.y;
+    *order |= (s32)g_BgRoomInfo[*room].model_bin_loaded << 8;
+    return 1;
+}
 s32 bgCopyDrawnRoomsToList(s32 *rooms, s32 max)
 {
     s32 i;

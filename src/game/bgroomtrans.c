@@ -163,6 +163,22 @@ void resetRoomState(int roomIndex)
 }
 
 
+#ifndef TARGET_N64
+/* port: drop every cached room matrix slot (they are packed with the visibility scale active when built;
+ * the Arkhangelsk layer switch changes that scale mid-stage). Called from portBgSetVisibilityForLevel. */
+void portRoomMtxFlushAll(void)
+{
+    s32 i;
+    for (i = 0; i < AMT300; i++)
+    {
+        if (roomOwners[i] > -1 || roomIndices[i] != -1)
+        {
+            resetRoomState(i);
+        }
+    }
+}
+#endif
+
 /**
  * Finds and returns the first available room index.
  * Returns 0 if no available room is found.

@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+extern void *memset(void *, int, size_t);   /* include/string.h (port stub) has no memset / strcmp */
+extern int strcmp(const char *, const char *);
+extern void portArkMusicReset(void);
 #ifndef M_TAU_F
 #define M_TAU_F 6.283185307179586f
 #endif
@@ -71,6 +74,7 @@ extern void record_damage_kills(f32, f32, f32, s32, s32);
 #include "snd.h"
 extern bool g_PlayerInvincible;
 extern bool objIsHealthy(struct ObjectRecord *obj);
+extern void chrobjCollisionRelated(ObjectRecord *obj);
 extern f32 toxic_gas_sound_timer;
 extern s32 activate_gas_sound_timer;
 extern coord3d gasLeakSource;
@@ -96,6 +100,8 @@ static struct {
     s32 envFrom, envTo, envT;  /* soft fog blend between layers */
     s32 musFrom, musTo, musT;  /* music crossfade ticks remaining */
     s32 musDoor;               /* Facility bleed under the open door from Runway */
+    s32 musDropLogged;
+    s32 landT;                 /* v0.2.8 landing dip ticks */
     StandTile *last;
     s32 done[4];               /* 1 jump done, 2 shaft drop done, 3 Runway reached */
 } R;
@@ -196,10 +202,14 @@ static void envApplyLerp(s32 fromL, s32 toL, f32 u)
     EnvironmentRecord *B = envRec(kLayerLevel[toL]);
     static EnvironmentRecord E;
     if (!A || !B) { fogLoadLevelEnvironment(LEVELID_DAM, 0); return; }
-    if (u < 0) u = 0; if (u > 1) u = 1;
+    if (u < 0) u = 0;
+    if (u > 1) u = 1;
     E = *B;
-    E.Visibility.BlendMultiplier = A->Visibility.BlendMultiplier + u * (B->Visibility.BlendMultiplier - A->Visibility.BlendMultiplier);
-    E.Visibility.FarFog = A->Visibility.FarFog + u * (B->Visibility.FarFog - A->Visibility.FarFog);
+    /* v0.2.8: the visibility distances snap with the target (like the visibility scale below). Blending them
+     * mixed Dam's distances into Facility's scale for ~1.5 s after every Dam <-> Facility switch: the far
+     * clip fell inside the well and the whole shaft vanished to the clear colour (blue / empty frames
+     * right after the drop passed under the plate, and on the way back up). */
+    E.Visibility = B->Visibility;
     E.Fog.DifferenceFromFarIntensity = (s32)(A->Fog.DifferenceFromFarIntensity + u * (B->Fog.DifferenceFromFarIntensity - A->Fog.DifferenceFromFarIntensity));
     E.Fog.FarIntensity = (s32)(A->Fog.FarIntensity + u * (B->Fog.FarIntensity - A->Fog.FarIntensity));
     E.Sky.Red = (u8)(A->Sky.Red + u * (B->Sky.Red - A->Sky.Red)) & 0xf8;
@@ -212,7 +222,10 @@ static void envApplyLerp(s32 fromL, s32 toL, f32 u)
 extern void portArkMusicReset(void);
 extern s32 portArkMusicBusy(void);
 extern void portArkMusicNotifyLayer(s32 layer);
-extern void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 falling);
+extern void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping);
+extern s32 portArkMusicFallback(void);
+extern s32 portArkMusicPhase(void);
+extern void portArkMusicStartIn(s32 layer);
 static void setLayer(s32 L)
 {
     if (L == R.layer && R.envT <= 0) return;
@@ -227,7 +240,10 @@ static void setLayer(s32 L)
              * (port_ark_music.c). The old 2.5 s Track1/Track2 crossfade is only a fallback. */
             portArkMusicNotifyLayer(L);
             R.musFrom = R.musTo; R.musTo = L;
-            if (!portArkMusicBusy() && R.musT <= 0 && R.musFrom != L) {
+            /* v0.2.8: only without the bridge .bins. With them this crossfade restarted Track 1
+             * under the running bridge (Facility at ~0 volume, Runway theme at the door before
+             * Facility X) - the 'music does not change over dynamically' bug. */
+            if (portArkMusicFallback() && !portArkMusicBusy() && R.musT <= 0 && R.musFrom != L) {
                 musicTrack1FadeOut(2.5f);
                 musicTrack2Stop();
                 musicTrack2Play(kLayerMusic[L]);
@@ -241,6 +257,7 @@ static void setLayer(s32 L)
         } else {
             musicTrack1Play(kLayerMusic[L]);
             R.musTo = L; R.musFrom = L;
+            portArkMusicStartIn(L);
         }
 
         R.started = 1;
@@ -324,46 +341,92 @@ static void hatchSeatFlush(void)
     hatchPlace(h, h->runtime_pos.x, ty, h->runtime_pos.z);
     for (s32 b = 0; b < 20; b++) {
         struct ObjectRecord *o = setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b);
-        if (o && o->prop) o->prop->pos.y += dy;
+        /* v0.2.8: move the bolt's object too - render and hit tests use runtime_pos, not prop->pos.
+         * Before, only prop->pos rose: the bolts stayed drawn 6 units low, inside the lifted plate,
+         * so every laser ray hit the plate and no bolt could ever be cut. */
+        if (o && o->prop) { o->prop->pos.y += dy; o->runtime_pos.y += dy; if (o->ptr_allocated_collisiondata_block) chrobjCollisionRelated(o); }
     }
+    /* v0.2.8: no door collision prism for the floor plate - the ledge stan carries Bond over it. The prism (now
+     * 26.4 wide, ~3 high) pushed Bond sideways while he stood next to / on it and turned his xz into NaN every
+     * frame (seen at the bolt spots). Laser / bullet hits test the model, not this prism. */
+    if (h->ptr_allocated_collisiondata_block) h->ptr_allocated_collisiondata_block->edges = 0;
     s_hatchSeated = 1;
-    printf(ARK ": laser plate: seated flush on the ledge (y %.1f, lifted %.1f)\n", ty / sc, dy / sc);
+    printf(ARK ": laser plate: seated flush on the ledge (y %.1f, lifted %.1f), no collision prism\n", ty / sc, dy / sc);
+}
+/* v0.2.8 plate push: the plate (26.4 square, = the F13 well + 0.8 per edge) is unlatched (small lift, catch
+ * sound), slides away from Bond along the dominant axis (heavy slide sound), settles on the moss (thud). */
+#define HS_LIFT_T 14
+#define HS_SLIDE_T 84
+#define HS_SETTLE_T 10
+#define HS_LIFT 0.9f
+#define HS_OFF 27.5f
+static coord3d s_hsPos;
+static void hatchSfx(s32 id)
+{
+    ALSoundState *st = NULL;
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    if (!h) return;
+    s_hsPos = h->runtime_pos;
+    sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, id, (ALSoundState *)&st);
+    if (st) chrobjSndCreatePostEventDefault(st, &s_hsPos);
 }
 static void hatchStartSlide(const char *why)
 {
     DoorRecord *h = door(ARKS_HATCH_PD);
-    f32 sc;
+    f32 sc, bx = ARK_PLAT_X - 30.0f, bz = ARK_PLAT_Z, dx, dz, ox = 0, oz = 0;
     if (!h || !h->prop || HF.state != 0) return;
     sc = get_room_data_float2();
+    if (g_CurrentPlayer && g_CurrentPlayer->prop) { bx = g_CurrentPlayer->prop->pos.x / sc; bz = g_CurrentPlayer->prop->pos.z / sc; }
+    if (!(bx == bx) || !(bz == bz)) { bx = ARK_PLAT_X - 30.0f; bz = ARK_PLAT_Z; }
+    dx = ARK_PLAT_X - bx; dz = ARK_PLAT_Z - bz;   /* from Bond towards the plate = push direction */
+    /* the ledge is 100 (x) by 87 (z) around the plate: both axes leave the plate fully on the moss */
+    if (fabsf(dx) >= fabsf(dz)) ox = dx >= 0 ? HS_OFF : -HS_OFF; else oz = dz >= 0 ? HS_OFF : -HS_OFF;
+    if (ARK_PLAT_Z + oz > ARK_LEDGE_Z1 - 14.5f || ARK_PLAT_Z + oz < ARK_LEDGE_Z0 + 14.5f) { oz = 0; ox = bx <= ARK_PLAT_X ? HS_OFF : -HS_OFF; }
     for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = h->mtx.m[i][j];
     HF.x0 = h->runtime_pos.x; HF.y0 = h->runtime_pos.y; HF.z0 = h->runtime_pos.z;
-    /* +X, fully off the hole (plate is 20 auth wide), still on the ledge (x .. 50) and clear of pad 366 at x -25.
-     * Lift onto the moss: in the hole the origin sits ~4.5 below PT (flush with the recess); the same y on the
-     * solid ledge buries the plate in the floor, so it must rise to rest flat on top. */
-    HF.x1 = (ARK_PLAT_X + 24.0f) * sc; HF.z1 = ARK_PLAT_Z * sc;
-    HF.y1 = (ARK_PT + 1.5f) * sc;
+    HF.x1 = HF.x0 + ox * sc; HF.z1 = HF.z0 + oz * sc;   /* relative: the door origin is the hinge edge, not the centre */
+    HF.y1 = HF.y0;
     HF.ticks = 0; HF.cleared = 0; HF.state = 1;
-    printf(ARK ": laser plate: push (%s) - slides aside onto the ledge\n", why);
+    hatchSfx(TRAIN_SLIDE_DOOR_CATCH_SFX);
+    printf(ARK ": laser plate: push (%s) from Bond %.1f %.1f - unlatch, slide %+.1f %+.1f onto the ledge\n", why, bx, bz, ox, oz);
 }
 static void hatchSlideTick(s32 dt)
 {
     DoorRecord *h = door(ARKS_HATCH_PD);
-    f32 u, sc, x, z;
+    f32 u, sc, x, z, y, lift;
+    s32 t0;
     if (HF.state != 1 || !h || !h->prop) return;
+    t0 = HF.ticks;
     HF.ticks += dt > 0 ? dt : 1;
-    u = HF.ticks / 80.0f; if (u > 1.0f) u = 1.0f;
-    u = u * u * (3.0f - 2.0f * u);   /* smoothstep */
+    sc = get_room_data_float2();
+    if (t0 < HS_LIFT_T && HF.ticks >= HS_LIFT_T) hatchSfx(HEAVY_SLIDE_OPEN_SFX);
+    if (t0 < HS_LIFT_T + HS_SLIDE_T && HF.ticks >= HS_LIFT_T + HS_SLIDE_T) hatchSfx(HEAVY_SLIDE_CLOSE_SFX);
+    if (HF.ticks < HS_LIFT_T) { u = 0; lift = sm(HF.ticks / (f32)HS_LIFT_T); }
+    else if (HF.ticks < HS_LIFT_T + HS_SLIDE_T) { u = sm((HF.ticks - HS_LIFT_T) / (f32)HS_SLIDE_T); lift = 1; }
+    else { u = 1; lift = 1.0f - sm((HF.ticks - HS_LIFT_T - HS_SLIDE_T) / (f32)HS_SETTLE_T); }
     x = HF.x0 + (HF.x1 - HF.x0) * u;
     z = HF.z0 + (HF.z1 - HF.z0) * u;
-    { f32 y = HF.y0 + (HF.y1 - HF.y0) * u; hatchPlace(h, x, y, z); }
-    sc = get_room_data_float2();
-    if (!HF.cleared && fabsf((x / sc) - ARK_PLAT_X) > 12.0f) hatchClearHole(h);
-    if (HF.ticks >= 80) {
+    y = HF.y0 + (HF.y1 - HF.y0) * u + HS_LIFT * sc * lift;
+    hatchPlace(h, x, y, z);
+    if ((HF.ticks / 8) != (t0 / 8)) printf(ARK ": plate slide t=%d pos %.2f %.2f %.2f\n", HF.ticks, x / sc, y / sc, z / sc);
+    /* the hole counts as open (portal, drop) once the plate is half off it */
+    if (!HF.cleared && (fabsf(x - HF.x0) / sc > ARK_HOLE_X || fabsf(z - HF.z0) / sc > ARK_HOLE_Z)) hatchClearHole(h);
+    if (HF.ticks >= HS_LIFT_T + HS_SLIDE_T + HS_SETTLE_T) {
         hatchPlace(h, HF.x1, HF.y1, HF.z1);
         if (!HF.cleared) hatchClearHole(h);
         HF.state = 2;
         printf(ARK ": laser plate: at rest on the ledge (%.1f %.1f %.1f)\n", HF.x1 / sc, HF.y1 / sc, HF.z1 / sc);
     }
+}
+s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks)
+{
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    f32 sc = get_room_data_float2();
+    if (h && x) {   /* plate CENTRE (seat = hole centre; origin is the hinge edge) */
+        f32 ox = HF.state ? HF.x0 : h->runtime_pos.x, oz = HF.state ? HF.z0 : h->runtime_pos.z;
+        *x = ARK_PLAT_X + (h->runtime_pos.x - ox) / sc; *y = h->runtime_pos.y / sc; *z = ARK_PLAT_Z + (h->runtime_pos.z - oz) / sc; }
+    if (ticks) *ticks = HF.ticks;
+    return HF.state;
 }
 static s32 hatchOpen(void) { return HF.state == 2; }
 s32 portArkBlockHatchAutoOpen(DoorRecord *d) { return portArkLive() && d && d == door(ARKS_HATCH_PD); }
@@ -390,6 +453,7 @@ static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
 }
 
 #define DROP_T 72           /* the drop down shaft 1 */
+#define LAND_T 18
 static s32 layerOf(s32 room)
 {
     s32 p = portArkPart(room);
@@ -410,7 +474,7 @@ static void gasTick(s32 room, s32 dt)
     in = R.gasReleased && R.st == RT_WALK && portArkPart(room) == 2 && !g_PlayerInvincible;
     /* the hiss at the destroyed tank (stock: 60 s), only heard inside the Facility */
     if (in && R.gasLeakT < ARK_GAS_LEAK) {
-        if (!R.gasHiss) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, GAS_HISS_SFX, &R.gasHiss);
+        if (!R.gasHiss) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, GAS_HISS_SFX, (ALSoundState *)&R.gasHiss);
         if (R.gasHiss) chrobjSndCreatePostEventDefault(R.gasHiss, &gasLeakSource);
     } else if (R.gasHiss) {
         if (sndGetPlayingState(R.gasHiss) != AL_STOPPED) sndDeactivate(R.gasHiss);
@@ -433,6 +497,9 @@ static void gasTick(s32 room, s32 dt)
     }
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
+static void conTeleport(s32 kind);
+static volatile s32 s_conReq;   /* console teleport request: 1 ark_bungee, 2 ark_gashall */
+extern void portArkMusicJumpTo(s32 layer);
 static s32 s_auditOn; static f32 s_ae[3], s_al[3];
 static s32 s_auditKeepLedge;   /* hold stan on room 59 so the moss rim and plate still draw */
 static void snapEye(StandTile *tt)
@@ -495,8 +562,114 @@ void portArkAuditEyeLedge(s32 on, f32 x, f32 y, f32 z, f32 lx, f32 ly, f32 lz)
 /* Re-apply the scripted eye after bondviewMovePlayerUpdateViewport, which otherwise
  * rebuilds field_3B8/3C4 from collision and can leave the render camera on the ledge
  * (or at the last photo pose) while stan already says shaft 1. */
+/* v0.2.8: NaN guard. A NaN in Bond's xz (seen on the ledge after the soft landing / laser
+ * shots) froze every interaction there: no laser hit, no plate push, empty frames. Trace the
+ * first bad field, then restore the last good position so the player can never get stuck. */
+static struct { s32 ok, nBad, frame; f32 pos[3], feet; StandTile *stan; } s_good;
+static s32 nanf3(const f32 *v) { return !(v[0] == v[0]) || !(v[1] == v[1]) || !(v[2] == v[2]); }
+s32 portArkNanCount(void) { return s_good.nBad; }
+static void nanGuard(const char *where)
+{
+    PropRecord *bp;
+    s32 bad = 0;
+    if (!g_CurrentPlayer || !(bp = g_CurrentPlayer->prop)) return;
+    s_good.frame++;
+    bad |= nanf3(&bp->pos.x) ? 1 : 0;
+    bad |= nanf3(g_CurrentPlayer->field_488.pos.f) ? 2 : 0;
+    bad |= nanf3(g_CurrentPlayer->field_3B8.f) ? 4 : 0;
+    bad |= nanf3(&g_CurrentPlayer->bondprevpos.x) ? 8 : 0;
+    bad |= !(g_CurrentPlayer->field_3C4 == g_CurrentPlayer->field_3C4) || !(g_CurrentPlayer->field_3CC == g_CurrentPlayer->field_3CC) ? 16 : 0;
+    bad |= nanf3(g_ForceBondMoveOffset.f) ? 32 : 0;
+    bad |= nanf3(g_CurrentPlayer->bondshotspeed.f) ? 64 : 0;
+    bad |= !(g_CurrentPlayer->speedforwards == g_CurrentPlayer->speedforwards) || !(g_CurrentPlayer->speedsideways == g_CurrentPlayer->speedsideways) ? 128 : 0;
+    bad |= !(g_CurrentPlayer->field_70 == g_CurrentPlayer->field_70) ? 256 : 0;
+    bad |= nanf3(g_CurrentPlayer->previous_collision_info.pos.f) ? 512 : 0;
+    if (!bad) {
+        if (bp->stan) { s_good.ok = 1; s_good.pos[0] = bp->pos.x; s_good.pos[1] = bp->pos.y; s_good.pos[2] = bp->pos.z; s_good.feet = g_CurrentPlayer->field_70; s_good.stan = bp->stan; }
+        return;
+    }
+    if (s_good.nBad++ < 8)
+        printf(ARK ": NaN guard (%s, frame %d): mask 0x%x prop %.2f %.2f %.2f c488 %.2f %.2f %.2f 3B8 %.2f %.2f %.2f prev %.2f %.2f %.2f force %.2f %.2f %.2f shot %.2f %.2f %.2f spd %.2f %.2f st %d room %d - restoring the last good spot\n",
+               where, s_good.frame, bad, bp->pos.x, bp->pos.y, bp->pos.z, g_CurrentPlayer->field_488.pos.x, g_CurrentPlayer->field_488.pos.y, g_CurrentPlayer->field_488.pos.z,
+               g_CurrentPlayer->field_3B8.x, g_CurrentPlayer->field_3B8.y, g_CurrentPlayer->field_3B8.z, g_CurrentPlayer->bondprevpos.x, g_CurrentPlayer->bondprevpos.y, g_CurrentPlayer->bondprevpos.z,
+               g_ForceBondMoveOffset.f[0], g_ForceBondMoveOffset.f[1], g_ForceBondMoveOffset.f[2], g_CurrentPlayer->bondshotspeed.f[0], g_CurrentPlayer->bondshotspeed.f[1], g_CurrentPlayer->bondshotspeed.f[2],
+               g_CurrentPlayer->speedforwards, g_CurrentPlayer->speedsideways, R.st, bp->stan ? (s32)bp->stan->room : -1);
+    if (!s_good.ok) return;
+    {
+        f32 sc = get_room_data_float2();
+        coord3d eye; eye.x = s_good.pos[0]; eye.y = s_good.pos[1]; eye.z = s_good.pos[2];
+        bp->pos = eye; bp->stan = s_good.stan;
+        g_CurrentPlayer->field_70 = s_good.feet;
+        g_CurrentPlayer->field_488.collision_position = g_CurrentPlayer->field_488.pos = g_CurrentPlayer->field_488.pos3 = eye;
+        g_CurrentPlayer->field_488.current_tile_ptr = g_CurrentPlayer->field_488.current_tile_ptr_for_portals = s_good.stan;
+        change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, s_good.stan);
+        g_CurrentPlayer->previous_collision_info = g_CurrentPlayer->field_488;
+        g_CurrentPlayer->bondprevpos = eye;
+        g_CurrentPlayer->field_3B8.x = eye.x / 0.100000024f; g_CurrentPlayer->field_3B8.y = eye.y / 0.100000024f; g_CurrentPlayer->field_3B8.z = eye.z / 0.100000024f;
+        g_CurrentPlayer->field_3C4 = eye.x; g_CurrentPlayer->field_3C8 = eye.y; g_CurrentPlayer->field_3CC = eye.z;
+        g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = g_CurrentPlayer->speedstrafe = g_CurrentPlayer->speedboost = 0.0f;
+        g_CurrentPlayer->field_7C = 0.0f;
+        g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
+        g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
+        (void)sc;
+    }
+}
+/* v0.2.8 drop pose at tick t (also used by the verification stills, same path): feet fall y = PT - D*u^2,
+ * xz eases from where Bond stepped in to the well centre in the first DROP_EASE ticks; the stan tile (= the
+ * camera room) follows the EYE: ledge while the eye is above the plate, shaft 1 in the well, F13 below the cap */
+#define DROP_EASE 24
+static StandTile *dropPose(s32 t, f32 p[3])
+{
+    static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };
+    static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
+    f32 sc = get_room_data_float2(), eh = (g_CurrentPlayer && sc > 0.01f) ? g_CurrentPlayer->eyeheight / sc : 39.1f;
+    f32 u = t / (f32)DROP_T, e = sm(t / (f32)DROP_EASE), ey;
+    StandTile *tt;
+    if (u > 1.0f) u = 1.0f;
+    p[0] = R.a[0] + (R.b[0] - R.a[0]) * e;
+    p[2] = R.a[2] + (R.b[2] - R.a[2]) * e;
+    p[1] = R.a[1] + (R.b[1] - R.a[1]) * u * u;
+    ey = p[1] + eh;
+    if (ey > ARK_PT - 2.0f) tt = tileBelow(p[0], ARK_PT + 5.0f, p[2], kRooms);
+    else if (ey > ARK_CAPY) tt = portArkTile(4, ARK_T_S1);
+    else tt = tileBelow(ARK_PLAT_X, ARK_CAPY - 1.0f, ARK_PLAT_Z, kVent);
+    return tt ? tt : R.last;
+}
+static FILE *s_dropTr;
+static void dropTrace(const char *what, f32 x, f32 y, f32 z)
+{
+    if (!getenv("GE_ARK_DROPTRACE")) return;
+    if (!s_dropTr) s_dropTr = fopen(getenv("GE_ARK_DROPTRACE"), "w");
+    if (!s_dropTr) return;
+    {
+        f32 sc = get_room_data_float2();
+        s32 room = g_CurrentPlayer && g_CurrentPlayer->prop && g_CurrentPlayer->prop->stan ? g_CurrentPlayer->prop->stan->room : -1;
+        fprintf(s_dropTr, "%s t=%d clock=%d feet %.3f %.3f %.3f eye %.3f %.3f %.3f room %d verta %.1f theta %.1f music %d\n", what, R.t, g_ClockTimer,
+                x, y, z, g_CurrentPlayer ? g_CurrentPlayer->field_3C4 / sc : 0, g_CurrentPlayer ? g_CurrentPlayer->field_3C8 / sc : 0,
+                g_CurrentPlayer ? g_CurrentPlayer->field_3CC / sc : 0, room, g_CurrentPlayer ? g_CurrentPlayer->vv_verta : 0,
+                g_CurrentPlayer ? g_CurrentPlayer->vv_theta : 0, portArkMusicPhase());
+        fflush(s_dropTr);
+    }
+}
+/* verification still: hold the RT_DROP pose of tick t (t < 0: off). Bond stays frozen there, camera free (verta /
+ * theta set by the caller); runs the identical pose / stan code as the live drop. */
+static s32 s_still = -1;
+void portArkDropStill(s32 t, f32 ax, f32 az)
+{
+    s_still = t;
+    if (t >= 0) { R.a[0] = ax; R.a[1] = ARK_PT; R.a[2] = az; R.b[0] = ARK_PLAT_X; R.b[1] = ARK_VENT_FLOOR; R.b[2] = ARK_PLAT_Z; }
+}
+static void dropStillApply(void)
+{
+    f32 p[3]; StandTile *t;
+    if (s_still < 0 || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    t = dropPose(s_still, p);
+    hold(p[0], p[1], p[2], t); snapEye(t); memcpy(R.cur, p, sizeof R.cur);
+    g_CurrentPlayer->speedtheta = 0.0f; g_CurrentPlayer->speedverta = 0.0f;
+}
 void portArkAfterViewport(void)
 {
+    if (portArkLive()) nanGuard("after viewport");
     StandTile *tt;
     if (!portArkLive() || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
     if (s_dbgHold || s_auditOn) {
@@ -523,22 +696,18 @@ void portArkAfterViewport(void)
         }
         if (s_auditOn) applyAuditLook();
     }
-    if (R.st == RT_DROP && R.last && !s_dbgHold && !s_auditOn) {
-        f32 sc = get_room_data_float2();
-        f32 eh = sc > 0.01f ? (g_CurrentPlayer->eyeheight / sc) : 39.1f;
-        f32 ey = R.cur[1] + eh;
-        hold(R.cur[0], R.cur[1], R.cur[2], R.last);
-        snapEye(R.last);
-        /* The default eye sits 39 auth above the feet, so for the first metres of
-         * the drop the camera is still above the plate while stan is already in
-         * shaft 1 - with a tight portal that is an empty fog frame. Keep the
-         * render eye just under the lip until the normal height fits inside. */
-        if (R.cur[1] < ARK_PT - 0.5f && ey > ARK_PT - 1.5f) {
-            f32 ty = (ARK_PT - 1.5f) * sc;
-            g_CurrentPlayer->field_3C8 = ty;
-            g_CurrentPlayer->field_3B8.y = ty / 0.100000024f;
-            g_CurrentPlayer->prop->pos.y = ty;
-        }
+    if (R.st == RT_DROP && R.last && !s_dbgHold && !s_auditOn && s_still < 0) {
+        /* re-apply the pose after the viewport update (no lip clamp any more: the camera room follows the eye) */
+        f32 p[3]; StandTile *t = dropPose(R.t, p);
+        hold(p[0], p[1], p[2], t);
+        snapEye(t);
+    }
+    dropStillApply();
+    if (R.landT > 0 && R.st == RT_WALK && !s_dbgHold && !s_auditOn) {
+        /* soft landing: the eye dips ~5 auth and comes back over LAND_T ticks (knees), no hard stop */
+        f32 sc = get_room_data_float2(), u = R.landT / (f32)LAND_T, dip = 5.0f * sinf(u * 3.14159265f) * (1.0f - 0.3f * u);
+        g_CurrentPlayer->field_3C8 -= dip * sc;
+        g_CurrentPlayer->field_3B8.y = g_CurrentPlayer->field_3C8 / 0.100000024f;
     }
 }
 void portArkRtTick(void)
@@ -548,7 +717,9 @@ void portArkRtTick(void)
     f32 sc, fx, fy, fz;
     s32 dt, room;
     if (!portArkLive() || !g_CurrentPlayer || !(bp = g_CurrentPlayer->prop) || !bp->stan) return;
+    nanGuard("rt tick");
     hatchSeatFlush();
+    if (s_conReq) { s32 k = s_conReq; s_conReq = 0; conTeleport(k); }
     if (g_ClockTimer <= 0) return;
     dt = g_ClockTimer;
     sc = get_room_data_float2();
@@ -556,7 +727,17 @@ void portArkRtTick(void)
     if (R.st != RT_WALK) fy = R.cur[1];   /* riding: the scripted feet, not the stan floor the engine re-snaps to */
     room = bp->stan->room;
     setLayer(R.st == RT_FALL ? 1 : layerOf(room));
-    portArkMusicTick(dt, room, hatchOpen(), R.st == RT_FALL || R.st == RT_DROP);
+    {   /* v0.2.8: Dam -> Facility music only once Bond really drops: scripted drop running and
+         * his eye already below the plate opening (feet more than one eye height under PT) */
+        f32 eh = sc > 0.01f ? g_CurrentPlayer->eyeheight / sc : 39.1f;
+        s32 dropping = R.st == RT_DROP && R.cur[1] < ARK_PT - eh;
+        if (dropping && !R.musDropLogged) {
+            R.musDropLogged = 1;
+            printf(ARK ": music trigger: drop t=%d ticks, Bond feet %.1f %.1f %.1f (%.1f below the plate), room %d\n",
+                   R.t, R.cur[0], R.cur[1], R.cur[2], ARK_PT - R.cur[1], room);
+        }
+        portArkMusicTick(dt, room, hatchOpen(), dropping);
+    }
     portArkSceneTick();
     if (R.envT > 0) { R.envT -= dt; if (R.envT < 0) R.envT = 0; if (R.envT == 0) envApplyLerp(R.envTo, R.envTo, 1.0f); }
     if (R.musT > 0) {
@@ -577,6 +758,7 @@ void portArkRtTick(void)
     {
         f32 dx = fx - (ARK_DOOR_X0 + ARK_DOOR_X1) * 0.5f, dz = fz - ARK_DOOR_Z;
         s32 near = (R.layer == 3 && dx * dx + dz * dz < 120.0f * 120.0f);
+        near = near && portArkMusicPhase() == 3;   /* v0.2.8: only once the Runway theme really plays */
         if (near && !R.musDoor && R.musT <= 0 && !portArkMusicBusy()) {
             musicTrack2Play(M_FACILITY);
             musicTrack2ApplySeqpVol(musicTrack1GetVolume() / 5);   /* ~20 % */
@@ -606,17 +788,25 @@ void portArkRtTick(void)
     }
     /* after the 20 bolts are cut, Bond pushes the plate aside with use/B; it slides onto the ledge. A 20 s
      * fallback on the ledge (only if all bolts are already cut) starts the same slide so a missed B never dead-ends. */
-    if (R.done[1] && room == ARK_LEDGE_ROOM && fabsf(fy - ARK_PT) < 30.0f) {
+    if (room == ARK_LEDGE_ROOM && fabsf(fy - ARK_PT) < 30.0f) {
         s32 cut = boltsCut();
         f32 dx = fx - ARK_PLAT_X, dz = fz - ARK_PLAT_Z;
         if (cut != R.boltsCut) { R.boltsCut = cut; R.plateT = 0; }
-        if (HF.state == 0 && cut >= 20 && dx * dx + dz * dz < 40.0f * 40.0f
-            && !lvlGetControlsLockedFlag() && joyGetButtonsPressedThisFrame(0, B_BUTTON))
-            hatchStartSlide("use");
+        if (HF.state == 0 && !lvlGetControlsLockedFlag() && joyGetButtonsPressedThisFrame(0, B_BUTTON)) {
+            /* v0.2.8: use/B within reach of the plate (centre within 48, i.e. ~21 from its edge) and roughly facing
+             * it (within 75 deg of the view yaw; no angle test standing on / right next to it) */
+            f32 d = sqrtf(dx * dx + dz * dz), yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
+            f32 lx = -sinf(yaw), lz = cosf(yaw), cang = d > 0.01f ? (-dx * lx - dz * lz) / d : 1.0f;
+            s32 ok = cut >= 20 && d < 48.0f && (d < 15.0f || cang > 0.2588f);
+            printf(ARK ": laser plate: use/B at %.1f from the plate centre, facing cos %.2f, bolts %d/20 -> %s\n", d, cang, cut,
+                   ok ? "push" : cut < 20 ? "still bolted" : "out of reach");
+            if (ok) hatchStartSlide("use");
+        }
         if (HF.state == 0 && cut >= 20 && !R.plateFallback && (R.plateT += dt) > 20 * 60) {
             hatchStartSlide("fallback"); R.plateFallback = 1;
         }
     }
+    if (R.landT > 0 && (R.landT += dt) > LAND_T) R.landT = 0;
     platePortalSet(HF.cleared || HF.state == 2);
     if (HF.state == 1) hatchSlideTick(dt);
     switch (R.st) {
@@ -624,8 +814,9 @@ void portArkRtTick(void)
         if (room == 64 && !R.done[1] && g_CameraMode == CAMERAMODE_FP) {
             f32 a[3] = { fx, fy, fz }, b[3] = { ARK_LAND_X, ARK_PT, ARK_LAND_Z };   /* stock pad 366 on the ledge */
             startRide(RT_FALL, a, b, "jump");
-        } else if (!s_dbgHold && !s_auditOn && hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 2.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 2.0f && fabsf(fy - ARK_PT) < 30.0f) {
-            f32 a[3] = { ARK_PLAT_X, ARK_PT, ARK_PLAT_Z }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z };
+        } else if (!s_dbgHold && !s_auditOn && s_still < 0 && hatchOpen() && !R.done[2] && fabsf(fx - ARK_PLAT_X) < ARK_HOLE_X - 1.0f && fabsf(fz - ARK_PLAT_Z) < ARK_HOLE_Z - 1.0f && fabsf(fy - ARK_PT) < 30.0f) {
+            /* v0.2.8: the drop starts where Bond steps over the edge (no snap to the centre) */
+            f32 a[3] = { fx, ARK_PT, fz }, b[3] = { ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z };
             startRide(RT_DROP, a, b, "shaft drop");
         }
         break;
@@ -654,16 +845,17 @@ void portArkRtTick(void)
         { StandTile *tt = tileBelow(x, y + 5.0f, z, kRooms); hold(x, y, z, tt); }
         break; }
     case RT_DROP: {
-        static const u8 kRooms[] = { ARK_LEDGE_ROOM, 0xff };
-        static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
-        f32 u = (R.t += dt) / (f32)DROP_T, y = R.a[1] + (R.b[1] - R.a[1]) * u * u;
-        /* v0.2.4: no recess - shaft 1 starts at the plate */
-        StandTile *t = y > ARK_PT - 4.0f ? tileBelow(R.a[0], ARK_PT + 5.0f, R.a[2], kRooms) : y > ARK_CAPY ? portArkTile(4, ARK_T_S1) : tileBelow(R.a[0], ARK_CAPY - 1.0f, R.a[2], kVent);
-        if (u >= 1.0f) { land(R.b[0], R.b[1], R.b[2], kVent, "shaft drop"); R.done[2] = 1; break; }
-        hold(R.a[0], y, R.a[2], t);
-        snapEye(t);
+        R.t += dt;
+        if (R.t >= DROP_T) {
+            static const u8 kVent[] = { ARK_F_BASE + 13, 0xff };
+            land(R.b[0], R.b[1], R.b[2], kVent, "shaft drop"); R.done[2] = 1; R.landT = 1;
+            dropTrace("land", R.b[0], R.b[1], R.b[2]);
+            break;
+        }
+        { f32 p[3]; StandTile *t = dropPose(R.t, p); hold(p[0], p[1], p[2], t); snapEye(t); memcpy(R.cur, p, sizeof R.cur); dropTrace("tick", p[0], p[1], p[2]); }
         break; }
     }
+    dropStillApply();
     if (s_dbgHold) {
         StandTile *tt;
         if (s_dbgH[1] > ARK_VENT_FLOOR + 6.0f)
@@ -752,6 +944,7 @@ void portArkRoomFogApply(s32 room)
     s32 L, id, vent = ARK_F_BASE + 13;
     f32 ey, u;
     if (!portArkLive() || room <= 0) return;
+    { static s32 nf = -1; if (nf < 0) nf = getenv("GE_ARK_NOROOMFOG") != NULL; if (nf) return; }
     L = sideOf(room) == 0 ? 1 : (room == ARK_R_SHAFT1 ? 2 : layerOf(room));
     if (L < 1 || L > 3) L = 2;
     id = kLayerLevel[L];
@@ -766,7 +959,7 @@ void portArkRoomFogApply(s32 room)
     /* in the well, lerp Dam -> Facility fog by eye height so the cap is not a look/fog pop */
     if (g_CurrentPlayer && (room == ARK_R_SHAFT1 || room == vent)) {
         ey = g_CurrentPlayer->field_3C8 / get_room_data_float2();
-        if (ey > ARK_VENT_FLOOR - 20.0f && ey < ARK_PT + 80.0f) {
+        {   /* v0.2.8: at any eye height - above the plate u = 0 (Dam fog on the moss / well seen from the ledge) */
             u = (ARK_PT - ey) / (ARK_PT - ARK_CAPY);
             if (u < 0.0f) u = 0.0f;
             if (u > 1.0f) u = 1.0f;
@@ -776,14 +969,32 @@ void portArkRoomFogApply(s32 room)
                 g_CurrentEnvironment.Red = ed->Sky.Red + (s32)((ef->Sky.Red - ed->Sky.Red) * u);
                 g_CurrentEnvironment.Green = ed->Sky.Green + (s32)((ef->Sky.Green - ed->Sky.Green) * u);
                 g_CurrentEnvironment.Blue = ed->Sky.Blue + (s32)((ef->Sky.Blue - ed->Sky.Blue) * u);
-                g_CurrentEnvironment.FarIntensity = ed->Fog.FarIntensity + (s32)((ef->Fog.FarIntensity - ed->Fog.FarIntensity) * u);
-                g_CurrentEnvironment.DifferenceFromFarIntensity = ed->Fog.DifferenceFromFarIntensity
-                    + (s32)((ef->Fog.DifferenceFromFarIntensity - ed->Fog.DifferenceFromFarIntensity) * u);
+                /* v0.2.8: only the colour is blended. The fog distances must match the visibility scale that is
+                 * active (the camera layer's): a Dam/Facility mix of them under Facility's scale pushed the near
+                 * fog past the walls at some heights - the whole well faded out to the clear colour (empty
+                 * blue / magenta frames mid-drop). */
+                {
+                    EnvironmentRecord *el = envRec((R.layer == 2 && R.gasReleased && R.gasOn) ? LEVELID_FACILITY + ENVIRONMENTDATA_ALT
+                                                   : kLayerLevel[R.layer >= 1 && R.layer <= 3 ? R.layer : 1]);
+                    if (el) {
+                        g_CurrentEnvironment.FarIntensity = el->Fog.FarIntensity;
+                        g_CurrentEnvironment.DifferenceFromFarIntensity = el->Fog.DifferenceFromFarIntensity;
+                    }
+                }
             }
         }
     }
+    if (getenv("GE_ARK_FOGDBG") && (room == ARK_R_SHAFT1 || room == ARK_F_BASE + 13)) {
+        static s32 lastClock = -1; extern s32 g_GlobalTimer;
+        if (g_GlobalTimer != lastClock) { lastClock = g_GlobalTimer;
+            printf(ARK ": fogdbg room %d eye %.1f layer %d col %d %d %d diff %d far %d vis %.3f\n", room,
+                   g_CurrentPlayer ? g_CurrentPlayer->field_3C8 / get_room_data_float2() : 0.0f, R.layer,
+                   g_CurrentEnvironment.Red, g_CurrentEnvironment.Green, g_CurrentEnvironment.Blue,
+                   (s32)g_CurrentEnvironment.DifferenceFromFarIntensity, (s32)g_CurrentEnvironment.FarIntensity, bgGetLevelVisibilityScale()); }
+    }
 }
 
+static s32 s_ventFromDam;   /* set by portArkForceShaftRooms: eye over the open hole */
 s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)
 {
     s32 open, cs, k, via = 0, anyDrop = 0;
@@ -797,14 +1008,11 @@ s32 portArkVisFilter(s32 cam, const s32 *rooms, s32 n, u8 *keep)
     s_visDrop[0] = s_visDrop[1] = s_visDrop[2] = 0; s_visNLast = 0;
     for (k = 0; k < n; k++) {
         s32 r = rooms[k], rs = sideOf(r), ok;
-        if (cs == 0) ok = rs == 0 || (open && via && (r == ARK_R_SHAFT1 || r == vent));
-        else if (cs == 2 || cam == vent) {
-            ok = rs != 0 || open;
-            /* looking down the well: Dam rooms through the plate portal (slack) would
-             * composite the ledge into a void-like exterior view. Looking up still shows Dam sky. */
-            if (ok && g_CurrentPlayer && g_CurrentPlayer->vv_verta < -20.0f)
-                ok = (r == ARK_R_SHAFT1 || r == vent);
-        }
+        /* v0.2.8: shaft 1 also carries the ledge moss around the (bigger) hole, so it is drawn with the Dam;
+         * no pitch-dependent rules any more (they popped rooms in and out at verta -20) */
+        (void)via;
+        if (cs == 0) ok = rs == 0 || r == ARK_R_SHAFT1 || (open && r == vent && s_ventFromDam);
+        else if (cs == 2 || cam == vent) ok = rs != 0 || open;
         else ok = rs == 1;
         if (cs == 1 && cam != vent && r == ARK_R_SHAFT1) ok = 0;
         keep[k] = (u8)ok;
@@ -827,18 +1035,32 @@ s32 portArkHatchOpen(void) { return portArkLive() && hatchOpen(); }
  * F13 at shallow ledge angles and mid-fall, leaving a vanishing-point / sky void. */
 void portArkForceShaftRooms(void)
 {
+    /* v0.2.8: shaft 1 holds the ledge moss around the hole -> drawn whenever Dam room 59 is drawn (plate shut or
+     * not). The Facility vent is drawn from the Dam only with the eye over the open hole (inside the well column
+     * plus a margin): from there the ledge hides the rest of F13's crawl duct, which runs out under the ledge.
+     * From inside the well (shaft 1 / F13 camera) both are always drawn. */
     extern s32 sub_GAME_7F0B39BC(s32 curroom, s32 unk1, void *screensize, s32 next);
     extern s32 g_BgCurrentRoom;
     const s32 vent = ARK_F_BASE + 13;
-    s32 cam, lookdown, inwell, onledge;
-    if (!portArkLive() || !hatchOpen() || !g_CurrentPlayer) return;
+    s32 cam, inwell;
+    f32 sc, ex, ey, ez;
+    s_ventFromDam = 0;
+    if (!portArkLive() || !g_CurrentPlayer) return;
     cam = g_BgCurrentRoom;
-    lookdown = g_CurrentPlayer->vv_verta < -20.0f;
     inwell = (cam == ARK_R_SHAFT1 || cam == vent);
-    onledge = lookdown && sideOf(cam) == 0;
-    if (!inwell && !onledge) return;
-    sub_GAME_7F0B39BC(ARK_R_SHAFT1, 0, &g_CurrentPlayer->screensize, 1);
-    sub_GAME_7F0B39BC(vent, 0, &g_CurrentPlayer->screensize, 1);
+    sc = get_room_data_float2();
+    ex = g_CurrentPlayer->field_3C4 / sc; ey = g_CurrentPlayer->field_3C8 / sc; ez = g_CurrentPlayer->field_3CC / sc;
+    if (sideOf(cam) == 0 && hatchOpen() && fabsf(ex - ARK_PLAT_X) < ARK_HOLE_X + 6.0f && fabsf(ez - ARK_PLAT_Z) < ARK_HOLE_Z + 6.0f
+        && ey > ARK_PT - 2.0f && ey < ARK_PT + 120.0f)
+        s_ventFromDam = 1;
+    if (inwell || (sideOf(cam) == 0 && g_BgRoomInfo[ARK_LEDGE_ROOM].room_rendered)) {
+        /* always (not only when missing): the portal walk adds shaft 1 clipped to the hole's screen rect, which
+         * would cut the moss ring outside it; this widens the rect to the full view (bgRectOutersect) */
+        sub_GAME_7F0B39BC(ARK_R_SHAFT1, 0, &g_CurrentPlayer->screensize, 1);
+    }
+    if (inwell || (s_ventFromDam && g_BgRoomInfo[ARK_LEDGE_ROOM].room_rendered)) {
+        if (!g_BgRoomInfo[vent].room_rendered) sub_GAME_7F0B39BC(vent, 0, &g_CurrentPlayer->screensize, 1);
+    }
 }
 
 /* ------------------------------------------------------------------ doors
@@ -868,18 +1090,24 @@ Gfx *portArkWorldDraw(Gfx *gdl)
 }
 
 /* --ark-spawn-bungee: place Bond on the walkway a few steps behind stock pad 330, on the floor, facing the jump. */
+static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look);
 void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look)
+{
+    extern s32 portArkSpawnBungee(void);
+    extern s32 portArkSpawnGashall(void);
+    if ((!portArkSpawnBungee() && !portArkSpawnGashall()) || !portArkSelected() || !pos || !stan) return;
+    spawnSpot(portArkSpawnGashall(), pos, stan, stanh, look);
+}
+/* the spot of --ark-spawn-bungee / --ark-spawn-gashall (also the console teleports ark_bungee / ark_gashall) */
+static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look)
 {
     extern stagesetup g_CurrentSetup;
     extern f32 bondviewYPositionRelated(StandTile *tile, f32 x, f32 z);
-    extern s32 portArkSpawnBungee(void);
-    extern s32 portArkSpawnGashall(void);
     PadRecord *pd;
-    f32 sc, lx, lz, len, ax, ay, az, feet;
+    f32 sc, lx, lz, len, ax, az, feet;
     StandTile *t = NULL;
     s32 d;
-    if ((!portArkSpawnBungee() && !portArkSpawnGashall()) || !portArkSelected() || !pos || !stan) return;
-    if (portArkSpawnGashall()) {
+    if (gas) {
         /* Hall south of the tanks, facing north, before mines are placed. */
         f32 x = 1920.0f, y = -6725.6f + 40.0f, z = -1220.0f, fl;
         sc = get_room_data_float2();
@@ -917,7 +1145,7 @@ void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *
         fl = bondviewYPositionRelated(c, x * sc, z * sc) / sc;
         if (!(fl == fl) || fabsf(fl - pd->pos.y / sc) > 40.0f) continue;
         if ((s32)c->room == 64) continue;
-        t = c; ax = x; ay = fl; az = z; feet = fl;
+        t = c; ax = x; az = z; feet = fl;
     }
     if (!t) {
         printf(ARK ": bungee spawn: no floor behind pad 330; keeping the normal Dam start\n");
@@ -933,4 +1161,59 @@ void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *
     g_CurrentPlayer->vv_verta = -8.0f;
     printf(ARK ": bungee spawn: Bond at %.1f %.1f %.1f (room %d), facing the jump, %.0f auth before pad 330\n",
            ax, feet, az, (s32)t->room, sqrtf((ax - pd->pos.x / sc) * (ax - pd->pos.x / sc) + (az - pd->pos.z / sc) * (az - pd->pos.z / sc)));
+}
+
+/* ------------------------------------------------------------------ v0.2.8 console teleports
+ * tilde console 'ark_bungee' / 'ark_gashall' (port_console.c, console thread) queue a request; the game thread
+ * runs it here at the start of portArkRtTick: Bond to the same spot as --ark-spawn-bungee / --ark-spawn-gashall,
+ * any ride stopped, layer / vis / fog set at once (no blend), the music jumps to that section's theme, and for
+ * the gas hall the film scene goes back to "before mines". */
+s32 portArkConCmd(const char *cmd)
+{
+    if (!portArkLive()) return 0;
+    s_conReq = !strcmp(cmd, "ark_gashall") ? 2 : 1;
+    return 1;
+}
+static void conTeleport(s32 kind)
+{
+    coord3d pos; StandTile *t = NULL; f32 h = 0, look = 0, sc = get_room_data_float2();
+    s32 L;
+    if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    pos = g_CurrentPlayer->prop->pos;
+    spawnSpot(kind == 2, &pos, &t, &h, &look);
+    if (!t) { printf(ARK ": console %s: no spawn floor found - Bond not moved\n", kind == 2 ? "ark_gashall" : "ark_bungee"); return; }
+    s_dbgHold = 0; s_auditOn = 0; s_auditKeepLedge = 0; s_still = -1;
+    R.st = RT_WALK; R.t = 0; R.landT = 0; R.musT = 0; R.musDoor = 0; R.musDropLogged = 0; R.plateT = 0;
+    if (kind == 2) { R.done[1] = 1; R.done[2] = 1; } else { R.done[1] = 0; R.done[2] = 0; R.musDropLogged = 0; }
+    R.done[3] = 0;
+    hold(pos.x / sc, h / sc, pos.z / sc, t);
+    snapEye(t);
+    g_CurrentPlayer->vv_theta = look * (360.0f / M_TAU_F);
+    g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+    g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = 0.0f;
+    g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
+    g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
+    L = layerOf(t->room);
+    setLayer(L);
+    R.envT = 0; envApplyLerp(R.layer, R.layer, 1.0f);
+    portArkMusicJumpTo(L == 2 ? 2 : 1);
+    if (kind == 2) portArkSceneConsoleReset();
+    printf(ARK ": console %s: Bond at %.1f %.1f %.1f (room %d, layer %d, yaw %.0f)\n", kind == 2 ? "ark_gashall" : "ark_bungee",
+           pos.x / sc, h / sc, pos.z / sc, (s32)t->room, R.layer, g_CurrentPlayer->vv_theta);
+}
+
+/* v0.2.8 verification: put the plate back over the hole (render only - portal, collision and state stay open)
+ * for the second frame of each gap-probe still: from below it hides the legit sky behind the hole, from above
+ * it marks where the hole is on screen. */
+void portArkPlateProbe(s32 on)
+{
+    static s32 saved; static coord3d keep;
+    DoorRecord *h = door(ARKS_HATCH_PD);
+    f32 sc = get_room_data_float2();
+    if (!h || !h->prop || HF.state != 2) return;
+    /* on 1: back over the hole; 2: far away (out of every view); 0: back where it rests */
+    if (on && !saved) { keep = h->runtime_pos; saved = 1; }
+    if (on == 1) hatchPlace(h, HF.x0, HF.y0, HF.z0);
+    else if (on == 2) hatchPlace(h, HF.x0 + 20000.0f * sc, HF.y0, HF.z0);
+    else if (saved) { saved = 0; hatchPlace(h, keep.x, keep.y, keep.z); }
 }

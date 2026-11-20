@@ -62,6 +62,7 @@ void portArkSceneTestDetonate(void);
 void portArkSceneTestHitFuse(void);
 void portArkSceneTestFail(const char *kind);
 void portArkSceneTestReset(void);
+s32 portArkSceneConsoleReset(void);
 s32  portArkScenePhase(void);
 void portArkSceneGetPeek(f32 *x, f32 *y, f32 *z);
 void portArkSceneGetLook(s32 which, f32 *x, f32 *y, f32 *z);

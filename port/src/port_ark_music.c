@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ultra64.h>
+extern void *memset(void *, int, size_t);
 #include "bondconstants.h"
 #include "bondtypes.h"
 #include "music.h"
@@ -83,6 +84,9 @@ static struct {
     u8  bin[DM_MAX_BIN];
     s32 binLen;
     const char *file;
+    s32 noBins;      /* a bridge .bin is missing: the old Track1/Track2 crossfade may run */
+    s32 dropTick;    /* v0.2.8: game tick (since reset) at which the Dam -> Facility trigger fired */
+    s32 tick;
 } DM;
 
 static s32 loadBin(const char *name, u8 *dst, s32 cap)
@@ -91,6 +95,7 @@ static s32 loadBin(const char *name, u8 *dst, s32 cap)
     s32 n;
     if (!f) {
         printf(ARK ": music: missing %s (install it next to the exe)\n", name);
+        DM.noBins = 1;
         return -1;
     }
     n = (s32)fread(dst, 1, cap, f);
@@ -266,25 +271,43 @@ s32 portArkMusicBusy(void)
     return portArkLive() && DM.st != DM_IDLE;
 }
 
+/* 1 = the dynamic bridges cannot run (a .bin is missing): rt may use its old 2.5 s crossfade */
+s32 portArkMusicFallback(void) { return DM.noBins; }
+s32 portArkMusicPhase(void) { return DM.phase; }
+s32 portArkMusicDropTick(void) { return DM.armedFac ? DM.dropTick : -1; }
+
 void portArkMusicNotifyLayer(s32 layer)
 {
-    /* layer 2 = Facility, 3 = Runway. Shaft entry also notifies layer 2 on landing;
-     * the shaft/drop trigger should already have armed Facility. */
+    /* layer 2 = Facility, 3 = Runway. The Dam -> Facility switch is NOT taken from the
+     * layer any more (v0.2.8): the layer flips to Facility as soon as stan enters shaft 1,
+     * a few units under the plate. Only the drop trigger in portArkMusicTick arms it. */
     if (!portArkLive()) return;
-    if (layer == 2) request(DM_FAC, "layer Facility");
-    else if (layer == 3) request(DM_RUN, "door 57/58");
+    if (layer == 3) request(DM_RUN, "door 57/58");
 }
 
-void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 falling)
+/* v0.2.8: a level start that is already inside the Facility (--ark-spawn-gashall) plays the
+ * Facility theme directly; keep the phase in sync so Facility X / Runway still follow. */
+void portArkMusicStartIn(s32 layer)
 {
-    if (!portArkLive()) return;
+    if (!portArkLive() || layer != 2 || DM.phase != DM_DAM || DM.st != DM_IDLE) return;
+    DM.phase = DM_FAC; DM.pending = DM_FAC; DM.armedFac = 1; DM.dropTick = DM.tick;
+    printf(ARK ": music: level starts inside the Facility - phase Facility, no Dam bridge\n");
+}
 
-    /* Triggers, one way only. */
-    if (!DM.armedFac && (falling || room == ARK_R_SHAFT1 || room == (ARK_F_BASE + 13) || hatchOpen)) {
-        if (room == ARK_R_SHAFT1 || room == (ARK_F_BASE + 13) || falling) {
-            DM.armedFac = 1;
-            request(DM_FAC, "entering shaft / Facility");
-        }
+/* dropping: Bond is in the scripted shaft drop and his eye has passed below the plate
+ * opening (rt decides). room: stan room (Facility vent = landed). */
+void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
+{
+    (void)hatchOpen;
+    if (!portArkLive()) return;
+    DM.tick += dt > 0 ? dt : 0;
+
+    /* Triggers, one way only. Dam -> Facility: only the real drop into the vent - never
+     * the bungee fall, the ledge, the laser or the plate push. */
+    if (!DM.armedFac && (dropping || room == (ARK_F_BASE + 13))) {
+        DM.armedFac = 1;
+        DM.dropTick = DM.tick;
+        request(DM_FAC, dropping ? "Bond drops below the plate into the vent" : "Bond in the Facility vent");
     }
     if (!DM.armedX && DM.phase >= DM_FAC) {
         if (alarm_timer > 0 || portArkGasReleased() || portArkSceneAlecCaught()) {
@@ -312,4 +335,31 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 falling)
         }
         if (DM.bridgeLeft <= 0) handoff();
     }
+}
+
+/* v0.2.8 console teleports (ark_bungee / ark_gashall): jump the music straight to that section's theme -
+ * no bridge (a teleport has no musical transition to follow), any running bridge / queue is dropped and the
+ * triggers re-armed for the section, so the later drop / alarm / door transitions still play their bridges. */
+void portArkMusicJumpTo(s32 layer)
+{
+    s32 vol = DM.volSticky > 1000 ? DM.volSticky : (s32)musicTrack1GetVolume();
+    s32 noBins = DM.noBins;
+    if (!portArkLive()) return;
+    if (vol < 1000) vol = 22936;
+    musicTrack3Stop();
+    musicTrack2Stop();
+    musicTrack1Stop();
+    memset(&DM, 0, sizeof DM);
+    DM.noBins = noBins; DM.volSticky = vol;
+    if (layer == 2) {
+        DM.phase = DM.pending = DM_FAC; DM.armedFac = 1;
+        musicTrack1Play(M_FACILITY);
+    } else {
+        DM.phase = DM.pending = DM_DAM;
+        musicTrack1Play(M_DAM);
+        musicTrack2Play(M_WIND);
+    }
+    g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
+    musicTrack1ApplySeqpVol((u16)vol);
+    printf(ARK ": music: console teleport -> %s theme directly (vol %d, triggers re-armed)\n", kPhaseName[DM.phase], vol);
 }

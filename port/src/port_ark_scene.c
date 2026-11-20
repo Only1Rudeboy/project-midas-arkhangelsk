@@ -7,6 +7,9 @@
 #include <string.h>
 #include <math.h>
 #include <ultra64.h>
+extern void *memset(void *, int, size_t);
+extern int strcmp(const char *, const char *);
+extern float atan2f(float, float);
 #include "bondtypes.h"
 #include "bondconstants.h"
 #include "bondaicommands.h"
@@ -25,6 +28,7 @@
 #include "port_animext.h"
 #include "port_animloop.h"
 #include "port_ark_scene.h"
+extern PropRecord *chrGiveWeapon(ChrRecord *self, s32 PropID, ITEM_IDS ItemID, s32 flags);
 
 extern s32 portArkLive(void);
 extern s32 portArkPart(s32 room);
@@ -189,7 +193,7 @@ static ModelAnimation *stockAnim(s32 id)
     return (ModelAnimation *)animation_table_ptrs1[id];
 }
 
-static void pinFeet(ChrRecord *c)
+static __attribute__((unused)) void pinFeet(ChrRecord *c)
 {
     if (c && c->model && c->prop) setsuboffset(c->model, &c->prop->pos);
 }
@@ -761,7 +765,7 @@ static f32 yawToXZ(f32 fx, f32 fz, f32 tx, f32 tz)
     return a;
 }
 
-static void lookAtAuth(f32 x, f32 y, f32 z)
+static __attribute__((unused)) void lookAtAuth(f32 x, f32 y, f32 z)
 {
     f32 a[3], dx, dz, d, eye;
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return;
@@ -969,4 +973,21 @@ void portArkSceneTestReset(void)
     S.ev = EV_MINES_DONE;
     S.phase = S.nMined >= ARKSC_MIN_MINES ? SC_MINES_DONE : SC_WAIT_MINES;
     printf(ARK ": test reset to phase %d\n", S.phase);
+}
+
+/* v0.2.8 console 'ark_gashall': back to "before mines". Mines / events / fails / locks are cleared and the
+ * rack drums go back on the rack; a cast that was already staged (alec_caught or later) stays where it is
+ * (characters cannot be un-killed) - the scene then restarts from mines_done with that cast. */
+s32 portArkSceneConsoleReset(void)
+{
+    s32 was = S.phase, i;
+    if (!S.inited) return 0;
+    S.failed = 0; S.fail[0] = 0; S.hostile = 0; S.fuseIgnored = 0; S.countN = 0; S.ticks = 0; S.locked = 0;
+    S.ev = 0; S.nMined = 0; S.plantedViaTest = 0; S.barrelT = 0;
+    for (i = 0; i < ARKSC_NTANK; i++) S.mined[i] = 0;
+    if (S.props) for (i = 0; i < ARKSC_NBARREL; i++) if (S.barrel[i]) moveObj(S.barrel[i], S.barrel0[i][0], S.barrel0[i][1], S.barrel0[i][2]);
+    S.phase = SC_WAIT_MINES;
+    printf(ARK ": film scene reset for ark_gashall: phase %d -> %d (before mines)%s\n", was, S.phase,
+           S.chrs ? ", cast already staged - kept" : "");
+    return was;
 }

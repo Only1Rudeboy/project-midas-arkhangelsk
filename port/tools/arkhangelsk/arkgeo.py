@@ -42,6 +42,10 @@ LAND = (-25.0, -295.0)                              # landing spot = stock pad 3
 # scale 20 / 14 so it spans the stock plate's 20 in x (13 -> 18.6 in z: 0.8 over the frame each side, lifted 0.5 so it
 # never z-fights the ledge top); its 20 bolts (pad3d 129..152) come along
 TRA_S = 20.0 / 14.0
+# v0.2.8: the hole is opened to the F13 well section (24.79 square); the plate covers it with 0.8
+# over each edge: per-axis scale of the Train hatch (14 x 13 in x / z), thickness keeps TRA_S
+WELL = 128.0 * (SD / SF)
+TRA_SX, TRA_SY, TRA_SZ = (WELL + 1.6) / 14.0, TRA_S, (WELL + 1.6) / 13.0
 TRA_C = (-2256.0, 28.0, -8.5)
 HATCH_LIFT = 0.5
 CAPY = TF((0, F_CAP[4], 0))[1]                      # shaft 1 bottom (host y of the vent cap)

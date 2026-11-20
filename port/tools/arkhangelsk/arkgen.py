@@ -138,115 +138,47 @@ M_VENT = material('F', 13, 671)
 S = Room(A.R_SHAFT1, 'shaft 1 (rappel)'); ROOMS.append(S)
 SHAFTOPT = int(os.environ.get('GE_ARK_SHAFTOPT') or '0')
 if not SHAFTOPT:
-    # v0.2.5: watertight shaft. The plate opening (20 x 17) is smaller than the F13
-    # well (~24.8 square). v0.2.4 ran S1-sized walls up to Y_TOP with only a 1-unit
-    # steel lip, which left the ledge shell (the masked recess) open around the hole.
-    # Now: hole-sized 671 sleeve sealed to the plate opening, a short closed funnel
-    # out to the F13 section, then the well down to the cap. Inner and outer faces
-    # so the ledge hollow and the canyon cannot be seen through the walls.
-    Y_TOP = A.PT - 0.15
-    Y_SLEEVE = A.PT - 4.0          # short hole-sized collar through the lip
-    Y_FLARE = A.PT - 12.0          # short closed bevel to S1, then a straight well
+    # v0.2.8: ONE straight Facility well from the plate to the vent floor. The ledge hole is
+    # opened to the F13 well section (24.79 square, = the vent cap), so there is no sleeve, no
+    # bevel, no lip and no step: shaft 1 is the stock F13 well continued upward, same 671 walls,
+    # same 24.79 bands, same planes (x / z = S1), meeting the stock well exactly at the cap.
+    # The stock F13 well stays 100 % original below the cap (no west-wall / ceiling masks any
+    # more - the v0.2.6 'tall mouth' overlapped the crawl duct and z-fought it).
+    # Lighting: the stock well is black at the cap and lit at the floor; shaft 1 starts black at
+    # the cap (no seam) and brightens towards the open hole (daylight from the dam).
+    Y_TOP = A.PT
     VENT_FLOOR = A.TF((137, 272, -1154))[1]
-    Y_CRAWL = -6536.25
-    X_MOUTH = -37.2
-    Y_MOUTH = A.CAPY - 1.0
-    M_STEEL = material('D', 59, 922)
-    M_DARK = material('D', 59, 229)
+    BAND = A.TF((0, 1042.0 - 128.0, 0))[1] - A.TF((0, 1042.0, 0))[1]   # stock band height (-24.79)
+    BAND = abs(BAND)
+    hx0, hx1, hz0, hz1 = A.S1X0, A.S1X1, A.S1Z0, A.S1Z1
     n0 = len(S.mesh.t)
-    BAND = 24.8
-    hx0, hx1, hz0, hz1 = CX - hx, CX + hx, CZ - hz, CZ + hz
-    def box(x0, x1, z0, z1, y0, y1, M, both=True):
-        for s, x in ((1, x0), (-1, x1)):
-            S.wall_x(x, z0, z1, y0, y1, M, s)
-            if both: S.wall_x(x, z0, z1, y0, y1, M, -s)
-        for s, z in ((1, z0), (-1, z1)):
-            S.wall_z(z, x0, x1, y0, y1, M, s)
-            if both: S.wall_z(z, x0, x1, y0, y1, M, -s)
-    def funnel(y0, r0, y1, r1, M, both=True):
-        x0a,x1a,z0a,z1a = r0; x0b,x1b,z0b,z1b = r1
-        # inward-facing quads first (normal toward the shaft axis)
-        faces = [
-            ([(x0a,y0,z0a),(x0a,y0,z1a),(x0b,y1,z1b),(x0b,y1,z0b)], (1,0,0)),   # -X wall, visible from +X
-            ([(x1a,y0,z1a),(x1a,y0,z0a),(x1b,y1,z0b),(x1b,y1,z1b)], (-1,0,0)),  # +X wall, visible from -X
-            ([(x1a,y0,z0a),(x0a,y0,z0a),(x0b,y1,z0b),(x1b,y1,z0b)], (0,0,1)),   # -Z wall, visible from +Z
-            ([(x0a,y0,z1a),(x1a,y0,z1a),(x1b,y1,z1b),(x0b,y1,z1b)], (0,0,-1)),  # +Z wall, visible from -Z
-        ]
-        for P, nrm in faces:
-            S.quad(P, M, nrm)
-            if both:
-                S.quad(list(reversed(P)), M, tuple(-c for c in nrm))
-    # S1-sized Facility well, cap -> bottom of the funnel, in short bands
     yb = A.CAPY
-    while yb < Y_FLARE - 0.05:
-        y1 = Y_FLARE if yb + BAND >= Y_FLARE - 0.05 else yb + BAND
-        box(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, yb, y1, M_VENT, True)
+    while yb < Y_TOP - 0.05:
+        y1 = min(Y_TOP, yb + BAND)
+        S.wall_x(hx0, hz0, hz1, yb, y1, M_VENT, 1)      # -X wall, seen from inside (+X)
+        S.wall_x(hx1, hz0, hz1, yb, y1, M_VENT, -1)
+        S.wall_z(hz0, hx0, hx1, yb, y1, M_VENT, 1)
+        S.wall_z(hz1, hx0, hx1, yb, y1, M_VENT, -1)
         yb = y1
-    # closed flare: hole rectangle at Y_SLEEVE -> S1 rectangle at Y_FLARE
-    funnel(Y_SLEEVE, (hx0, hx1, hz0, hz1), Y_FLARE, (A.S1X0, A.S1X1, A.S1Z0, A.S1Z1), M_VENT, True)
-    # hole-sized sleeve, plate lip down to the flare mouth
-    box(hx0, hx1, hz0, hz1, Y_SLEEVE, Y_TOP, M_VENT, True)
-    # short steel lip flush with the moss hole (no S1-sized shelf under the plate)
-    n1 = len(S.mesh.t)
-    for s, x in ((1, hx0), (-1, hx1)):
-        S.wall_x(x, hz0, hz1, Y_TOP, A.PT, M_STEEL, s)
-        S.wall_x(x, hz0, hz1, Y_TOP, A.PT, M_STEEL, -s)
-    for s, z in ((1, hz0), (-1, hz1)):
-        S.wall_z(z, hx0, hx1, Y_TOP, A.PT, M_STEEL, s)
-        S.wall_z(z, hx0, hx1, Y_TOP, A.PT, M_STEEL, -s)
-    for tri in S.mesh.t[n1:]:
-        tri['v'] = [list(v[:5]) + [200, 195, 185, 255] for v in tri['v']]
-    print('shaft 1: watertight hole sleeve + short bevel + F13 well, %d tris, y %.1f .. %.1f' % (len(S.mesh.t), A.CAPY, A.PT))
-    # The stock F13 well is a closed 671 tube down to a 25-unit crawl opening at
-    # the floor (west wall solid from the cap to y -6536). Looking down that
-    # reads as a grey 672 floor-box, not an open vent. Open the west wall and
-    # raise the first bay so the Facility duct is obvious from above; Bond still
-    # lands on the stock well floor and crawls west.
-    def f13_pts(t_):
-        return [A.TF(v[:3]) for v in t_['v']]
-    def is_west_well_wall(t_):
-        if t_['tex'] != 671: return False
-        P = f13_pts(t_); xs, ys, zs = [p[0] for p in P], [p[1] for p in P], [p[2] for p in P]
-        if abs(min(xs) - A.S1X0) > 1.6 or abs(max(xs) - A.S1X0) > 1.6: return False
-        if min(zs) < A.S1Z0 - 2 or max(zs) > A.S1Z1 + 2: return False
-        return max(ys) > Y_CRAWL + 0.4 and min(ys) < A.CAPY + 1.0
-    def is_mouth_ceil(t_):
-        if t_['tex'] != 672: return False
-        P = f13_pts(t_); xs, ys, zs = [p[0] for p in P], [p[1] for p in P], [p[2] for p in P]
-        if abs(min(ys) - Y_CRAWL) > 2 or abs(max(ys) - Y_CRAWL) > 2: return False
-        return max(xs) > A.S1X0 - 2 and min(xs) < X_MOUTH + 2 and min(zs) > A.S1Z0 - 2 and max(zs) < A.S1Z1 + 2
-    nwest = take('F', 13, is_west_well_wall, None, None)
-    nceil = take('F', 13, is_mouth_ceil, None, None)
-    n2 = len(S.mesh.t)
-    # tall mouth (in shaft 1, so it draws with the well from the ledge): ceiling,
-    # side walls down to the stock crawl, bulkhead onto the 25-unit duct.
-    M_MOUTH = M_VENT
-    S.rect_y(X_MOUTH, A.S1X0, A.S1Z0, A.S1Z1, Y_MOUTH, M_MOUTH, False)
-    S.wall_z(A.S1Z0, X_MOUTH, A.S1X0, VENT_FLOOR, Y_MOUTH, M_MOUTH, 1)
-    S.wall_z(A.S1Z1, X_MOUTH, A.S1X0, VENT_FLOOR, Y_MOUTH, M_MOUTH, -1)
-    S.wall_x(X_MOUTH, A.S1Z0, A.S1Z1, Y_CRAWL, Y_MOUTH, M_MOUTH, 1)
-    print('F13 vent mouth: masked west %d + ceil %d, added %d tris, opening y %.1f .. %.1f' % (nwest, nceil, len(S.mesh.t) - n2, VENT_FLOOR, Y_MOUTH))
-    # Depth cue: bright just under the plate, falling off to a dark well so a look
-    # down the hole shows a small, darker floor several metres below.
-    # The short steel lip (y >= Y_TOP) stays as already painted.
-    span = Y_TOP - VENT_FLOOR
-    n_col = 0
+    span = Y_TOP - A.CAPY
     for tri in S.mesh.t[n0:]:
-        ys = [v[1] for v in tri['v']]
-        if min(ys) >= Y_TOP - 0.05:
-            continue
         vs = []
         for v in tri['v']:
-            t = 0.0 if span <= 0 else max(0.0, min(1.0, (v[1] - VENT_FLOOR) / span))
-            t = t ** 1.55
-            r = int(22 + t * 148); g = int(24 + t * 144); b = int(30 + t * 134)
-            vs.append(list(v[:5]) + [r, g, b, 255])
+            t = max(0.0, min(1.0, (v[1] - A.CAPY) / span))
+            k = t ** 1.35
+            r = int(round(150 * k)); g = int(round(168 * k)); bcol = int(round(172 * k))
+            vs.append(list(v[:5]) + [r, g, bcol, 255])
         tri['v'] = vs
-        n_col += 1
-    print('shaft 1: depth colours on %d tris, luma %.0f at plate to %.0f at vent floor' % (n_col, 22+148, 22))
-    # Keep the room origin at the well centre (not pulled west/down by the mouth).
-    # Mid-fall camera is ~y -6330; a cap-centred origin left that view empty (sky).
-    S.fixed_org = (0.0, float(rnd((Y_FLARE + A.CAPY) * 0.5)), float(rnd((A.S1Z0 + A.S1Z1) * 0.5)))
+    print('shaft 1: straight F13 well continued to the plate, %d tris, y %.2f .. %.2f, band %.2f' % (len(S.mesh.t) - n0, A.CAPY, Y_TOP, BAND))
+    # the ledge moss around the bigger hole: the 8 stock top tris (tex 435) are masked and
+    # re-emitted minus the well rectangle (stock UVs / colours, affine); drawn with shaft 1,
+    # which the runtime keeps in the set whenever Dam room 59 is drawn.
+    n1 = len(S.mesh.t)
+    nmoss = take('D', LEDGE_ROOM, lambda t: t['tex'] == 435, S, (hx0, hx1, hz0, hz1))
+    print('ledge moss: %d stock tris -> %d tris around the %.2f x %.2f hole' % (nmoss, len(S.mesh.t) - n1, hx1 - hx0, hz1 - hz0))
+    assert nmoss == 8, nmoss
+    nmask59 += nmoss
+    S.fixed_org = (0.0, float(rnd((Y_TOP + A.CAPY) * 0.5)), float(rnd((hz0 + hz1) * 0.5)))
 else:
     # In-game design options (not the final shaft). Walls go ledge recess -> vent floor,
     # stock textures only, tiled, plus industrial details and a Dam-sky cap so the
@@ -481,7 +413,7 @@ for bi, (lo, hi) in enumerate(BOXES):
 # (v0.2 had the other winding: passable only from below, so the shaft was never drawn from above)
 def hrect(x0, x1, z0, z1, y): return [(x0, y, z0), (x0, y, z1), (x1, y, z1), (x1, y, z0)]
 PORTALS.append(dict(a=A.R_F70CAP, b=A.rroom(2), pts=[(RKX[3], RKY[0], R2_Z), (RKX[0], RKY[0], R2_Z), (RKX[0], RKY[3], R2_Z), (RKX[3], RKY[3], R2_Z)], what='belt: F70 tunnel | Runway 2'))
-PORTALS.append(dict(a=LEDGE_ROOM, b=A.R_SHAFT1, pts=hrect(CX - hx, CX + hx, CZ - hz, CZ + hz, (A.PT - 0.2) if not SHAFTOPT else A.RECESS_Y), what='plate hole | shaft 1 (Facility vent)'))
+PORTALS.append(dict(a=LEDGE_ROOM, b=A.R_SHAFT1, pts=(hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, A.PT - 0.2) if not SHAFTOPT else hrect(CX - hx, CX + hx, CZ - hz, CZ + hz, A.RECESS_Y)), what='plate hole | shaft 1 (Facility vent)'))
 _vent_portal_y = (A.TF((137, 272, -1154))[1] + 3.0) if SHAFTOPT else A.CAPY
 PORTALS.append(dict(a=A.R_SHAFT1, b=A.froom(13), pts=hrect(A.S1X0, A.S1X1, A.S1Z0, A.S1Z1, _vent_portal_y), what='vent cap' + (' (option, at vent floor)' if SHAFTOPT else '')))
 NROCKP = 0
@@ -611,7 +543,7 @@ o = ['/* port_ark_geo.h - GENERATED by port/tools/arkhangelsk/arkgen.py; do not 
      '#define ARK_D_TILES %d' % len(stock['D']), '#define ARK_F_TILES %d' % len(stock['F']), '#define ARK_R_TILES %d' % len(stock['R']),
      '#define ARK_STAN_TILES %d' % len(keys), '#define ARK_STAN_FNV 0x%08xu' % FNV,
      '/* key points (host authored) */',
-     '#define ARK_PT (%.1ff)' % A.PT, '#define ARK_HOLE_X (%.2ff)' % A.HOLE_X, '#define ARK_HOLE_Z (%.2ff)' % A.HOLE_Z, '#define ARK_TRA_S %s' % D(A.TRA_S), '#define ARK_TRA_CX (%.1f)' % A.TRA_C[0], '#define ARK_TRA_CY (%.1f)' % A.TRA_C[1], '#define ARK_TRA_CZ (%.1f)' % A.TRA_C[2], '#define ARK_V02_DZ (%.1ff)' % SH_Z, '#define ARK_V02_DY (%.1ff)' % SH_Y, '#define ARK_PLAT_X (%.3ff)' % CX, '#define ARK_PLAT_Z (%.3ff)' % CZ, '#define ARK_RECESS_Y (%.1ff)' % A.RECESS_Y, '#define ARK_HATCH_LIFT (%.2ff)' % A.HATCH_LIFT, '#define ARK_LAND_X (%.1ff)' % A.LAND[0], '#define ARK_LAND_Z (%.1ff)' % A.LAND[1], '#define ARK_LEDGE_X0 (%.1ff)' % A.LEDGE[0], '#define ARK_LEDGE_X1 (%.1ff)' % A.LEDGE[1], '#define ARK_LEDGE_Z0 (%.1ff)' % A.LEDGE[2], '#define ARK_LEDGE_Z1 (%.1ff)' % A.LEDGE[3],
+     '#define ARK_PT (%.1ff)' % A.PT, '#define ARK_HOLE_X (%.2ff)' % ((A.S1X1 - A.S1X0) / 2), '#define ARK_HOLE_Z (%.2ff)' % ((A.S1Z1 - A.S1Z0) / 2), '#define ARK_PLATE_HX (%.2ff)' % A.HOLE_X, '#define ARK_PLATE_HZ (%.2ff)' % A.HOLE_Z, '#define ARK_TRA_S %s' % D(A.TRA_S), '#define ARK_TRA_SX %s' % D(A.TRA_SX), '#define ARK_TRA_SY %s' % D(A.TRA_SY), '#define ARK_TRA_SZ %s' % D(A.TRA_SZ), '#define ARK_TRA_CX (%.1f)' % A.TRA_C[0], '#define ARK_TRA_CY (%.1f)' % A.TRA_C[1], '#define ARK_TRA_CZ (%.1f)' % A.TRA_C[2], '#define ARK_V02_DZ (%.1ff)' % SH_Z, '#define ARK_V02_DY (%.1ff)' % SH_Y, '#define ARK_PLAT_X (%.3ff)' % CX, '#define ARK_PLAT_Z (%.3ff)' % CZ, '#define ARK_RECESS_Y (%.1ff)' % A.RECESS_Y, '#define ARK_HATCH_LIFT (%.2ff)' % A.HATCH_LIFT, '#define ARK_LAND_X (%.1ff)' % A.LAND[0], '#define ARK_LAND_Z (%.1ff)' % A.LAND[1], '#define ARK_LEDGE_X0 (%.1ff)' % A.LEDGE[0], '#define ARK_LEDGE_X1 (%.1ff)' % A.LEDGE[1], '#define ARK_LEDGE_Z0 (%.1ff)' % A.LEDGE[2], '#define ARK_LEDGE_Z1 (%.1ff)' % A.LEDGE[3],
      '#define ARK_CAPY (%.2ff)' % A.CAPY, '#define ARK_DOOR_X0 (%d)' % d0[0], '#define ARK_DOOR_X1 (%d)' % d1[0], '#define ARK_DOOR_Y0 (%d)' % d0[1], '#define ARK_DOOR_Y1 (%d)' % d1[1], '#define ARK_DOOR_Z (%d)' % d0[2],
      '#define ARK_VENT_FLOOR (%.2ff)' % A.TF((137, 272, -1154))[1],
      '#define ARK_PLATE_STAN "%s"' % PLATE_NAME, '#define ARK_T_S1 %d' % T_S1, '#define ARK_T_DOOR %d' % (g + 1)]
