@@ -384,7 +384,14 @@ static s32 fullDoors(const f32 p[3], f32 x, f32 z)
         if (ahead < (dist < 20.0f ? -0.2f : 0.3f)) continue;   /* not ahead (one Bond stands in counts unless it is behind him) */
         if (d->keyflags && !bondinvCheckHasKeyFlags(d->keyflags) && fabsf(d->openPosition) < 0.01f && d->openstate == 0) continue;   /* locked, no key: it stays shut - walk on, as a player bumps it */
         if (d->openstate == DOORSTATE_OPENING) {   /* opening: through once it is half open, else wait */
+            static s32 jamPd = -1, jamT, backT; static f32 jamPos;
             if (d->openPosition >= 0.5f * d->maxFrac) continue;
+            if (i != jamPd || fabsf(d->openPosition - jamPos) > 0.01f) { jamPd = i; jamPos = d->openPosition; jamT = 0; }
+            else if ((jamT += g_ClockTimer) > 30 && backT <= 0) { backT = 40; jamT = 0; lg("door: propdef %d jammed opening at %.2f (Bond in its swing) - stepping back", i, d->openPosition); }
+            if (backT > 0) {   /* a swing door opening onto Bond stops on him: step back out of its way, as a player does */
+                backT -= g_ClockTimer;
+                face(p[0] - dx, p[1] + 50.0f, p[2] - dz); g_PortGotoStickY = 60; return 1;
+            }
             g_PortGotoStickY = 0; return 1;
         }
         if (d->openstate == DOORSTATE_CLOSING || fabsf(d->openPosition) < 0.01f) {
