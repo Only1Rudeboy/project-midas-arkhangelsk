@@ -1110,7 +1110,7 @@ void portArkCheckTick(void)
             stopCheck("shared door, Facility side", 2); shot("door_facility_side"); K.sub = 2; K.walkT = 0; return;
         case 2: {
             s32 w; if (shotBusy()) return;
-            w = walkPath(kHutOut, 1, 12 * TPS);
+            w = walkPath(kHutOut, K.full ? 2 : 1, 12 * TPS);   /* v0.3 full: on into R4 - the stock F door 103 in the doorway closes and pushes back whoever stands in it */
             if (w < 0) { issue("door: Bond did not get through the shared door within 12 s (room %d)", bondRoom()); placeAt(kHutOut[0][0], fl + 40, kHutOut[0][1], NULL); }
             if (w) { lg("door: walked through into room %d (%d ticks)", bondRoom(), K.walkT); K.sub = 3; K.t = 0; K.wp = 0; }
             return; }
