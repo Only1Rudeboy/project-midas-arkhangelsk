@@ -87,6 +87,9 @@ s32 portPitonGlove(void)
 /** port_models.c: the OBJ to try for a model base name, NULL = <base>.obj */
 const char *portModelVariant(const char *base)
 {
+    extern s32 portArkLive(void);
+    /* v0.3.1: the Arkhangelsk laser plate (the Train hatch's model) - own steel plate, Arkhangelsk only */
+    if (strcmp(base, "hatchdoor") == 0 && portArkLive()) return "ark_plate";
     if (portPitonOn() && strcmp(base, "pitongun") == 0 && portPitonGlove()) return "pitongun_glove";
     return NULL;
 }
@@ -237,6 +240,27 @@ s32 portPitonBeamStyle(const BeamRecord *b, f32 *radius, Vtx *tmpl)
     if (b->item_id != ITEM_PITONGUN || !portPitonOn()) return 0;
     *radius = PITON_BEAM_RADIUS;
     tmpl->v.cn[0] = 255; tmpl->v.cn[1] = 40; tmpl->v.cn[2] = 40; tmpl->v.cn[3] = 210;
+    return 1;
+}
+
+/* v0.3.1: the film laser's green. ONE place: core = centre pixels, glow = halo pixels.
+ * PITON_GREEN_MEASURED 0 = provisional values (reference not sampled yet). */
+#define PITON_GREEN_MEASURED 0
+#define PITON_CORE_RGB   190, 255, 170
+#define PITON_GLOW_RGB    30, 230,  60
+#define PITON_CORE_A     255
+#define PITON_GLOW_A     140
+#define PITON_GLOW_R     7.0f     /* 1/10 world units, as the stock beam radius */
+#define PITON_CORE_R     2.2f
+#define PITON_IMPACT_R  16.0f
+s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], f32 *glowR, f32 *coreR, f32 *impactR)
+{
+    static const u8 c[3] = {PITON_CORE_RGB}, g[3] = {PITON_GLOW_RGB};
+    if (b->item_id != ITEM_PITONGUN || !portPitonOn()) return 0;
+    core[0] = c[0]; core[1] = c[1]; core[2] = c[2]; core[3] = PITON_CORE_A;
+    glow[0] = g[0]; glow[1] = g[1]; glow[2] = g[2]; glow[3] = PITON_GLOW_A;
+    *glowR = PITON_GLOW_R; *coreR = PITON_CORE_R;
+    *impactR = (b->unk1c < 9999.0f) ? PITON_IMPACT_R : 0.0f;  /* only where it hits something */
     return 1;
 }
 

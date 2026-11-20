@@ -1324,6 +1324,72 @@ void gunCreateBeamForHand(enum GUNHAND hand)
 }
 
 
+#ifndef TARGET_N64
+/* v0.3.1: the Piton Gun beam in the film's green. Glow quad + core quad + impact glow,
+ * all on the white round flare (flareimage2) so the vertex RGB is the on-screen colour.
+ * Colours/radii come from port_pitongun.c (portPitonBeamLook). */
+extern s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], f32 *glowR, f32 *coreR, f32 *impactR);
+static s32 pitonBeamDraw(Gfx **pgdl, BeamRecord *flash, const coord3d *pos, f32 dist, const coord3d *dir, s32 arg2)
+{
+    u8 glow[4], core[4];
+    f32 gr, cr, ir, side[3], up2[3], end[3], toeye[3], l;
+    Vtx *v;
+    s32 q, i, w, h;
+    coord3d *eye = bondviewGetCurrentPlayersPosition();
+    struct sImageTableEntry *img = flareimage2;
+    Gfx *gdl = *pgdl;
+    if (!portPitonBeamLook(flash, glow, core, &gr, &cr, &ir) || img == NULL) return 0;
+    if (dist > 3200.0f) dist = 3200.0f;  /* Vtx ob is s16 in 1/10 units */
+    w = img->width << 5; h = img->height << 5;
+    end[0] = dir->f[0] * dist; end[1] = dir->f[1] * dist; end[2] = dir->f[2] * dist;
+    /* side: perpendicular to the beam and the eye->end direction (as the stock 'right') */
+    toeye[0] = eye->f[0] - (pos->f[0] + end[0]); toeye[1] = eye->f[1] - (pos->f[1] + end[1]); toeye[2] = eye->f[2] - (pos->f[2] + end[2]);
+    side[0] = dir->f[1] * toeye[2] - dir->f[2] * toeye[1];
+    side[1] = dir->f[2] * toeye[0] - dir->f[0] * toeye[2];
+    side[2] = dir->f[0] * toeye[1] - dir->f[1] * toeye[0];
+    l = sqrtf(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+    if (l < 1e-6f) { side[0] = 0.0f; side[1] = 1.0f; side[2] = 0.0f; } else { side[0] /= l; side[1] /= l; side[2] /= l; }
+    /* up2: in the impact billboard plane, perpendicular to side and eye->end */
+    up2[0] = side[1] * toeye[2] - side[2] * toeye[1];
+    up2[1] = side[2] * toeye[0] - side[0] * toeye[2];
+    up2[2] = side[0] * toeye[1] - side[1] * toeye[0];
+    l = sqrtf(up2[0] * up2[0] + up2[1] * up2[1] + up2[2] * up2[2]);
+    if (l < 1e-6f) { up2[0] = dir->f[0]; up2[1] = dir->f[1]; up2[2] = dir->f[2]; } else { up2[0] /= l; up2[1] /= l; up2[2] /= l; }
+    v = dynAllocateVertices(12);
+    for (q = 0; q < 2; q++)  /* 0 = glow, 1 = core: a straight band, t on the flare's middle row */
+    {
+        f32 r = q ? cr : gr; const u8 *c = q ? core : glow; Vtx *o = v + q * 4;
+        for (i = 0; i < 4; i++)
+        {
+            f32 sg = (i & 1) ? -1.0f : 1.0f, ex = (i >= 2) ? 10.0f : 0.0f;
+            o[i].v.ob[0] = (s16)(end[0] * ex + side[0] * r * sg);
+            o[i].v.ob[1] = (s16)(end[1] * ex + side[1] * r * sg);
+            o[i].v.ob[2] = (s16)(end[2] * ex + side[2] * r * sg);
+            o[i].v.flag = 0;
+            o[i].v.tc[0] = (i & 1) ? 0 : w; o[i].v.tc[1] = h / 2;
+            o[i].v.cn[0] = c[0]; o[i].v.cn[1] = c[1]; o[i].v.cn[2] = c[2]; o[i].v.cn[3] = c[3];
+        }
+    }
+    for (i = 0; i < 4; i++)  /* impact glow: round billboard at the hit point */
+    {
+        Vtx *o = v + 8;
+        f32 a = (i & 1) ? -ir : ir, b = (i & 2) ? -ir : ir;
+        o[i].v.ob[0] = (s16)(end[0] * 10.0f + side[0] * a + up2[0] * b);
+        o[i].v.ob[1] = (s16)(end[1] * 10.0f + side[1] * a + up2[1] * b);
+        o[i].v.ob[2] = (s16)(end[2] * 10.0f + side[2] * a + up2[2] * b);
+        o[i].v.flag = 0;
+        o[i].v.tc[0] = (i & 1) ? 0 : w; o[i].v.tc[1] = (i & 2) ? 0 : h;
+        o[i].v.cn[0] = glow[0]; o[i].v.cn[1] = glow[1]; o[i].v.cn[2] = glow[2]; o[i].v.cn[3] = (ir > 0.0f) ? glow[3] : 0;
+    }
+    texSelect(&gdl, img, 4, arg2, 2);
+    gSPVertex(gdl++, osVirtualToPhysical(v), 12, 0);
+    gSP4Triangles(gdl++, 0, 2, 3, 0, 3, 1, 4, 6, 7, 4, 7, 5);
+    if (ir > 0.0f) gSP2Triangles(gdl++, 8, 9, 11, 0, 8, 11, 10, 0);
+    *pgdl = gdl;
+    return 1;
+}
+#endif
+
 Gfx *sub_GAME_7F061E18(Gfx *gdl, BeamRecord *flash, s32 arg2)
 {
     f32 posz;
@@ -1602,6 +1668,11 @@ Gfx *sub_GAME_7F061E18(Gfx *gdl, BeamRecord *flash, s32 arg2)
 
             gSP4Triangles(gdl++, 0, 2, 3, 0, 3, 1, 0, 0, 0, 0, 0, 0);
         }
+#ifndef TARGET_N64
+        else if (pitonBeamDraw(&gdl, flash, &pos, dist, &flash->delta, arg2))
+        {
+        }
+#endif
         else
         {
             texSelect(&gdl, image, 4, arg2, 2);

@@ -86,7 +86,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_RST, P_RSTWAIT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_RST, P_RSTWAIT, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -102,7 +102,7 @@ static struct {
     s32 press, magenta, stills, approach; f32 lookV; s32 conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
-    s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
+    s32 gunShow, gsStep; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
 } K;
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
@@ -147,6 +147,7 @@ void portArkCheckInit(int argc, char **argv)
     { char p[700]; snprintf(p, sizeof p, "%sarkcheck.log", K.dir); K.log = fopen(p, "w"); }
     K.phase = P_WAIT;
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
+    { const char *g = getenv("GE_ARK_GUNSHOTS"); K.gunShow = (g && g[0] && g[0] != '0'); }   /* v0.3.1: Piton Gun in-hand stills */
     { const char *r = getenv("GE_ARK_RESTARTS"); K.rstN = r ? atoi(r) : 0; { const char *d = getenv("GE_DIFF"); K.rstDiff0 = d ? d[0] - '0' : 0; } }
     { const char *s = getenv("GE_ARK_SPAWNTEST"); K.spawnTest = (s && s[0] && s[0] != '0'); }
     { const char *s = getenv("GE_ARK_AUDIT"); K.audit = (s && s[0] && s[0] != '0'); }
@@ -859,6 +860,28 @@ static void rstLegStart(void)
     }
     if (!bondinvItemAvailable(ITEM_PITONGUN) && !portArkFull()) issue("restart leg %d: no Piton Gun", K.rstLeg + 1);
 }
+/* v0.3.1 GE_ARK_GUNSHOTS=1: the Piton Gun in the hand - standing (level / down / up), walking, walking while
+ * firing, standing while firing (beam from the upper barrel). Bond's own start, his own loadout. */
+extern const char *portModelVariant(const char *base);
+static void gunShowTick(void)
+{
+    static const struct { s32 t; f32 verta; s32 walk, fire; const char *name; } S[] = {
+        { 60, 0.0f, 0, 0, "gun_idle_level" }, { 110, -35.0f, 0, 0, "gun_idle_down" }, { 160, 25.0f, 0, 0, "gun_idle_up" },
+        { 230, -5.0f, 1, 0, "gun_walk" }, { 300, -5.0f, 1, 1, "gun_walk_fire" }, { 370, -20.0f, 0, 1, "gun_fire_stand" },
+        { 420, -20.0f, 0, 1, "gun_fire_stand_b" } };
+    s32 n = (s32)(sizeof S / sizeof S[0]), i = K.gsStep;
+    if (K.t < 6 && getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_PITONGUN) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_PITONGUN);
+    if (i >= n) { g_PortGotoActive = 0; g_PortTrainFire = 0; if (!shotBusy()) finish("gun shots complete"); return; }
+    g_CurrentPlayer->vv_verta = S[i].verta; g_CurrentPlayer->speedverta = 0.0f;
+    g_PortGotoActive = S[i].walk; g_PortGotoStickX = 0; g_PortGotoStickY = S[i].walk ? 60 : 0;
+    g_PortTrainFire = S[i].fire;
+    if (K.t >= S[i].t && !shotBusy()) {
+        lg("gun shots: %s (weapon %d, glove variant %s, verta %.0f, walk %d, fire %d)", S[i].name, getCurrentPlayerWeaponId(GUNRIGHT),
+           portModelVariant("pitongun") ? portModelVariant("pitongun") : "std", S[i].verta, S[i].walk, S[i].fire);
+        if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_PITONGUN) issue("gun shots: weapon %d in hand, not the Piton Gun", getCurrentPlayerWeaponId(GUNRIGHT));
+        shot(S[i].name); K.gsStep++;
+    }
+}
 static s32 rstTick(void)
 {
     if (K.t < 200) { g_PortGotoActive = 1; g_PortGotoStickX = 20; g_PortGotoStickY = 50; g_PortTrainFire = (K.t / 20) & 1; return 0; }
@@ -915,6 +938,7 @@ void portArkCheckTick(void)
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
         if (!portArkLive()) { issue("Arkhangelsk not live (stock Dam loaded)"); finish("not live"); return; }
+        if (K.gunShow) { next(P_GUNSHOW); return; }
         if (K.rstN > 0) { rstLegStart(); next(P_RST); return; }
         if (portArkFull()) fullStart(); else   /* v0.3 full setup; the walkthrough checks below */
         { s32 n = 0; for (PropDefHeaderRecord *h = g_CurrentSetup.propDefs; h && h->type != PROPDEF_END && n < 5000; h = (PropDefHeaderRecord *)((u32 *)h + sizepropdef(h))) if (h->type == PROPDEF_GUARD) n++;
@@ -939,6 +963,9 @@ void portArkCheckTick(void)
         if (K.sceneTest) { g_PlayerInvincible = 1; lg("film scene test: start in the gas hall"); next(P_SCENE); return; }
         if (portArkFull() && getenv("GE_ARK_GUARDSHOTS")) { g_PlayerInvincible = 1; lg("guard shots: 2 stock guards per section, Bond put in front of each"); next(P_GSHOT); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
+    case P_GUNSHOW:
+        gunShowTick();
+        return;
     case P_RST:
         if (rstTick()) next(P_RSTWAIT);
         return;
@@ -1085,6 +1112,8 @@ void portArkCheckTick(void)
               if (getCurrentPlayerWeaponId(GUNRIGHT) != want && K.t % 60 < g_ClockTimer) currentPlayerEquipWeaponWrapper(GUNRIGHT, want); }
             g_PortTrainFire = K.t > 20 && (K.t / 6) % 2 == 0;
             if (K.bolt == 0 && t0 < 2 * TPS && K.t >= 2 * TPS && !shotBusy()) shot("laser_fire");
+            if ((K.bolt == 0 || K.bolt == 7 || K.bolt == 12) && t0 < 30 && K.t >= 30 && !shotBusy() && getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WPPK && getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WPPKSIL) {
+                char nm[32]; snprintf(nm, sizeof nm, "laser_beam_bolt%02d", K.bolt); shot(nm); }   /* v0.3.1: the beam from the upper barrel */
             if (t0 < 3 * TPS && K.t >= 3 * TPS) {
                 DoorRecord *h = (DoorRecord *)setupGetPtrToCommandByIndex(ARKS_HATCH_PD); f32 s = SC(), p[3]; bondAuth(p);
                 f32 dx = o->prop->pos.x / s - p[0], dy = o->prop->pos.y / s - (g_CurrentPlayer->prop->pos.y / s), dz = o->prop->pos.z / s - p[2];
