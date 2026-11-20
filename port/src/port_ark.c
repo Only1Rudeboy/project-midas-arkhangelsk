@@ -509,13 +509,14 @@ s32 portArkRoomData(s32 room, s32 kind, u8 *dst, s32 len, s32 *size)
     if (size) *size = bytes;
     return 1;
 }
-static s32 s_vfixed;
+static s32 s_vfixed, s_wellLit;
 s32 portArkVtxFixed(void) { return s_vfixed; }
 s32 portArkRoomVtx(s32 room, u8 *dst, s32 len, s32 result)
 {   /* Facility / Runway rooms: vertices (host order) moved into Dam's space: absolute -> T -> minus the new origin */
     s32 lv, i;
     (void)len;
     if (!N.live || !arkSrcRoom(room, &lv) || result <= 0) return result;
+    if (room == ARK_F_BASE + 13) s_wellLit = 0;
     for (i = 0; i + 16 <= result; i += 16) {
         s16 *v = (s16 *)(dst + i); s32 o[3];
         s32 a0 = (s32)v[0] + (s32)N.sOrg[room][0], a1 = (s32)v[1] + (s32)N.sOrg[room][1], a2 = (s32)v[2] + (s32)N.sOrg[room][2], f;
@@ -525,7 +526,14 @@ s32 portArkRoomVtx(s32 room, u8 *dst, s32 len, s32 result)
                 o[0] = kArkVtxFix[f].host[0]; o[1] = kArkVtxFix[f].host[1]; o[2] = kArkVtxFix[f].host[2]; s_vfixed++;
             }
         v[0] = (s16)(o[0] - (s32)N.nOrg[room][0]); v[1] = (s16)(o[1] - (s32)N.nOrg[room][1]); v[2] = (s16)(o[2] - (s32)N.nOrg[room][2]);
+        /* v0.2.9: the stock F13 well darkens towards the (now open) cap; its upper wall corners (y >= 657, the dark
+         * bands) take the well's own lit blue, so shaft 1's blue -> moss-green tint starts on the same colour */
+        if (room == ARK_F_BASE + 13 && (a0 == 72 || a0 == 200) && (a2 == -1218 || a2 == -1090) && a1 >= 657 && a1 <= 1042) {
+            u8 *c = dst + i + 12;
+            if (c[0] != ARK_SHAFT_BLUE_R || c[1] != ARK_SHAFT_BLUE_G || c[2] != ARK_SHAFT_BLUE_B) { c[0] = ARK_SHAFT_BLUE_R; c[1] = ARK_SHAFT_BLUE_G; c[2] = ARK_SHAFT_BLUE_B; s_wellLit++; }
+        }
     }
+    if (room == ARK_F_BASE + 13) printf(ARK ": F13 well: %d upper vertices lit (stock dark bands -> blue %d %d %d)\n", s_wellLit, ARK_SHAFT_BLUE_R, ARK_SHAFT_BLUE_G, ARK_SHAFT_BLUE_B);
     return result;
 }
 /* DL masks: stock triangles cut out (the platform's terrain patch, the vent cap, the Runway rock inside the Facility

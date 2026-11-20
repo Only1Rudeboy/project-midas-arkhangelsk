@@ -108,7 +108,7 @@ static struct {
 
 static s32 s_doorsSkipped[4], s_doorPd[160], s_nDoorPd;
 extern stagesetup g_CurrentSetup;
-static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; } HF;   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
+static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; f32 ylo, yhi; } HF;   /* ylo / yhi: model bottom / top below / above the origin (live) */   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 static s32 s_hatchSeated;
 void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_hatchSeated = 0; portArkMusicReset(); }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
@@ -325,19 +325,45 @@ static void hatchClearHole(DoorRecord *h)
     printf(ARK ": laser plate: hole is clear, plate sliding onto the ledge\n");
 }
 
-/* The Train hatch's origin sits ~4.5 below PT (the old recess). With the recess
- * masked, that leaves the plate sunk in the hole and a rim gap that z-fights
- * with the steel lip / Dam sky. Seat it on the moss from the start, covering
- * the hole; the slide then only moves +X, same height. */
+/* v0.2.9 (Rudi): the plate's TOP lies coplanar with the ledge moss (y = PT) and it fills the hole exactly (the
+ * hatch is scaled to the F13 well section, no overlap onto the moss), so bolted it is flush - no pit, no lip.
+ * The model's own vertical extent (bbox through its matrix) gives the origin height; the slide then lifts it by
+ * its thickness so it comes to rest lying ON the moss (bottom = PT). */
+extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
 static const s32 s_boltDbg = 1;
+static void hatchExtent(DoorRecord *h, f32 lo[3], f32 hi[3])
+{   /* world-space offsets of the model bbox from the origin (row vectors: world = pos + sum_i local[i] * m[i]) */
+    struct ModelRoData_BoundingBoxRecord *bb = chrobjGetBboxFromObjectRecord((ObjectRecord *)h);
+    f32 b[2][3];
+    lo[0] = lo[1] = lo[2] = 1e30f; hi[0] = hi[1] = hi[2] = -1e30f;
+    if (!bb) { lo[0] = lo[1] = lo[2] = hi[0] = hi[1] = hi[2] = 0; return; }
+    b[0][0] = bb->Bounds.xmin; b[1][0] = bb->Bounds.xmax; b[0][1] = bb->Bounds.ymin; b[1][1] = bb->Bounds.ymax; b[0][2] = bb->Bounds.zmin; b[1][2] = bb->Bounds.zmax;
+    for (s32 c = 0; c < 8; c++) {
+        f32 l[3] = { b[c & 1][0], b[(c >> 1) & 1][1], b[(c >> 2) & 1][2] };
+        for (s32 k = 0; k < 3; k++) {
+            f32 w = l[0] * h->mtx.m[0][k] + l[1] * h->mtx.m[1][k] + l[2] * h->mtx.m[2][k];
+            if (w < lo[k]) lo[k] = w;
+            if (w > hi[k]) hi[k] = w;
+        }
+    }
+}
 static void hatchSeatFlush(void)
 {
     DoorRecord *h = door(ARKS_HATCH_PD);
-    f32 sc, ty, dy;
+    f32 sc, ty, dy, lo[3], hi[3];
     if (s_hatchSeated || !h || !h->prop || HF.state != 0) return;
     sc = get_room_data_float2();
-    ty = (ARK_PT + 1.5f) * sc;
+    hatchExtent(h, lo, hi);
+    HF.ylo = lo[1]; HF.yhi = hi[1];
+    ty = ARK_PT * sc - hi[1];   /* top = PT: coplanar with the moss */
     dy = ty - h->runtime_pos.y;
+    printf(ARK ": laser plate: model extent x %.2f..%.2f y %.2f..%.2f z %.2f..%.2f (auth, from the origin), size %.2f x %.2f, thick %.2f (hole %.2f x %.2f)\n",
+           lo[0] / sc, hi[0] / sc, lo[1] / sc, hi[1] / sc, lo[2] / sc, hi[2] / sc, (hi[0] - lo[0]) / sc, (hi[2] - lo[2]) / sc, (hi[1] - lo[1]) / sc,
+           2.0f * ARK_HOLE_X, 2.0f * ARK_HOLE_Z);
+    {   /* the plate footprint against the hole (centre and size) */
+        f32 cx = (h->runtime_pos.x + 0.5f * (lo[0] + hi[0])) / sc, cz = (h->runtime_pos.z + 0.5f * (lo[2] + hi[2])) / sc;
+        printf(ARK ": laser plate: footprint centre %.2f %.2f (hole %.2f %.2f)\n", cx, cz, ARK_PLAT_X, ARK_PLAT_Z);
+    }
     for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = h->mtx.m[i][j];
     hatchPlace(h, h->runtime_pos.x, ty, h->runtime_pos.z);
     for (s32 b = 0; b < 20; b++) {
@@ -366,7 +392,7 @@ static void hatchSeatFlush(void)
      * frame (seen at the bolt spots). Laser / bullet hits test the model, not this prism. */
     if (h->ptr_allocated_collisiondata_block) h->ptr_allocated_collisiondata_block->edges = 0;
     s_hatchSeated = 1;
-    printf(ARK ": laser plate: seated flush on the ledge (y %.1f, lifted %.1f), no collision prism\n", ty / sc, dy / sc);
+    printf(ARK ": laser plate: seated flush, top at %.2f (ledge %.1f), origin y %.2f, moved %+.2f, no collision prism\n", (ty + HF.yhi) / sc, ARK_PT, ty / sc, dy / sc);
 }
 /* v0.2.8 plate push: the plate (26.4 square, = the F13 well + 0.8 per edge) is unlatched (small lift, catch
  * sound), slides away from Bond along the dominant axis (heavy slide sound), settles on the moss (thud). */
@@ -400,7 +426,7 @@ static void hatchStartSlide(const char *why)
     for (s32 i = 0; i < 3; i++) for (s32 j = 0; j < 3; j++) HF.rot[i][j] = h->mtx.m[i][j];
     HF.x0 = h->runtime_pos.x; HF.y0 = h->runtime_pos.y; HF.z0 = h->runtime_pos.z;
     HF.x1 = HF.x0 + ox * sc; HF.z1 = HF.z0 + oz * sc;   /* relative: the door origin is the hinge edge, not the centre */
-    HF.y1 = HF.y0;
+    HF.y1 = ARK_PT * sc - HF.ylo;   /* v0.2.9: at rest lying on the moss (bottom = PT) */
     HF.ticks = 0; HF.cleared = 0; HF.state = 1;
     hatchSfx(TRAIN_SLIDE_DOOR_CATCH_SFX);
     printf(ARK ": laser plate: push (%s) from Bond %.1f %.1f - unlatch, slide %+.1f %+.1f onto the ledge\n", why, bx, bz, ox, oz);
@@ -421,7 +447,8 @@ static void hatchSlideTick(s32 dt)
     else { u = 1; lift = 1.0f - sm((HF.ticks - HS_LIFT_T - HS_SLIDE_T) / (f32)HS_SETTLE_T); }
     x = HF.x0 + (HF.x1 - HF.x0) * u;
     z = HF.z0 + (HF.z1 - HF.z0) * u;
-    y = HF.y0 + (HF.y1 - HF.y0) * u + HS_LIFT * sc * lift;
+    /* v0.2.9: unlatch = lift out of the hole to above the moss, slide over it, settle onto it (bottom = PT) */
+    y = HF.y0 + (HF.y1 - HF.y0) * (HF.ticks < HS_LIFT_T ? lift : 1.0f) + HS_LIFT * sc * lift;
     hatchPlace(h, x, y, z);
     if ((HF.ticks / 8) != (t0 / 8)) printf(ARK ": plate slide t=%d pos %.2f %.2f %.2f\n", HF.ticks, x / sc, y / sc, z / sc);
     /* the hole counts as open (portal, drop) once the plate is half off it */
@@ -457,6 +484,8 @@ s32 portArkHatchPush(void)
     if (HF.state == 0) hatchStartSlide("scripted");
     return HF.state;
 }
+/* v0.2.9: the plate model's bottom / top relative to its origin (auth), for the test's flush checks */
+s32 portArkHatchExtentY(f32 *lo, f32 *hi) { f32 sc = get_room_data_float2(); if (lo) *lo = HF.ylo / sc; if (hi) *hi = HF.yhi / sc; return s_hatchSeated; }
 s32 portArkHatchIsOpen(void) { return portArkLive() && hatchOpen(); }
 
 static void startRide(s32 st, const f32 a[3], const f32 b[3], const char *what)
@@ -893,7 +922,6 @@ void portArkRtTick(void)
  * platform's hole). Now, like the SurBunk grate: it falls flat and straight down shaft 1 with the stock prop gravity,
  * colliding with nothing, and lies on the vent floor (Facility 13) under the shaft. Driven from objTick's projectile
  * branch (propobj.c, next to portSurbunkGrateFlight). */
-extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
 extern void projectileFree(Projectile *projectile);
 extern f32 g_GlobalTimerDelta;
 s32 portArkHatchFlight(ObjectRecord *obj)
@@ -1124,7 +1152,7 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
     s32 d;
     if (gas) {
         /* Hall south of the tanks, facing north, before mines are placed. */
-        f32 x = 1920.0f, y = -6725.6f + 40.0f, z = -1220.0f, fl;
+        f32 x = 1920.0f, y = ((f32)ARK_DY) + 40.0f, z = -1220.0f, fl;
         sc = get_room_data_float2();
         t = tileBelow(x, y, z, NULL);
         if (!t) {

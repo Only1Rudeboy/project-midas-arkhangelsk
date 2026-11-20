@@ -92,6 +92,8 @@ static void lg(const char *fmt, ...)
     printf("arkcheck: %s\n", b);
     if (K.log) { fprintf(K.log, "[%6.1fs] %s\n", K.total / (f32)TPS, b); fflush(K.log); }
 }
+extern s32 portArkHatchExtentY(f32 *lo, f32 *hi);
+extern s32 portArkHatchSlideState(f32 *x, f32 *y, f32 *z, s32 *ticks);
 static void issue(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void issue(const char *fmt, ...)
 {
@@ -483,8 +485,8 @@ static s32 filmSceneTick(void)
     }
     switch (K.sub) {
     case 10:
-        if (!placeAt(2061.4f, -6725.6f + 40.0f, -1032.8f, NULL))
-            placeAt(1920.0f, -6725.6f + 40.0f, -1220.0f, NULL);
+        if (!placeAt(2061.4f, ((f32)ARK_DY) + 40.0f, -1032.8f, NULL))
+            placeAt(1920.0f, ((f32)ARK_DY) + 40.0f, -1220.0f, NULL);
         portArkSceneTestPlantMines(4);
         if (!portArkSceneHasEvent("mines_done")) {
             /* one tick for the scene driver to log mines_done */
@@ -661,7 +663,13 @@ void portArkCheckTick(void)
     case P_LASER: {
         if (K.sub == 0) {
             if (K.t < 30) return;
-            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z); shot("plate_bolted"); K.sub = 20; K.bolt = 0; K.t = 0; return;
+            face(ARK_PLAT_X, ARK_PT, ARK_PLAT_Z);
+            {   /* v0.2.9: bolted = flush: the plate top coplanar with the ledge moss */
+                f32 lo, hi, px, py, pz; s32 seated = portArkHatchExtentY(&lo, &hi); portArkHatchSlideState(&px, &py, &pz, NULL);
+                lg("plate: bolted top %.3f bottom %.3f (ledge %.1f), centre %.2f %.2f, seated %d", py + hi, py + lo, ARK_PT, px, pz, seated);
+                if (!seated || fabsf(py + hi - ARK_PT) > 0.05f) issue("plate: bolted top %.3f, expected %.1f (flush with the moss)", py + hi, ARK_PT);
+            }
+            shot("plate_bolted"); K.sub = 20; K.bolt = 0; K.t = 0; return;
         }
         if (shotBusy()) return;
         if (K.sub == 20) {   /* v0.2.8 negative test: use/B on the still-bolted plate must do nothing */
@@ -781,7 +789,9 @@ void portArkCheckTick(void)
                 f32 off = sqrtf((hx - ARK_PLAT_X) * (hx - ARK_PLAT_X) + (hz - ARK_PLAT_Z) * (hz - ARK_PLAT_Z));
                 lg("plate: at rest %.2f %.2f %.2f (%.1f off the hole centre, %d slide frames)", hx, hy, hz, off, K.slideShots);
                 if (off < 26.0f) issue("plate: rests only %.1f from the hole centre (needs >= 26 to clear the hole)", off);
-                if (fabsf(hy - (ARK_PT + 1.5f)) > 0.6f) issue("plate: rest height %.2f, expected %.2f (on the moss)", hy, ARK_PT + 1.5f);
+                { f32 lo, hi; portArkHatchExtentY(&lo, &hi);   /* v0.2.9: lying ON the moss: bottom = PT */
+                  lg("plate: at rest bottom %.3f top %.3f (ledge %.1f)", hy + lo, hy + hi, ARK_PT);
+                  if (fabsf(hy + lo - ARK_PT) > 0.05f) issue("plate: rest bottom %.3f, expected %.1f (lying flat on the moss)", hy + lo, ARK_PT); }
                 if (!portArkHatchIsOpen()) issue("plate: at rest but the hole is not open");
                 shot("plate_open_after"); K.sub = 3; K.t = 0; return;
             }
@@ -899,11 +909,11 @@ void portArkCheckTick(void)
         case 8:
             if (shotBusy()) return;
             /* belt crouch-through both ways (Facility hall <-> Runway hut via F70 loft) + interior views */
-            if (!placeAt(1566.0f, -6701.0f + 20.0f, -1220.0f, NULL)) { issue("belt: no floor at hall mouth"); next(P_BACK); return; }
+            if (!placeAt(1566.0f, -6701.0f + ARK_V029_DY + 20.0f, -1220.0f, NULL)) { issue("belt: no floor at hall mouth"); next(P_BACK); return; }
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);  /* CROUCH_SQUAT */
             K.walkT = 0; K.wp = 0; K.sub = 19; K.t = 0; lg("belt: crouched at hall mouth, room %d", bondRoom()); return;
         case 19:   /* hall mouth, looking into the tunnel */
-            face(1572.0f, -6668.0f, -1330.0f);
+            face(1572.0f, (-6668.0f + ARK_V029_DY), -1330.0f);
             if (K.t < 40) return;
             shot("belt_hall_mouth"); K.sub = 20; K.t = 0; return;
         case 20: { /* walk to mid-tunnel */
@@ -911,17 +921,17 @@ void portArkCheckTick(void)
             s32 w;
             if (shotBusy()) return;
             w = walkPath(kMid, 2, 15 * TPS);
-            if (w < 0) { issue("belt: did not reach mid-tunnel (room %d, wp %d)", bondRoom(), K.wp); placeAt(1570, -6701+20, -1311, NULL); w = 1; }
+            if (w < 0) { issue("belt: did not reach mid-tunnel (room %d, wp %d)", bondRoom(), K.wp); placeAt(1570, -6701+ARK_V029_DY+20, -1311, NULL); w = 1; }
             if (!w) return;
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
             K.sub = 21; K.t = 0; K.wp = 0; return; }
         case 21:   /* mid-tunnel, looking toward the hut */
-            face(1578.0f, -6678.0f, -1345.0f);
+            face(1578.0f, (-6678.0f + ARK_V029_DY), -1345.0f);
             if (K.t < 40) return;
             shot("belt_mid_to_hut"); K.sub = 22; K.t = 0; return;
         case 22:   /* mid-tunnel, looking toward the hall */
             if (shotBusy()) return;
-            face(1566.0f, -6678.0f, -1278.0f);
+            face(1566.0f, (-6678.0f + ARK_V029_DY), -1278.0f);
             if (K.t < 40) return;
             shot("belt_mid_to_hall"); K.sub = 23; K.t = 0; K.walkT = 0; K.wp = 0; return;
         case 23: { /* through to the hut mouth, look back into the tunnel */
@@ -929,12 +939,12 @@ void portArkCheckTick(void)
             s32 w;
             if (shotBusy()) return;
             w = walkPath(kOut, 2, 15 * TPS);
-            if (w < 0) { issue("belt: did not reach hut mouth (room %d, wp %d)", bondRoom(), K.wp); placeAt(1578, -6702+20, -1348, NULL); w = 1; }
+            if (w < 0) { issue("belt: did not reach hut mouth (room %d, wp %d)", bondRoom(), K.wp); placeAt(1578, -6702+ARK_V029_DY+20, -1348, NULL); w = 1; }
             if (!w) return;
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
             K.sub = 24; K.t = 0; return; }
         case 24:
-            face(1566.0f, -6678.0f, -1278.0f);
+            face(1566.0f, (-6678.0f + ARK_V029_DY), -1278.0f);
             if (K.t < 40) return;
             shot("belt_hut_mouth"); K.sub = 25; K.t = 0; K.walkT = 0; K.wp = 0; return;
         case 25: { /* finish Facility->hut */
@@ -952,7 +962,7 @@ void portArkCheckTick(void)
             if (shotBusy()) return;
             while (g_CurrentPlayer->crouchpos > 0) currentPlayerAdjustCrouchPos(-1);
             w = walkPath(kBeltIn, 5, 25 * TPS);
-            if (w < 0) { issue("belt: crouch-through hut->Facility failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1566, -6701+20, -1220, NULL); }
+            if (w < 0) { issue("belt: crouch-through hut->Facility failed (room %d, wp %d)", bondRoom(), K.wp); placeAt(1566, -6701+ARK_V029_DY+20, -1220, NULL); }
             if (w) { lg("belt: hut->Facility OK room %d (%d ticks)", bondRoom(), K.walkT); K.sub = 27; K.t = 0; }
             return; }
         case 27:
@@ -1037,9 +1047,9 @@ void portArkCheckTick(void)
     case P_SCENE: {
         s32 r;
         if (K.sub == 0) {
-            if (!placeAt(1920.0f, -6725.6f + 40.0f, -1220.0f, NULL))
+            if (!placeAt(1920.0f, ((f32)ARK_DY) + 40.0f, -1220.0f, NULL))
                 issue("scene test: no floor in the gas hall");
-            face(2061.4f, -6700.0f, -1032.8f);
+            face(2061.4f, (-6700.0f + ARK_V029_DY), -1032.8f);
             stopCheck("gas hall (scene test)", 2);
             shot("scene_gashall"); K.sub = 10; K.t = 0; return;
         }
@@ -1053,7 +1063,7 @@ void portArkCheckTick(void)
             "kill_guard", "player_death", "timed_mine"
         };
         if (K.sub == 0) {
-            if (!placeAt(1920.0f, -6725.6f + 40.0f, -1220.0f, NULL))
+            if (!placeAt(1920.0f, ((f32)ARK_DY) + 40.0f, -1220.0f, NULL))
                 issue("scene fail test: no floor in the gas hall");
             portArkSceneTestPlantMines(4);
             K.sub = 1; K.t = 0; K.tank = 0; return;

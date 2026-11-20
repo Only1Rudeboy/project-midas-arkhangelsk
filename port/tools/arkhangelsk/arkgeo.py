@@ -20,7 +20,16 @@ DAM_YMIN = -8455.0
 F_YMAX, F_YMIN = 1042.0, -1266.0
 PT0 = -6255.0; SLAB0 = 8.0                         # v0.2.1: ledge top (stock); SLAB0 keeps v0.2's vent depth (shaft = stock vent length)
 L1 = fa * (1042.0 - 272.0)                         # shaft 1 = stock vent length (auth)
-FY = PT0 - SLAB0 - L1 - fa * F_YMAX                 # vent cap 1042 -> PT - SLAB - L1
+FY_V028 = PT0 - SLAB0 - L1 - fa * F_YMAX            # v0.2.8: vent cap 1042 -> PT - SLAB - L1 (6.34 tiles: a cut tile at the top)
+# v0.2.9 (Rudi): shaft 1 = exactly 6 texture-671 tiles (stock band 128 fac each), cap -> plate; Facility + Runway rise
+# rigidly by DY_V029 (= the old 8.0 slab + 2 fac); the stock well's tile phase at the cap is a tile boundary
+SHAFT_TILES = 6
+BAND = fa * 128.0
+FY = PT0 - SHAFT_TILES * BAND - fa * F_YMAX
+DY_V029 = FY - FY_V028
+import os as _os
+SHAFT_BLUE = (165, 205, 213)                        # stock F13 well, lit band (texture 671 x this = the Facility blue)
+SHAFT_GREEN = tuple(int(c) for c in (_os.environ.get('GE_ARK_SHAFT_GREEN') or '140,185,140').split(','))
 def TF(p): return (AX + fa * (p[0] - FSX), FY + fa * p[1], AZ + fa * (p[2] - FSZ))
 # ---- Runway: door hole bottom centre R_O == Facility doorway bottom centre F_O (no rotation)
 F_O = (9615.5, -577.0, -6234.0)
@@ -45,7 +54,8 @@ TRA_S = 20.0 / 14.0
 # v0.2.8: the hole is opened to the F13 well section (24.79 square); the plate covers it with 0.8
 # over each edge: per-axis scale of the Train hatch (14 x 13 in x / z), thickness keeps TRA_S
 WELL = 128.0 * (SD / SF)
-TRA_SX, TRA_SY, TRA_SZ = (WELL + 1.6) / 14.0, TRA_S, (WELL + 1.6) / 13.0
+# v0.2.9 (Rudi): the plate fills the hole exactly (no 0.8 over the moss) so its top can lie coplanar with the ledge
+TRA_SX, TRA_SY, TRA_SZ = WELL / 14.0, TRA_S, WELL / 13.0
 TRA_C = (-2256.0, 28.0, -8.5)
 HATCH_LIFT = 0.5
 CAPY = TF((0, F_CAP[4], 0))[1]                      # shaft 1 bottom (host y of the vent cap)
