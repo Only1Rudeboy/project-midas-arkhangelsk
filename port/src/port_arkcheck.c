@@ -1259,7 +1259,7 @@ static void facendSpec(void)
                     if (!bad) lg("facend: both gallery soldiers down (Alec %d, player %d)",
                                  portArkFacendGalleryRealKills(), portArkFacendGalleryPlayerKills());
                 }
-                facendLook(0, "facend_railing_fall");
+                facendLook(3, "facend_railing_fall");
                 lg("facend: holding 1.5 s on the railing fall");
                 K.wp = 1; K.t2 = K.t; return;
             }

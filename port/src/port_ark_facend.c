@@ -184,11 +184,13 @@ static const u8 kAiFight[] = {
 /* Two ranks of 6. +along is into the room (away from the glass), so a positive
  * pull stands the rank toward the panes. The back rank is shifted half a
  * spacing toward the wider side of the floor (s_layStag is +0.5 or -0.5).
- * Ourumov (slot 0) stands one gap behind the back rank. */
+ * Ourumov (slot 0) is not on that line: pad 159 is the lab bench, so he is
+ * placed behind it or at one end by placeOurumov. */
 static f32 s_layStag;
+static f32 s_ouruAcross, s_ouruAlong;
 static void glassSlot(s32 i, f32 spacing, f32 gap, f32 pull, f32 *across, f32 *along)
 {
-    if (i <= 0) { *across = 0.0f; *along = -pull + gap + gap; return; }
+    if (i <= 0) { *across = s_ouruAcross; *along = s_ouruAlong; return; }
     if (i <= 6) {
         *across = ((f32)(i - 1) - 2.5f) * spacing;
         *along = -pull;
@@ -1529,23 +1531,60 @@ static s32 furnitureType(u8 type)
     }
 }
 
-static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld, f32 rad)
+/* Oriented footprint of a prop, in world units. The lab bench on pad 159 is
+ * long and narrow; a circle around its centre reaches Ourumov when he is
+ * already off the bench. Columns shorter than 2 are a unit rotation and the
+ * model scale is applied. Longer columns already include it. */
+static s32 propBoxHits(ObjectRecord *o, f32 xAuth, f32 zAuth, f32 floorWorld)
+{
+    ModelRoData_BoundingBoxRecord *bb;
+    f32 s = sc(), scale, alen, zlen, mx, mz;
+    f32 ax, az, zx, zz, xmin, xmax, zmin, zmax;
+    f32 cx, cz, hx, hz, px, pz, lx, lz, ul, vl;
+    if (!o || !o->model || !o->model->obj || !o->prop) return 0;
+    if (fabsf(o->prop->pos.y - floorWorld) > 180.0f) return 0;
+    bb = chrobjGetBboxFromObjectRecord(o);
+    if (!bb) return 0;
+    scale = o->model->scale;
+    if (!(scale == scale) || scale < 0.01f) scale = 1.0f;
+    ax = o->mtx.m[0][0];
+    az = o->mtx.m[0][2];
+    zx = o->mtx.m[2][0];
+    zz = o->mtx.m[2][2];
+    alen = sqrtf(ax * ax + az * az);
+    zlen = sqrtf(zx * zx + zz * zz);
+    if (alen < 0.05f || zlen < 0.05f) return 0;
+    mx = (alen < 2.0f) ? scale / alen : 1.0f;
+    mz = (zlen < 2.0f) ? scale / zlen : 1.0f;
+    ax *= mx;
+    az *= mx;
+    zx *= mz;
+    zz *= mz;
+    xmin = bb->Bounds.xmin;
+    xmax = bb->Bounds.xmax;
+    zmin = bb->Bounds.zmin;
+    zmax = bb->Bounds.zmax;
+    cx = o->prop->pos.x + ax * (xmin + xmax) * 0.5f + zx * (zmin + zmax) * 0.5f;
+    cz = o->prop->pos.z + az * (xmin + xmax) * 0.5f + zz * (zmin + zmax) * 0.5f;
+    ul = sqrtf(ax * ax + az * az);
+    vl = sqrtf(zx * zx + zz * zz);
+    if (ul < 0.001f || vl < 0.001f) return 0;
+    hx = fabsf(xmax - xmin) * 0.5f * ul + 8.0f * s;
+    hz = fabsf(zmax - zmin) * 0.5f * vl + 8.0f * s;
+    px = xAuth * s - cx;
+    pz = zAuth * s - cz;
+    lx = (px * ax + pz * az) / ul;
+    lz = (px * zx + pz * zz) / vl;
+    return fabsf(lx) <= hx && fabsf(lz) <= hz;
+}
+
+static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld)
 {
     s32 i;
-    f32 s = sc();
-    if (rad < 1.0f) rad = 1.0f;
     for (i = 0; i < 900; i++) {
         PropDefHeaderRecord *h = (PropDefHeaderRecord *)setupGetPtrToCommandByIndex(i);
-        ObjectRecord *o;
-        PropRecord *p;
-        f32 dx, dz;
         if (!h || !furnitureType(h->type)) continue;
-        o = (ObjectRecord *)h;
-        p = o->prop;
-        if (!propInPool(p)) continue;
-        dx = p->pos.x / s - xAuth;
-        dz = p->pos.z / s - zAuth;
-        if (dx * dx + dz * dz < rad * rad && fabsf(p->pos.y - floorWorld) < 180.0f) return 1;
+        if (propBoxHits((ObjectRecord *)h, xAuth, zAuth, floorWorld)) return 1;
     }
     return 0;
 }
@@ -1631,7 +1670,7 @@ static s32 layoutFits(s32 desk)
         f32 x, z;
         slotAt(i, &x, &z);
         if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) return 0;
-        if (desk && furnitureAt(x, z, s_layFloor, 45.0f)) return 0;
+        if (desk && furnitureAt(x, z, s_layFloor)) return 0;
     }
     return 1;
 }
@@ -1708,7 +1747,7 @@ static void nudgeTowardCentre(void)
             f32 x, z, at;
             slotAt(i, &x, &z);
             if (onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)
-                && !furnitureAt(x, z, s_layFloor, 45.0f) && !nearOtherSlot(i, x, z)) {
+                && !furnitureAt(x, z, s_layFloor) && !nearOtherSlot(i, x, z)) {
                 ok = 1;
                 break;
             }
@@ -1732,6 +1771,28 @@ static void nudgeTowardCentre(void)
                    i, s_nudgeAcross[i], s_nudgeAlong[i]);
         }
     }
+}
+
+/* Pad 159 is the lab bench. Behind it (positive along) the room-198 floor
+ * continues for about 50 auth. Beside it, the bench ends near across ±60. */
+static void placeOurumov(void)
+{
+    static const f32 kSide[] = { 0.0f, 0.0f, 0.0f, 0.0f, 60.0f, -60.0f, 70.0f, -70.0f, 60.0f, -60.0f };
+    static const f32 kAlong[] = { 50.0f, 55.0f, 45.0f, 60.0f, 10.0f, 10.0f, 0.0f, 0.0f, 40.0f, 40.0f };
+    s32 n;
+    s_ouruAcross = 0.0f;
+    s_ouruAlong = 50.0f;
+    for (n = 0; n < 10; n++) {
+        f32 x = s_layPx + s_layRx * kSide[n] + s_layIx * kAlong[n];
+        f32 z = s_layPz + s_layRz * kSide[n] + s_layIz * kAlong[n];
+        if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) continue;
+        if (furnitureAt(x, z, s_layFloor)) continue;
+        s_ouruAcross = kSide[n];
+        s_ouruAlong = kAlong[n];
+        printf(FE ": glass Ourumov spot across %.0f along %.0f\n", s_ouruAcross, s_ouruAlong);
+        return;
+    }
+    printf(FE ": glass Ourumov has no floor behind or beside the bench\n");
 }
 
 static void chooseGlassLayout(void)
@@ -1760,6 +1821,7 @@ static void chooseGlassLayout(void)
            s_layWx, s_layWz, s_layIx, s_layIz, s_layRx, s_layRz,
            pd->pos.x, pd->pos.y, pd->pos.z, s_layPx, s_layPz, s_layRoom, s_layFloor);
     alignFloorAxis();
+    placeOurumov();
     /* Widest spacing, then the pull closest to the glass, then a desk-clear
      * layout before one that stands in a prop. */
     for (pass = 1; pass >= 0 && !s_layOk; pass--) {
@@ -1842,7 +1904,7 @@ s32 portArkFacendGlassAudit(char *why, s32 cap)
         if (!S.glass[i] || !S.glass[i]->prop) continue;
         ax = S.glass[i]->prop->pos.x / s;
         az = S.glass[i]->prop->pos.z / s;
-        if (furnitureAt(ax, az, s_layFloor, 45.0f)) {
+        if (furnitureAt(ax, az, s_layFloor)) {
             snprintf(why, (size_t)cap, "slot %d overlaps a prop (spacing %.0f pull %.0f side %.0f rot %.0f)",
                      i, s_laySp, s_layPull, s_laySide, s_layRot);
             return 1;
@@ -2313,11 +2375,52 @@ s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32
     s32 i, saw = 0;
     /* The glass room is the upper floor (pad 159, y 50). Standing on the
      * bottling floor (y -510) and looking up at it frames the gallery slab. */
-    if (which != 0) {
+    if (which == 3) {
+        /* Railing fall. Look at the landing in room 204 and stand on the
+         * bottling floor so the drop sits in the middle of the frame. */
+        PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
+        if (!gal) return 0;
+        lookX = gal->pos.x / s;
+        lookY = gal->pos.y / s;
+        lookZ = gal->pos.z / s;
+        if (S.galPinOk[0] || S.galPinOk[1]) {
+            lookX = lookY = lookZ = 0;
+            for (i = 0; i < 2; i++) if (S.galPinOk[i]) {
+                lookX += S.galPin[i].x; lookY += S.galPin[i].y; lookZ += S.galPin[i].z; saw++;
+            }
+            lookX = (lookX / (f32)saw) / s;
+            lookY = (lookY / (f32)saw) / s;
+            lookZ = (lookZ / (f32)saw) / s;
+        }
+        if (door) {
+            dx = door->pos.x / s - lookX;
+            dz = door->pos.z / s - lookZ;
+            len = sqrtf(dx * dx + dz * dz);
+            if (len < 1.0f) { dx = 1.0f; dz = 0.0f; len = 1.0f; }
+            dx /= len; dz /= len;
+            sx = lookX + dx * 140.0f;
+            sz = lookZ + dz * 140.0f;
+            if (feet) *feet = door->pos.y / s;
+            lookY = (lookY + door->pos.y / s) * 0.5f;
+        } else {
+            sx = lookX;
+            sz = lookZ + 140.0f;
+            if (feet) *feet = lookY;
+        }
+    } else if (which != 0) {
         ObjectRecord *pane = NULL;
+        ObjectRecord *rb = S.pane[1];
+        ObjectRecord *rc = S.pane[2];
         if (!gl) return 0;
-        for (i = 0; i < 3; i++) if (S.pane[i] && S.pane[i]->prop) { pane = S.pane[i]; break; }
-        /* which 1 frames the formation (the placed slots). which 2 frames the panes. */
+        /* The left pane is black. The right clear one is whichever of 311/312
+         * sits further along the rank. */
+        if (rb && rb->prop && rc && rc->prop) {
+            f32 sb = (rb->prop->pos.x / s) * s_layRx + (rb->prop->pos.z / s) * s_layRz;
+            f32 scv = (rc->prop->pos.x / s) * s_layRx + (rc->prop->pos.z / s) * s_layRz;
+            pane = (scv >= sb) ? rc : rb;
+        } else if (rc && rc->prop) pane = rc;
+        else if (rb && rb->prop) pane = rb;
+        /* which 1 frames the formation through that pane. which 2 frames the panes. */
         if (which == 1 && S.nGlass > 0 && S.glass[1] && S.glass[1]->prop) {
             lookX = lookY = lookZ = 0;
             for (i = 1; i < S.nGlass; i++) if (S.glass[i] && S.glass[i]->prop) {
@@ -2334,15 +2437,26 @@ s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32
             lookZ = pane ? pane->prop->pos.z / s : gl->pos.z / s;
             lookY = gl->pos.y / s + (which == 2 ? 35.0f : 20.0f);
         }
-        dx = fl ? fl->pos.x / s - lookX : -1.0f;
-        dz = fl ? fl->pos.z / s - lookZ : 0.0f;
-        len = sqrtf(dx * dx + dz * dz);
-        if (len < 1.0f) { dx = -1.0f; dz = 0.0f; len = 1.0f; }
-        dx /= len; dz /= len;
-        back = 160.0f;
-        sx = lookX + dx * back;
-        sz = lookZ + dz * back;
-        if (feet) *feet = gl->pos.y / s;
+        if (which == 1 && pane && pane->prop) {
+            /* Past the clear pane, on the bottling side, looking back at the ranks. */
+            dx = pane->prop->pos.x / s - lookX;
+            dz = pane->prop->pos.z / s - lookZ;
+            len = sqrtf(dx * dx + dz * dz);
+            if (len < 1.0f) { dx = -s_layIx; dz = -s_layIz; len = 1.0f; }
+            dx /= len; dz /= len;
+            sx = pane->prop->pos.x / s + dx * 70.0f;
+            sz = pane->prop->pos.z / s + dz * 70.0f;
+        } else {
+            dx = fl ? fl->pos.x / s - lookX : -1.0f;
+            dz = fl ? fl->pos.z / s - lookZ : 0.0f;
+            len = sqrtf(dx * dx + dz * dz);
+            if (len < 1.0f) { dx = -1.0f; dz = 0.0f; len = 1.0f; }
+            dx /= len; dz /= len;
+            back = 160.0f;
+            sx = lookX + dx * back;
+            sz = lookZ + dz * back;
+        }
+        if (feet) *feet = (which == 1 && fl) ? fl->pos.y / s : gl->pos.y / s;
     } else {
         /* Pad 124 is on the bottling floor. Stand and look are both world/s
          * (auth). A soldier still up at the door must not donate his world
