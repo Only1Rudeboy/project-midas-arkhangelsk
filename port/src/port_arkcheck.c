@@ -1160,25 +1160,41 @@ static void facendSpec(void)
             finish("facend seal");
         }
         return;
-    case 2: /* Alec's dialog needs Bond in the bottling room (his pad 124) */
+    case 2: /* let Alec finish the walk from pad 131 to pad 124, then stand in front of him */
         if (!K.wp) {
-            PadRecord *pd = g_CurrentSetup.pads ? &g_CurrentSetup.pads[PORT_ARK_FE_PAD_BASE + PORT_ARK_FE_PAD_ALEC] : NULL;
-            f32 s = SC();
-            if (!pd || !placeAt(pd->pos.x / s, pd->pos.y / s + 40.0f, pd->pos.z / s, NULL))
-                issue("facend: no floor at Alec's pad %d", PORT_ARK_FE_PAD_ALEC);
-            else lg("facend: Bond at Alec's pad %d for the stock dialog", PORT_ARK_FE_PAD_ALEC);
+            lg("facend: Bond stays off Alec's pad %d until he arrives (ai_18 sees Bond only after that walk)", PORT_ARK_FE_PAD_ALEC);
             K.wp = 1;
         }
-        K.sub = 3; K.t = 0;
+        if (portArkFacendAlecAtTalk() || K.t > 20 * TPS) {
+            f32 yaw = 0;
+            if (!portArkFacendAlecAtTalk())
+                lg("facend: Alec had not reached pad %d after 20 s; standing in front of the pad anyway", PORT_ARK_FE_PAD_ALEC);
+            if (!portArkFacendInFrontOfAlec(&x, &y, &z, &yaw) || !placeAt(x, y + 40.0f, z, NULL))
+                issue("facend: no floor in front of Alec");
+            else {
+                g_CurrentPlayer->vv_theta = yaw * (360.0f / 6.28318530718f);
+                lg("facend: Bond in front of Alec at %.1f %.1f %.1f, facing him", x, y, z);
+            }
+            K.sub = 3; K.t = 0; K.wp = 0;
+        }
         return;
-    case 3: /* stock ai_19, then the gallery wave */
+    case 3: /* stock ai_19, then the gallery wave. Alec's list is not touched unless the test hook fires. */
         if (portArkFacendGallerySpawned() >= PORT_ARK_FE_N_GALLERY) {
             if (!portArkFacendGalleryAllNew()) issue("facend: a gallery soldier was already in the level");
             else lg("facend: %d new gallery soldiers", portArkFacendGallerySpawned());
             K.sub = 4; K.t = 0; return;
         }
+        if (!K.wp && K.t > 30 * TPS && portArkFacendPhase() < PORT_ARK_FE_GALLERY) {
+            char why[400];
+            portArkFacendAlecWhy(why, (s32)sizeof why);
+            lg("facend: no dialog after 30 s — %s", why);
+            if (portArkFacendTestJumpDialog()) lg("facend: test hook jumped Alec to ai_19");
+            K.wp = 1;
+        }
         if (K.t > 240 * TPS) {
-            issue("facend: gallery wave did not spawn (phase %d) — Alec's dialog may not have reached Fate", portArkFacendPhase());
+            char why[400];
+            portArkFacendAlecWhy(why, (s32)sizeof why);
+            issue("facend: gallery wave did not spawn (phase %d). %s", portArkFacendPhase(), why);
             finish("facend gallery");
         }
         return;
