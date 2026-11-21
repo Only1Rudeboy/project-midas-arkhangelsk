@@ -552,6 +552,15 @@ static void finish(const char *why)
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
+    if (K.facend) {
+        /* One result, then leave. A later stage chain or title relaunch
+         * otherwise starts the whole bottling run a second time. */
+        extern void portRenderThreadShutdown(void);
+        extern void exit(int);
+        fflush(stdout);
+        portRenderThreadShutdown();
+        exit(K.quit);
+    }
 }
 /* v0.3: the part's stock start loadout was credited on arrival (portArkArrived bit lv; items in the inventory) */
 extern s32 portArkArrived(void);
@@ -1235,6 +1244,10 @@ static void facendSpec(void)
             s32 i, bad = 0;
             for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++) {
                 s32 k = portArkFacendGalleryKiller(i);
+                if (!portArkFacendGalleryFired(i)) {
+                    issue("facend: gallery soldier %d never fired", i);
+                    bad = 1;
+                } else lg("facend: gallery soldier %d fired", i);
                 if (k == 1) lg("facend: gallery soldier %d killed by Alec", i);
                 else if (k == 2) lg("facend: gallery soldier %d killed by the player", i);
                 else { issue("facend: gallery soldier %d died with no recorded shot", i); bad = 1; }

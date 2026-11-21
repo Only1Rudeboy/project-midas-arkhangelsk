@@ -6832,6 +6832,9 @@ s32 sub_GAME_7F02D630(ChrRecord *self, GUNHAND hand, coord3d *arg2)
 */
 void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
 {
+#ifndef TARGET_N64
+    { extern void portArkFacendNoteFired(ChrRecord *self); portArkFacendNoteFired(self); }
+#endif
     PropRecord *self_prop; // 644
     s32 phi_a2; // ?
     s32 sp27C; // stack 636

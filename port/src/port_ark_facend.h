@@ -94,6 +94,8 @@ s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32
 s32 portArkFacendGalleryRealKills(void);
 s32 portArkFacendGalleryDown(void);       /* both gallery soldiers are dead */
 s32 portArkFacendGalleryKiller(s32 i);    /* 1 Alec, 2 player, 0 none recorded */
+s32 portArkFacendGalleryFired(s32 i);     /* 1 once that soldier's gun has fired */
+void portArkFacendNoteFired(struct ChrRecord *chr);
 s32 portArkFacendGalleryPlayerKills(void);
 void portArkFacendNoteHit(struct ChrRecord *chr, s32 byPlayer);
 s32 portArkFacendWantEnglish(void);

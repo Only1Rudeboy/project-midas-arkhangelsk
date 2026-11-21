@@ -89,6 +89,9 @@ extern s32 chrGetNumFree(void);
 extern void alarmDeactivate(void);
 extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 extern s32 stanTestLineUnobstructed(StandTile **pTile, f32 p_x, f32 p_z, f32 dest_x, f32 dest_z, int cdtypes, f32 unkHeight, f32 unkA, f32 unkB, f32 unkC);
+extern f32 modelGetAnimFrame(Model *model);
+extern void modelSetAnimFrame(Model *model, f32 frame);
+extern void modelSetAnimPlaySpeed(Model *model, f32 animation_rate, f32 startframe);
 
 #define FE "ark: facend"
 #define FE_PAD(n) (PORT_ARK_FE_PAD_BASE + (n))
@@ -163,13 +166,12 @@ static const u8 kAiFight[] = {
     ai_list_end
 };
 
-/* auth offsets from the glass-room floor pad, 70 auth apart */
+/* Three loose rows behind the panes, seven across. Ourumov is the middle
+ * of the middle row. Units are steps, not the old 70-auth knot on the table. */
 static const s8 kGrid[PORT_ARK_FE_N_GLASS][2] = {
-    { 0, 0 }, { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 },
-    { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 },
-    { 2, 0 }, { -2, 0 }, { 2, 1 }, { 2, -1 }, { -2, 1 },
-    { -2, -1 }, { 0, 2 }, { 0, -2 }, { 1, 2 }, { -1, 2 },
-    { 2, 2 }, { -2, 2 }
+    { -3, 0 }, { -2, 0 }, { -1, 0 }, { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 },
+    { -3, 1 }, { -2, 1 }, { -1, 1 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 },
+    { -3, 2 }, { -2, 2 }, { -1, 2 }, { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 2 }
 };
 
 static struct {
@@ -178,7 +180,7 @@ static struct {
     f32 prevSide;
     s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galByPlayer, galPraised;
     s32 galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2], galHit[2];
-    s32 galPinOk[2], galPinLog[2], galStepStop[2], galSteps[2];
+    s32 galPinOk[2], galPinLog[2], galStepStop[2], galSteps[2], galFired[2], galBoost[2];
     coord3d galPin[2];
     s32 alarmOff;
     ChrRecord *gal[2];
@@ -719,6 +721,23 @@ void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
     }
 }
 
+void portArkFacendNoteFired(ChrRecord *c)
+{
+    s32 i;
+    if (!c) return;
+    for (i = 0; i < 2; i++) {
+        if (S.gal[i] != c || S.galFired[i]) continue;
+        S.galFired[i] = 1;
+        printf(FE ": tick %d gallery soldier %d fired\n", S.absT, i);
+    }
+}
+
+s32 portArkFacendGalleryFired(s32 i)
+{
+    if (i < 0 || i > 1) return 0;
+    return S.galFired[i];
+}
+
 s32 portArkFacendWantEnglish(void)
 {
     static s32 spec = -1;
@@ -984,7 +1003,9 @@ static void claimGal(ChrRecord *c, s32 i, s32 isNew)
     c->speedrating = 80;
     c->maxdamage = 8.0f;
     c->alertness = 255;
-    arm(c, PROP_CHRKALASH, ITEM_AK47);
+    /* One-handed: the crouched rifle clip's shot frames sit past the pose
+     * Alec kills them in. The pistol kneel reaches its shot. */
+    arm(c, PROP_CHRWPPK, ITEM_WPPK);
     setAi(c, kAiSleep); /* the exit owns him until he is on the floor */
     S.gal[i] = c;
     S.galN++;
@@ -1039,12 +1060,29 @@ static void pinSoldier(ChrRecord *c, s32 i)
 static void slotPut(ChrRecord *c, s32 i)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
-    f32 x, y, z, s = sc();
+    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
+    f32 x, y, z, s = sc(), ox, oz, ix, iz, len;
+    s32 k;
+    static const f32 kTry[3] = { 1.0f, 0.65f, 1.3f };
     if (!pd || !c || i < 0 || i >= PORT_ARK_FE_N_GLASS) return;
-    x = pd->pos.x / s + (f32)kGrid[i][0] * 70.0f;
-    z = pd->pos.z / s + (f32)kGrid[i][1] * 70.0f;
+    s = sc();
     y = pd->pos.y / s;
-    if (!moveChrAuth(c, x, y, z)) moveChrAuth(c, pd->pos.x / s, y, pd->pos.z / s);
+    /* Into the room, away from the bottling door, so the rows sit behind the panes. */
+    ix = door ? pd->pos.x - door->pos.x : 0.0f;
+    iz = door ? pd->pos.z - door->pos.z : 1.0f;
+    len = sqrtf(ix * ix + iz * iz);
+    if (len < 1.0f) { ix = 0.0f; iz = 1.0f; len = 1.0f; }
+    ix /= len; iz /= len;
+    ox = (f32)kGrid[i][0] * 130.0f;
+    oz = (f32)kGrid[i][1] * 160.0f;
+    x = pd->pos.x / s + (-iz) * ox + ix * oz;
+    z = pd->pos.z / s + ix * ox + iz * oz;
+    for (k = 0; k < 3; k++) {
+        if (moveChrAuth(c, pd->pos.x / s + (x - pd->pos.x / s) * kTry[k], y,
+                        pd->pos.z / s + (z - pd->pos.z / s) * kTry[k]))
+            break;
+    }
+    if (k == 3) moveChrAuth(c, pd->pos.x / s, y, pd->pos.z / s);
     arm(c, c->bodynum == BODY_Ourumov ? PROP_CHRWPPK : PROP_CHRKALASH,
         c->bodynum == BODY_Ourumov ? ITEM_TT33 : ITEM_AK47);
     c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
@@ -1263,7 +1301,8 @@ static void tickGallery(s32 dt)
                 if (!portArkFacendExitDone(c)) continue;
                 pinSoldier(c, i);
                 /* seen_bond_time shares a union with lastshooter. Set it
-                 * before this frame's shots so the AK will fire at Bond. */
+                 * before this frame's shots. The harness invincible flag
+                 * must not hide Bond from this check. */
                 { extern s32 g_GlobalTimer; c->seen_bond_time = g_GlobalTimer; }
                 if (c->ailist != (AIRecord *)kAiFight) {
                     c->alertness = 255;
@@ -1271,8 +1310,17 @@ static void tickGallery(s32 dt)
                     printf(FE ": tick %d soldier %d chr 0x%02x combat list (Bond and Alec) world %.1f %.1f %.1f\n",
                            S.absT, i, (s32)c->chrnum, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
                 }
+                if (c->actiontype == ACT_ATTACK && c->model && !S.galBoost[i]
+                    && modelGetAnimFrame(c->model) < 50.0f) {
+                    /* Crouched rifle never reached its shot frames before they
+                     * died. The pistol kneel's shot is around frame 55. */
+                    modelSetAnimFrame(c->model, 60.0f);
+                    modelSetAnimPlaySpeed(c->model, 1.0f, 60.0f);
+                    S.galBoost[i] = 1;
+                }
                 los = galIntoSight(a, c, i);
-                if (a && aimed < 0 && los) {
+                /* About 1.5 s after he lands, so his own burst can start first. */
+                if (a && aimed < 0 && los && S.galT - S.galLand[i] >= 90) {
                     aimed = i;
                     if (!S.galAim[i] || a->actiontype != ACT_ATTACK) {
                         actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
