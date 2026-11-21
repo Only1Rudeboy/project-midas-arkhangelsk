@@ -106,6 +106,7 @@ static void beepTick(Mine *m, s32 dt)
     m->beepHold = ticks;
     beepStop(m);
     m->beep = sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, BEEP_SFX, NULL);
+    printf("mine: beep interval %.3f s\n", sec);
 }
 
 void portTimedMineOnThrown(WeaponObjRecord *w)
@@ -217,25 +218,42 @@ s32 portTimedMineTryUse(void)
     return 1;
 }
 
+/* Same arming as gun.c's throw: the prop stays PROP_TYPE_WEAPON (objTick ->
+ * chrobjWeaponTick). Type 8 on the object is PROPDEF_COLLECTABLE, which is
+ * the branch that mine timer lives in. PROP_TYPE_SMOKE is the same number
+ * on the prop, and that routes to the smoke tick instead, so the fuse
+ * never runs. */
+extern void gunInitProjectileObject(ObjectRecord *obj, coord3d *pos, StandTile *stan,
+    Mtxf *matrix, coord3d *velocity, Mtxf *arg5, PropRecord *owner);
+extern void matrix_4x4_set_identity(Mtxf *m);
+extern s32 get_cur_playernum(void);
+
 void portTimedMineHarnessDrop(void)
 {
     WeaponObjRecord *w;
     PropRecord *player;
+    Mtxf ident;
+    coord3d pos, vel;
     w = (WeaponObjRecord *)create_new_item_instance_of_model(PROP_CHRTIMEDMINE, ITEM_TIMEDMINE);
     if (!w || !w->prop) {
         printf("mine: harness drop failed\n");
         return;
     }
     player = g_CurrentPlayer ? g_CurrentPlayer->prop : NULL;
+    pos.x = pos.y = pos.z = 0.0f;
+    vel.x = vel.y = vel.z = 0.0f;
     if (player) {
-        w->prop->pos = player->pos;
-        w->runtime_pos = player->pos;
+        pos = player->pos;
         w->prop->stan = player->stan;
     }
-    w->prop->type = PROP_TYPE_SMOKE;
-    chrpropEnable(w->prop);
+    w->runtime_bitflags &= ~(RUNTIMEBITFLAG_OWNER);
+    w->runtime_bitflags |= (u32)get_cur_playernum() << RUNTIMEBITSHIFT_OWNER;
+    matrix_4x4_set_identity(&ident);
     portTimedMineOnThrown(w);
-    printf("mine: harness dropped a mine at the player\n");
+    gunInitProjectileObject((ObjectRecord *)w, &pos, player ? player->stan : w->prop->stan,
+        &ident, &vel, &ident, player);
+    printf("mine: harness dropped a mine at the player (prop type %d, obj type %d)\n",
+           (s32)w->prop->type, (s32)w->type);
 }
 
 void portTimedMineHarnessPress(void)
