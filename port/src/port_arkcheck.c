@@ -1176,8 +1176,9 @@ static void facendSpec(void)
         return;
     case 3: /* stock ai_19, then the gallery wave. Alec's list is not touched unless the test hook fires. */
         if (portArkFacendGallerySpawned() >= PORT_ARK_FE_N_GALLERY) {
-            if (!portArkFacendGalleryAllNew()) issue("facend: a gallery soldier was already in the level");
-            else lg("facend: %d new gallery soldiers", portArkFacendGallerySpawned());
+            if (!portArkFacendGalleryAllNew()) issue("facend: a gallery soldier was a guard already in the level");
+            else lg("facend: gallery spawn: stock %d + new %d",
+                    portArkFacendGalleryStock(), portArkFacendGalleryNew());
             K.sub = 4; K.t = 0; return;
         }
         if (!K.wp && K.t > 30 * TPS && portArkFacendPhase() < PORT_ARK_FE_GALLERY

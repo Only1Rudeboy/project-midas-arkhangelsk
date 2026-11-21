@@ -72,7 +72,9 @@ s32 portArkFacendStateText(char *buf, s32 cap);
 /* arkcheck queries. Difficulty for those specs is 007. */
 s32 portArkFacendDoorLocked(void);
 s32 portArkFacendGallerySpawned(void);
-s32 portArkFacendGalleryAllNew(void);   /* both soldiers were spawned, not taken from the level */
+s32 portArkFacendGalleryStock(void);    /* of the pair, how many are ai_41's own soldiers */
+s32 portArkFacendGalleryNew(void);      /* fillers added because a stock soldier did not appear */
+s32 portArkFacendGalleryAllNew(void);   /* neither was a guard already in the level */
 s32 portArkFacendGalleryDeadByAlec(void);
 s32 portArkFacendGlassSpawned(void);
 s32 portArkFacendGlassAllNew(void);     /* all 21 were spawned, none were already in the level */

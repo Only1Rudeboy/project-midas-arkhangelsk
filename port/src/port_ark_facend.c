@@ -21,8 +21,10 @@
  * hit once they have stepped in (1 s). If one is still up 2 s after that,
  * handles_shot_actors applies his PP7 from his position. The gallery is well
  * above the bottling floor, so that fallback covers a shot with no line of sight.
- * The glass-room squad and these two soldiers are new spawns. Guards who were
- * already in the level are not moved.
+ * The two are ai_41's first soldiers (stock chr 0x44 and 0x45), who come through
+ * the gallery door. A new chr is spawned only for a slot that soldier never
+ * fills. The glass squad is Ourumov plus 20 new guards. Nobody already in the
+ * level is moved.
  *
  * Stock ai_41 (merged 0x1008) also spawns an Ourumov and six soldiers when the
  * Fate bit is set. Once the door is sealed those spawns are skipped, so the
@@ -75,10 +77,12 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_CHR(n) ((n) + PORT_ARK_FE_CHR_BASE)
 #define FE_TAG(n) ((n) + PORT_ARK_FE_TAG_BASE)
 
-/* Above the merged runway chrs (0x90..0xB6) and the glass squad (0xC0..0xD4),
- * below the special ids (0xF0+). Alec's aim list names them directly. */
-#define FE_GAL_CHR0 0xE0
-#define FE_GAL_CHR1 0xE1
+/* ai_41's first two soldiers (stock chr 0x44 and 0x45, merged 0x84 and 0x85).
+ * They spawn on the upper catwalk and their floor pads (115, 116) sit under the
+ * gallery door, so they are the pair that comes through propdef 104. The other
+ * four stock spawns stay suppressed. Alec's aim list names these two. */
+#define FE_GAL_CHR0 FE_CHR(0x44)
+#define FE_GAL_CHR1 FE_CHR(0x45)
 #define FE_GLASS_CHR0 0xC0
 /* 1 s to step through the gallery door, then 2 s for Alec's shots to land. */
 #define FE_GAL_OPEN (1 * 60)
@@ -87,7 +91,8 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_AI_DIALOG    (PORT_ARK_FE_AI_DIALOG + PORT_ARK_FE_AI_OFS) /* merged ai_19, 0x428 */
 #define FE_AI_OURU      (PORT_ARK_FE_AI_OURU + PORT_ARK_FE_AI_OFS)
 #define FE_AI_OURU_INIT (PORT_ARK_FE_AI_OURU_INIT + PORT_ARK_FE_AI_OFS)
-#define FE_AI_SOL0      (PORT_ARK_FE_AI_SOL0 + PORT_ARK_FE_AI_OFS)
+#define FE_AI_SOL0      (PORT_ARK_FE_AI_SOL0 + PORT_ARK_FE_AI_OFS) /* ai_24, chr 0x84 */
+#define FE_AI_SOL2      ((PORT_ARK_FE_AI_SOL0 + 2) + PORT_ARK_FE_AI_OFS) /* ai_26, first extra */
 #define FE_AI_SOL5      (PORT_ARK_FE_AI_SOL5 + PORT_ARK_FE_AI_OFS)
 #define FE_CHR_OURU     (PORT_ARK_FE_CHR_OURU + PORT_ARK_FE_CHR_BASE)
 #define FE_CHR_SOL0     (PORT_ARK_FE_CHR_SOL0 + PORT_ARK_FE_CHR_BASE)
@@ -137,7 +142,7 @@ static struct {
     s32 phase, holdDoor, holdStock, msg, near, hadSide;
     s32 logOuru, logSol;
     f32 prevSide;
-    s32 galT, galN, galDead, galByAlec, galKilled[2], galReal[2];
+    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galKilled[2], galReal[2];
     ChrRecord *gal[2];
     ChrRecord *level[384];   /* chrs already in the level before we spawn any */
     s32 nLevel, snapped;
@@ -682,7 +687,6 @@ static void alecKill(ChrRecord *a, ChrRecord *sol, s32 which)
 static void beginGallery(void)
 {
     ChrRecord *a = alec();
-    s32 i;
     S.phase = PORT_ARK_FE_GALLERY;
     S.galT = 0;
     alarmActivate();
@@ -694,25 +698,27 @@ static void beginGallery(void)
         a->accuracyrating = 100; /* arm() leaves this at 80; he should actually hit */
         setAi(a, kAiFireGal0);
     }
-    for (i = 0; i < 2; i++) {
-        s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
-        ChrRecord *c = spawnBody(BODY_Russian_Soldier, num, PORT_ARK_FE_PAD_GALLERY, kAiSleep);
-        if (!c) { printf(FE ": gallery soldier %d did not spawn (free slots %d)\n", i, chrGetNumFree()); continue; }
-        if (i) {
-            PadRecord *pd = padAt(PORT_ARK_FE_PAD_GALLERY);
-            if (pd) moveChrAuth(c, pd->pos.x / sc() + 55.0f, pd->pos.y / sc(), pd->pos.z / sc());
-        }
-        c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
-        c->speedrating = 80;
-        c->maxdamage = 8.0f;
-        arm(c, PROP_CHRKALASH, ITEM_AK47);
-        setAi(c, kAiSleep); /* a fire list would replace the walk into the room */
-        S.gal[i] = c;
-        S.galN++;
-        /* walk in along -Z (the door faces +Z, the tanks are the other way) */
-        chrGoToPad(c, FE_PAD(102), SPEED_RUN);
-    }
-    printf(FE ": tick %d gallery spawn: %d/%d soldiers\n", S.absT, S.galN, PORT_ARK_FE_N_GALLERY);
+}
+
+/* Put a gallery soldier on the upper door and walk him into the room. isNew is 0
+ * for a stock ai_41 spawn (chr 0x84 / 0x85) and 1 for a filler we had to add. */
+static void claimGal(ChrRecord *c, s32 i, s32 isNew)
+{
+    PadRecord *pd = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 s = sc();
+    if (!c || S.gal[i]) return;
+    if (pd) moveChrAuth(c, pd->pos.x / s + (i ? 55.0f : 0.0f), pd->pos.y / s, pd->pos.z / s);
+    c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
+    c->speedrating = 80;
+    c->maxdamage = 8.0f;
+    arm(c, PROP_CHRKALASH, ITEM_AK47);
+    setAi(c, kAiSleep); /* a fire list would replace the walk into the room */
+    S.gal[i] = c;
+    S.galN++;
+    if (isNew) S.galNew++; else S.galStock++;
+    chrGoToPad(c, FE_PAD(102), SPEED_RUN);
+    printf(FE ": tick %d gallery %s soldier %d chr 0x%02x\n",
+           S.absT, isNew ? "new" : "stock", i, (s32)c->chrnum);
 }
 
 static void slotPut(ChrRecord *c, s32 i)
@@ -840,18 +846,17 @@ static void tickGallery(s32 dt)
     }
     for (i = 0; i < 2; i++) {
         ChrRecord *c = S.gal[i];
-        if (!c && S.galT < 90) {
+        if (!c && S.galT < 150) {
             s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
-            c = spawnBody(BODY_Russian_Soldier, num, PORT_ARK_FE_PAD_GALLERY, kAiSleep);
-            if (c) {
-                c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
-                c->speedrating = 80;
-                c->maxdamage = 8.0f;
-                arm(c, PROP_CHRKALASH, ITEM_AK47);
-                setAi(c, kAiSleep);
-                S.gal[i] = c;
-                S.galN++;
+            ChrRecord *s = chrFindByLiteralId(num);
+            /* ai_41 needs a couple of sleeps after Fate before these two exist. */
+            if (s && s->model && !wasHere(s) && !chrIsDead(s)) claimGal(s, i, 0);
+            else if (S.galT >= 120 && !(s && s->model)) {
+                ChrRecord *n = spawnBody(BODY_Russian_Soldier, num, PORT_ARK_FE_PAD_GALLERY, kAiSleep);
+                if (n) claimGal(n, i, 1);
+                else printf(FE ": gallery filler %d did not spawn (free slots %d)\n", i, chrGetNumFree());
             }
+            c = S.gal[i];
         }
         if (!c) continue;
         if (!S.galKilled[i] && alive(c)) {
@@ -869,6 +874,10 @@ static void tickGallery(s32 dt)
         }
         if (!S.galKilled[i] && S.galT >= FE_GAL_FALLBACK) alecKill(a, c, i);
         if (chrIsDead(c) || S.galKilled[i]) dead++;
+    }
+    if (!S.galLogged && S.galN >= PORT_ARK_FE_N_GALLERY) {
+        S.galLogged = 1;
+        printf(FE ": tick %d gallery spawn: stock %d + new %d\n", S.absT, S.galStock, S.galNew);
     }
     S.galDead = dead;
     if (S.galN >= PORT_ARK_FE_N_GALLERY && dead >= PORT_ARK_FE_N_GALLERY) {
@@ -965,6 +974,8 @@ s32 portArkFacendDoorLocked(void)
         && d->openPosition <= 0.05f;
 }
 s32 portArkFacendGallerySpawned(void) { return S.galN; }
+s32 portArkFacendGalleryStock(void) { return S.galStock; }
+s32 portArkFacendGalleryNew(void) { return S.galNew; }
 s32 portArkFacendGalleryAllNew(void)
 {
     s32 i;
@@ -1021,7 +1032,8 @@ s32 portArkFacendStockExtras(void)
     s32 i, n = 0;
     for (i = 0; i < g_NumChrSlots; i++) {
         ChrRecord *c = &g_ChrSlots[i];
-        if (!c->model || c->chrnum < FE_CHR_SOL0 || c->chrnum > FE_CHR_SOL5) continue;
+        /* 0x84 and 0x85 are the gallery pair. 0x86..0x89 are the extra ai_41 soldiers. */
+        if (!c->model || c->chrnum < FE_CHR(0x46) || c->chrnum > FE_CHR_SOL5) continue;
         if (!wasHere(c)) n++;
     }
     return n;
@@ -1032,7 +1044,8 @@ s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid)
     s32 ouru, sol;
     if (!S.holdStock) return 0;
     ouru = (body == 7 && ailistid == FE_AI_OURU_INIT);
-    sol = (body == 2 && ailistid >= FE_AI_SOL0 && ailistid <= FE_AI_SOL5);
+    /* Keep ai_24 and ai_25 (the gallery-door pair). Hold the other four. */
+    sol = (body == 2 && ailistid >= FE_AI_SOL2 && ailistid <= FE_AI_SOL5);
     if (!ouru && !sol) return 0;
     if (ouru && !S.logOuru) {
         S.logOuru = 1;
@@ -1040,7 +1053,8 @@ s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid)
     }
     if (sol && !S.logSol) {
         S.logSol = 1;
-        printf(FE ": held stock ai_41 gallery soldiers (lists 0x%03x..0x%03x)\n", FE_AI_SOL0, FE_AI_SOL5);
+        printf(FE ": held extra ai_41 soldiers (lists 0x%03x..0x%03x); keeping 0x%03x and 0x%03x\n",
+               FE_AI_SOL2, FE_AI_SOL5, FE_AI_SOL0, FE_AI_SOL0 + 1);
     }
     return 1;
 }
