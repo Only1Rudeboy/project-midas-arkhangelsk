@@ -54,6 +54,7 @@ static const char *const kStan[4] = { NULL, NULL, "Tbg_ark_all_p_stanZ", "Tbg_ru
 static struct {
     s32 level, prepared, live, failed;
     u8 *bg[4];                       /* foreign bg files (host front matter) */
+    u32 bgSize[4];                   /* v0.3.1.2: their ROM sizes (portal bounds check) */
     bg_room_data *rooms[4];          /* their room tables */
     bg_portal_data_entry *portals[4];
     StandTile *dT[ARK_D_TILES], *fT[ARK_F_TILES], *rT[ARK_R_TILES];
@@ -305,14 +306,26 @@ static s32 arkLoadBg(s32 lv, s32 nrooms, s32 nportals)
     if (idx < 0 || !romdataFileServed(idx)) return arkFail("Facility / Runway bg not ROM-served");
     N.bg[lv] = obGetBGFileData((u8 *)kBg[lv]);
     if (!N.bg[lv]) return arkFail("Facility / Runway bg missing");
-    romfileBgConvert(N.bg[lv], obGetFileRomSize(idx), kBg[lv]);
+    N.bgSize[lv] = obGetFileRomSize(idx);
+    romfileBgConvert(N.bg[lv], N.bgSize[lv], kBg[lv]);
     h = (u32 *)N.bg[lv];
-    N.rooms[lv] = (bg_room_data *)(N.bg[lv] + (h[1] & 0xffffff));
-    N.portals[lv] = (bg_portal_data_entry *)(N.bg[lv] + (h[2] & 0xffffff));
+    /* v0.3.1.2: the served bg is shared with the stock stage. Once Facility / Runway ran as a real stage in this
+     * session (attract demo, or played), bg.c's load_bg_file has rewritten its offset_portal words to host
+     * pointers in place, so a bare `& 0xffffff` read garbage (Rudi 21.11. 12:49, AV in portArkBgReady).
+     * BG_SEG_TO_PTR is bg.c's own rule: offsets resolve against the file, pointers pass through. */
+    N.rooms[lv] = (bg_room_data *)BG_SEG_TO_PTR(N.bg[lv], h[1]);
+    N.portals[lv] = (bg_portal_data_entry *)BG_SEG_TO_PTR(N.bg[lv], h[2]);
     for (i = 1; i <= nrooms + 1; i++) if (!N.rooms[lv][i].pPriMappingBin) return arkFail("foreign room table shorter than expected");
     if (N.rooms[lv][nrooms + 2].pPriMappingBin) return arkFail("foreign room table longer than expected");
     for (i = 0; i < nportals; i++) if (!N.portals[lv][i].offset_portal) return arkFail("foreign portal table shorter than expected");
     if (N.portals[lv][nportals].offset_portal) return arkFail("foreign portal table longer than expected");
+    for (i = 0; i < nportals; i++) {   /* v0.3.1.2: every portal struct inside the file, before anything is changed */
+        const u8 *src = (const u8 *)BG_SEG_TO_PTR(N.bg[lv], N.portals[lv][i].offset_portal);
+        if (src < N.bg[lv] + 0x14 || src + 4 > N.bg[lv] + N.bgSize[lv] || src[0] < 3 || src[0] > 8 || src + 4 + src[0] * 12 > N.bg[lv] + N.bgSize[lv]) {
+            printf(ARK ": %s portal %d at %p outside its bg file (%p + %u) or bad point count\n", lv == SF_ ? "Facility" : "Runway", i, (const void *)src, (void *)N.bg[lv], N.bgSize[lv]);
+            return arkFail("foreign portal pointer");
+        }
+    }
     for (i = 1; i <= nrooms; i++) {
         s32 o[3], c;
         N.sOrg[base + i][0] = N.rooms[lv][i].pos.x; N.sOrg[base + i][1] = N.rooms[lv][i].pos.y; N.sOrg[base + i][2] = N.rooms[lv][i].pos.z;
@@ -437,7 +450,7 @@ void portArkBgReady(void)
             s32 np_ = lv == SF_ ? ARK_F_PORTALS : ARK_R_PORTALS, base = lv == SF_ ? ARK_F_BASE : ARK_R_BASE, nr = lv == SF_ ? ARK_F_ROOMS : ARK_R_ROOMS;
             for (k = 0; k < np_; k++) {
                 bg_portal_data_entry *E = &N.portals[lv][k];
-                bg_portal_entry *src = (bg_portal_entry *)(N.bg[lv] + ((u32)(uintptr_t)E->offset_portal & 0xffffff));
+                bg_portal_entry *src = (bg_portal_entry *)BG_SEG_TO_PTR(N.bg[lv], E->offset_portal);   /* v0.3.1.2 (see arkLoadBg) */
                 s32 np = src->numPoints;
                 if (E->connectedRoom1 < 1 || E->connectedRoom1 > nr || E->connectedRoom2 < 1 || E->connectedRoom2 > nr || np < 3 || np > 8 || n >= PORTMAX - ARK_NPORTALS - 1) {
                     printf(ARK ": %s portal %d (%d-%d, %d points) unexpected\n", lv == SF_ ? "Facility" : "Runway", k, E->connectedRoom1, E->connectedRoom2, np); arkFail("foreign portals"); return;
