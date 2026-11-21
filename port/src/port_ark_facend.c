@@ -200,6 +200,7 @@ static struct {
     s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galByPlayer, galPraised;
     s32 galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2], galHit[2], galOne[2];
     s32 galPinOk[2], galPinLog[2], galStepStop[2], galSteps[2], galFired[2], galBoost[2];
+    s32 galPlaced[2]; /* placeInside runs once per soldier */
     s32 galSkip, galDeathN, galDoor, galCase;
     coord3d galPin[2];
     s32 alarmOff;
@@ -1131,6 +1132,9 @@ static s32 placeCatwalk(ChrRecord *c, f32 xAuth, f32 zAuth, s32 *roomOut)
     yAuth = g->pos.y / s;
     t = floorAt(xAuth, yAuth, zAuth, &fy);
     if (!t || !(fy == fy)) return 0;
+    /* fy and the pad are both world. 80 world is this door's own tile, not
+     * the 80-auth storey test in floorNear (that one would still reject the
+     * bottling floor, ~450 world below). */
     if (fabsf(fy - g->pos.y) > 80.0f) return 0;
     room = (s32)t->room;
     if (room <= 0) return 0;
@@ -1145,14 +1149,17 @@ static s32 placeCatwalk(ChrRecord *c, f32 xAuth, f32 zAuth, s32 *roomOut)
     return 1;
 }
 
-/* Just inside the door, on the catwalk, in a real room. */
+/* Just inside the door, on the catwalk, in a real room. Offsets are auth
+ * (pad world / sc). Called once from claimGal. A later tick must not place
+ * again: the stock walk used to overwrite this, and re-placing kept them
+ * in the doorway. */
 static s32 placeInside(ChrRecord *c, s32 i)
 {
     PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
     f32 dx, dz, px, pz, s, side;
     s32 k, room = -1, bestRoom = -1;
     static const f32 kBack[4] = { 40.0f, 20.0f, 0.0f, 60.0f };
-    if (!g || !c) return 0;
+    if (!g || !c || S.galPlaced[i]) return S.galPlaced[i];
     landingDir(&dx, &dz);
     px = -dz; pz = dx;
     s = sc();
@@ -1164,6 +1171,7 @@ static s32 placeInside(ChrRecord *c, s32 i)
         bestRoom = room;
         if (room == FE_ROOM_BOTTLE) break;
     }
+    S.galPlaced[i] = 1;
     printf(FE ": tick %d soldier %d placed at the door, room %d world %.1f %.1f %.1f\n",
            S.absT, i, bestRoom, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
     return bestRoom > 0;
@@ -1172,14 +1180,19 @@ static s32 placeInside(ChrRecord *c, s32 i)
 /* A few steps out of the door onto the room-204 landing, then stop at the
  * railing. The old loop kept stepping while any upper floor existed and
  * walked them into room 195. */
-/* World distance from the gallery door pad. The harness logs that pad in world units. */
+/* Horizontal distance from the gallery door pad, in auth. Pad and prop
+ * positions are world, so divide by sc(). 28 auth to the side is ~120 world
+ * at the Facility scale; comparing that raw world length to 120 rejected
+ * the placement on the same tick it was made. */
 static f32 distToDoor(ChrRecord *c)
 {
     PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 dx, dz;
+    f32 dx, dz, s;
     if (!c || !c->prop || !g) return 1.0e9f;
-    dx = c->prop->pos.x - g->pos.x;
-    dz = c->prop->pos.z - g->pos.z;
+    s = sc();
+    if (s < 0.01f) s = 1.0f;
+    dx = (c->prop->pos.x - g->pos.x) / s;
+    dz = (c->prop->pos.z - g->pos.z) / s;
     return sqrtf(dx * dx + dz * dz);
 }
 
@@ -1187,9 +1200,9 @@ static s32 markLanded(ChrRecord *c, s32 i, f32 faceX, f32 faceZ, const char *why
 {
     s32 room = c->prop->stan ? (s32)c->prop->stan->room : -1;
     f32 dist = distToDoor(c);
-    /* Room 194 is the stock route. A landing is room 204 and still by the door. */
+    /* Room 194 is the stock route. A landing is room 204 and within 120 auth of the door. */
     if (room != FE_ROOM_BOTTLE || dist > 120.0f) {
-        printf(FE ": tick %d soldier %d not on the landing (%s) world %.1f %.1f %.1f room %d dist %.0f\n",
+        printf(FE ": tick %d soldier %d not on the landing (%s) world %.1f %.1f %.1f room %d dist %.0f auth\n",
                S.absT, i, why, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room, dist);
         return 0;
     }
@@ -1197,7 +1210,7 @@ static s32 markLanded(ChrRecord *c, s32 i, f32 faceX, f32 faceZ, const char *why
     S.galPin[i] = c->prop->pos;
     S.galPinOk[i] = 1;
     if (c->model) setsubroty(c->model, atan2f(faceX, faceZ));
-    printf(FE ": tick %d soldier %d on the landing (%s) world %.1f %.1f %.1f room %d dist %.0f\n",
+    printf(FE ": tick %d soldier %d on the landing (%s) world %.1f %.1f %.1f room %d dist %.0f auth\n",
            S.absT, i, why, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room, dist);
     return 1;
 }
@@ -1214,20 +1227,16 @@ static s32 stepOntoLanding(ChrRecord *c, s32 i)
      * overwrites the door placement, so hold them still every tick. */
     if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL)
         c->actiontype = ACT_STAND;
-    if (distToDoor(c) > 120.0f) {
-        placeInside(c, i);
-        return 0;
-    }
+    /* placeInside ran once in claimGal. Do not snap them back to the door. */
     landingDir(&dx, &dz);
     s = sc();
-    /* 24 world units a tick, so a few steps stay inside the 120-unit pad radius. */
+    /* 24 world units is 24/sc auth, a short step that stays inside 120 auth. */
     ox = 24.0f / s;
     x = c->prop->pos.x / s + dx * ox;
     z = c->prop->pos.z / s + dz * ox;
     dist = distToDoor(c);
     if (dist > 70.0f || S.galSteps[i] >= 4) {
         if (markLanded(c, i, dx, dz, "short step")) return 1;
-        placeInside(c, i);
         return 0;
     }
     if (placeCatwalk(c, x, z, NULL)) {
@@ -1288,7 +1297,10 @@ static s32 bottleFloorAt(f32 xWorld, f32 zWorld, f32 *fyWorld, s32 *roomOut)
     if (!t || !(fy == fy)) return 0;
     room = (s32)t->room;
     if (room != FE_ROOM_BOTTLE) return 0;
-    if (fabsf(fy - d->pos.y) > 60.0f) return 0;
+    /* fy and the decoder pad are both world. 80 auth is the same storey
+     * window as floorNear, so a pad that sits a little off the mesh still
+     * counts, and the catwalk (~450 world up) does not. */
+    if (fabsf(fy - d->pos.y) > 80.0f * s) return 0;
     if (fyWorld) *fyWorld = fy;
     if (roomOut) *roomOut = room;
     return 1;
