@@ -1118,75 +1118,127 @@ static void openGalleryDoor(void)
     }
 }
 
-/* Just inside the door, a short step back from the landing. Not a trek. */
+/* Catwalk only: the tile has to be a real room and the same storey as the door.
+ * A miss falls through to the bottling floor and comes back as room -1. */
+static s32 placeCatwalk(ChrRecord *c, f32 xAuth, f32 zAuth, s32 *roomOut)
+{
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 s, fy = 0, yAuth;
+    StandTile *t;
+    s32 room;
+    if (!g || !alive(c)) return 0;
+    s = sc();
+    yAuth = g->pos.y / s;
+    t = floorAt(xAuth, yAuth, zAuth, &fy);
+    if (!t || !(fy == fy)) return 0;
+    if (fabsf(fy - g->pos.y) > 80.0f) return 0;
+    room = (s32)t->room;
+    if (room <= 0) return 0;
+    c->prop->pos.x = xAuth * s;
+    c->prop->pos.y = fy + 22.0f * s;
+    c->prop->pos.z = zAuth * s;
+    c->prop->stan = t;
+    chrDetectRooms(c);
+    room = c->prop->stan ? (s32)c->prop->stan->room : room;
+    if (room <= 0) return 0;
+    if (roomOut) *roomOut = room;
+    return 1;
+}
+
+/* Just inside the door, on the catwalk, in a real room. */
 static s32 placeInside(ChrRecord *c, s32 i)
 {
     PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 dx, dz, px, pz, s, y, feet = 0;
-    s32 room = -1;
+    f32 dx, dz, px, pz, s, side;
+    s32 k, room = -1, bestRoom = -1;
+    static const f32 kBack[4] = { 40.0f, 20.0f, 0.0f, 60.0f };
     if (!g || !c) return 0;
     landingDir(&dx, &dz);
     px = -dz; pz = dx;
     s = sc();
-    y = g->pos.y / s;
-    /* 50 auth back through the door, soldiers side by side. */
-    if (moveChrAuth(c, g->pos.x / s - dx * 50.0f + px * (i ? 36.0f : -36.0f), y,
-                    g->pos.z / s - dz * 50.0f + pz * (i ? 36.0f : -36.0f))) {
-        floorNear(c->prop->pos.x / s, c->prop->pos.z / s, y, &feet, &room);
-        printf(FE ": tick %d soldier %d placed inside door, room %d\n", S.absT, i, room);
-        return 1;
+    side = i ? 28.0f : -28.0f;
+    for (k = 0; k < 4; k++) {
+        f32 x = g->pos.x / s - dx * kBack[k] + px * side;
+        f32 z = g->pos.z / s - dz * kBack[k] + pz * side;
+        if (!placeCatwalk(c, x, z, &room)) continue;
+        bestRoom = room;
+        if (room == FE_ROOM_BOTTLE) break;
     }
-    return moveChrAuth(c, g->pos.x / s + px * (i ? 20.0f : -20.0f), y, g->pos.z / s + pz * (i ? 20.0f : -20.0f));
+    printf(FE ": tick %d soldier %d placed at the door, room %d world %.1f %.1f %.1f\n",
+           S.absT, i, bestRoom, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
+    return bestRoom > 0;
 }
 
 /* A few steps out of the door onto the room-204 landing, then stop at the
  * railing. The old loop kept stepping while any upper floor existed and
  * walked them into room 195. */
-static void markLanded(ChrRecord *c, s32 i, f32 faceX, f32 faceZ, const char *why)
+/* World distance from the gallery door pad. The harness logs that pad in world units. */
+static f32 distToDoor(ChrRecord *c)
+{
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 dx, dz;
+    if (!c || !c->prop || !g) return 1.0e9f;
+    dx = c->prop->pos.x - g->pos.x;
+    dz = c->prop->pos.z - g->pos.z;
+    return sqrtf(dx * dx + dz * dz);
+}
+
+static s32 markLanded(ChrRecord *c, s32 i, f32 faceX, f32 faceZ, const char *why)
 {
     s32 room = c->prop->stan ? (s32)c->prop->stan->room : -1;
+    f32 dist = distToDoor(c);
+    /* Room 194 is the stock route. A landing is room 204 and still by the door. */
+    if (room != FE_ROOM_BOTTLE || dist > 120.0f) {
+        printf(FE ": tick %d soldier %d not on the landing (%s) world %.1f %.1f %.1f room %d dist %.0f\n",
+               S.absT, i, why, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room, dist);
+        return 0;
+    }
     S.galLand[i] = S.galT ? S.galT : 1;
     S.galPin[i] = c->prop->pos;
     S.galPinOk[i] = 1;
     if (c->model) setsubroty(c->model, atan2f(faceX, faceZ));
-    printf(FE ": tick %d soldier %d on the landing (%s) world %.1f %.1f %.1f room %d\n",
-           S.absT, i, why, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
+    printf(FE ": tick %d soldier %d on the landing (%s) world %.1f %.1f %.1f room %d dist %.0f\n",
+           S.absT, i, why, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room, dist);
+    return 1;
 }
 
 static s32 stepOntoLanding(ChrRecord *c, s32 i)
 {
     PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 s, dx, dz, x, z, feet = 0, ox, oz, dist;
+    f32 s, dx, dz, x, z, ox, dist;
     DoorRecord *d;
     if (!c || !c->prop || !g || S.galLand[i]) return S.galLand[i] ? 1 : 0;
     d = galleryDoor();
     if (d && d->openPosition < 0.2f && S.galT < 90) return 0;
+    /* The stock list left them in ACT_GOPOS. That walk survives setAi and
+     * overwrites the door placement, so hold them still every tick. */
+    if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL)
+        c->actiontype = ACT_STAND;
+    if (distToDoor(c) > 120.0f) {
+        placeInside(c, i);
+        return 0;
+    }
     landingDir(&dx, &dz);
     s = sc();
-    ox = c->prop->pos.x / s - g->pos.x / s;
-    oz = c->prop->pos.z / s - g->pos.z / s;
-    dist = ox * dx + oz * dz;
-    x = c->prop->pos.x / s + dx * 14.0f;
-    z = c->prop->pos.z / s + dz * 14.0f;
-    /* Far enough onto the landing. Stop. Do not keep walking. */
-    if (dist > 55.0f || S.galSteps[i] >= 6) {
-        markLanded(c, i, dx, dz, "short step");
-        return 1;
-    }
-    if (upperBottle(x, z, g->pos.y / s, &feet, NULL) && moveChrAuth(c, x, feet, z)) {
-        if (c->model) setsubroty(c->model, atan2f(dx, dz));
-        S.galSteps[i]++;
+    /* 24 world units a tick, so a few steps stay inside the 120-unit pad radius. */
+    ox = 24.0f / s;
+    x = c->prop->pos.x / s + dx * ox;
+    z = c->prop->pos.z / s + dz * ox;
+    dist = distToDoor(c);
+    if (dist > 70.0f || S.galSteps[i] >= 4) {
+        if (markLanded(c, i, dx, dz, "short step")) return 1;
+        placeInside(c, i);
         return 0;
     }
-    /* Still in the doorway or the small room behind it: one more floor step
-     * is allowed. Once we are out on the landing, a failed step is the railing. */
-    if (dist < 20.0f && floorNear(x, z, g->pos.y / s, &feet, NULL) && moveChrAuth(c, x, feet, z)) {
+    if (placeCatwalk(c, x, z, NULL)) {
         if (c->model) setsubroty(c->model, atan2f(dx, dz));
         S.galSteps[i]++;
+        if ((c->prop->stan && (s32)c->prop->stan->room == FE_ROOM_BOTTLE) && distToDoor(c) >= 36.0f)
+            return markLanded(c, i, dx, dz, "railing");
         return 0;
     }
-    markLanded(c, i, dx, dz, "railing");
-    return 1;
+    if (markLanded(c, i, dx, dz, "railing")) return 1;
+    return 0;
 }
 
 /* Put a gallery soldier inside the upper room. He walks out himself.
@@ -1200,6 +1252,10 @@ static void claimGal(ChrRecord *c, s32 i, s32 isNew)
     c->maxdamage = 8.0f;
     c->alertness = 255;
     arm(c, PROP_CHRWPPK, ITEM_WPPK);
+    /* Stop the stock ACT_GOPOS before the placement, or the next action tick
+     * walks them off the door along ai_41's route (room 194). */
+    c->actiontype = ACT_STAND;
+    c->sleep = 0;
     setAi(c, kAiSleep);
     placeInside(c, i);
     S.gal[i] = c;
@@ -1218,10 +1274,31 @@ static struct {
     f32 x0, y0, z0, x1, z1, yFloor;
 } s_fall;
 
+/* Bottling-room floor under the catwalk: room 204 and the decoder door's height. */
+static s32 bottleFloorAt(f32 xWorld, f32 zWorld, f32 *fyWorld, s32 *roomOut)
+{
+    PadRecord *d = padAt(PORT_ARK_FE_PAD_DOOR);
+    f32 s, fy = 0, yAuth;
+    StandTile *t;
+    s32 room;
+    if (!d) return 0;
+    s = sc();
+    yAuth = d->pos.y / s;
+    t = floorAt(xWorld / s, yAuth, zWorld / s, &fy);
+    if (!t || !(fy == fy)) return 0;
+    room = (s32)t->room;
+    if (room != FE_ROOM_BOTTLE) return 0;
+    if (fabsf(fy - d->pos.y) > 60.0f) return 0;
+    if (fyWorld) *fyWorld = fy;
+    if (roomOut) *roomOut = room;
+    return 1;
+}
+
 static void startRailingFall(ChrRecord *c, s32 slot)
 {
     PadRecord *floorDoor = padAt(PORT_ARK_FE_PAD_DOOR);
-    f32 s, dx, dz, fy = 0, yAuth;
+    f32 s, dx, dz, fy = 0;
+    s32 step, room = -1, found = 0;
     if (!c || !c->prop || s_fall.c) return;
     towardAlec(&dx, &dz);
     s = sc();
@@ -1232,12 +1309,20 @@ static void startRailingFall(ChrRecord *c, s32 slot)
     s_fall.x0 = c->prop->pos.x;
     s_fall.y0 = c->prop->pos.y;
     s_fall.z0 = c->prop->pos.z;
-    s_fall.x1 = s_fall.x0 + dx * 90.0f * s;
-    s_fall.z1 = s_fall.z0 + dz * 90.0f * s;
-    yAuth = floorDoor ? floorDoor->pos.y / s : s_fall.y0 / s - 400.0f;
-    if (!floorAt(s_fall.x1 / s, yAuth, s_fall.z1 / s, &fy) || !(fy == fy))
-        fy = floorDoor ? floorDoor->pos.y : s_fall.y0 - 400.0f * s;
-    s_fall.yFloor = fy;
+    s_fall.x1 = s_fall.x0 + dx * 80.0f * s;
+    s_fall.z1 = s_fall.z0 + dz * 80.0f * s;
+    s_fall.yFloor = floorDoor ? floorDoor->pos.y : s_fall.y0;
+    for (step = 2; step <= 14; step++) {
+        f32 x = s_fall.x0 + dx * (40.0f * (f32)step);
+        f32 z = s_fall.z0 + dz * (40.0f * (f32)step);
+        if (!bottleFloorAt(x, z, &fy, &room)) continue;
+        s_fall.x1 = x;
+        s_fall.z1 = z;
+        s_fall.yFloor = fy;
+        found = 1;
+        break;
+    }
+    if (!found && floorDoor) s_fall.yFloor = floorDoor->pos.y;
     if (c->actiontype == ACT_DIE) {
         c->act_die.timeextra = 0.0f;
         c->act_die.extraspeed.x = c->act_die.extraspeed.y = c->act_die.extraspeed.z = 0.0f;
@@ -1280,15 +1365,36 @@ static void stampRailingFall(void)
     c->prop->pos.z = z;
     if (t) c->prop->stan = t;
     chrDetectRooms(c);
-    if (u >= 1.0f || (vert > 0.9f && t && fabsf(y - (fy + 22.0f * s)) < 2.0f
-                      && floorDoor && fabsf((fy - floorDoor->pos.y) / s) < 80.0f)) {
+    if ((u >= 1.0f || vert > 0.9f) && bottleFloorAt(x, z, &fy, NULL)) {
         s_fall.done = 1;
-        if (t && (fy == fy)) c->prop->pos.y = fy + 22.0f * s;
+        c->prop->pos.y = fy + 22.0f * s;
+        if (c->prop->stan == NULL && t) c->prop->stan = t;
+        chrDetectRooms(c);
         s_fall.x0 = c->prop->pos.x;
         s_fall.y0 = c->prop->pos.y;
         s_fall.z0 = c->prop->pos.z;
-        printf(FE ": tick %d gallery soldier 2 floor world %.1f %.1f %.1f\n",
-               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
+        printf(FE ": tick %d gallery soldier 2 floor world %.1f %.1f %.1f room %d\n",
+               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z,
+               c->prop->stan ? (s32)c->prop->stan->room : -1);
+        return;
+    }
+    if (u >= 1.0f && floorDoor) {
+        /* The sample missed room 204. Drop him on the decoder-door floor,
+         * which is the bottling room, rather than a high tile. */
+        f32 fx = floorDoor->pos.x, fz = floorDoor->pos.z;
+        if (bottleFloorAt(s_fall.x1, s_fall.z1, &fy, NULL) || bottleFloorAt(fx, fz, &fy, NULL)) {
+            c->prop->pos.x = bottleFloorAt(s_fall.x1, s_fall.z1, &fy, NULL) ? s_fall.x1 : fx;
+            c->prop->pos.z = bottleFloorAt(s_fall.x1, s_fall.z1, &fy, NULL) ? s_fall.z1 : fz;
+            c->prop->pos.y = fy + 22.0f * s;
+            chrDetectRooms(c);
+        }
+        s_fall.done = 1;
+        s_fall.x0 = c->prop->pos.x;
+        s_fall.y0 = c->prop->pos.y;
+        s_fall.z0 = c->prop->pos.z;
+        printf(FE ": tick %d gallery soldier 2 floor world %.1f %.1f %.1f room %d\n",
+               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z,
+               c->prop->stan ? (s32)c->prop->stan->room : -1);
         return;
     }
 }
@@ -1333,22 +1439,105 @@ static void glassBasis(f32 *wx, f32 *wz, f32 *ix, f32 *iz, f32 *rx, f32 *rz, f32
     *rx = -*iz; *rz = *ix;
 }
 
+/* Same tile as pad 159: that room, that floor height. A lower hit is the
+ * bottling floor and is rejected. No slide toward a different spot. */
+static s32 onGlassFloor(f32 xAuth, f32 zAuth, f32 yAuth, s32 wantRoom, f32 wantFloor, f32 *feet)
+{
+    f32 fy = 0;
+    StandTile *t = floorAt(xAuth, yAuth, zAuth, &fy);
+    if (!t || !(fy == fy) || wantRoom <= 0) return 0;
+    if ((s32)t->room != wantRoom) return 0;
+    if (fabsf(fy - wantFloor) > 40.0f) return 0;
+    if (feet) *feet = fy / sc();
+    return 1;
+}
+
+/* A desk or console under the slot. Doors and the panes are not furniture. */
+static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld)
+{
+    s32 i;
+    f32 s = sc();
+    for (i = 0; i < 900; i++) {
+        ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(i);
+        PropRecord *p;
+        f32 dx, dz;
+        if (!o || !o->prop) continue;
+        if (o->type == PROPDEF_DOOR || o->type == PROPDEF_TINTED_GLASS || o->type == PROPDEF_GUARD
+            || o->type == PROPDEF_TAG || o->type == PROPDEF_KEY) continue;
+        p = o->prop;
+        dx = p->pos.x / s - xAuth;
+        dz = p->pos.z / s - zAuth;
+        if (dx * dx + dz * dz < 80.0f * 80.0f && fabsf(p->pos.y - floorWorld) < 180.0f) return 1;
+    }
+    return 0;
+}
+
 static void slotPut(ChrRecord *c, s32 i)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
-    f32 x, z, y = 0, s, ox = 0, oz = 0, wx = 0, wz = 0, ix = 0, iz = 1, rx = -1, rz = 0;
-    s32 n;
+    f32 yAuth = 0, s, ox = 0, oz = 0, wx = 0, wz = 0, ix = 0, iz = 1, rx = -1, rz = 0;
+    f32 floorW = 0, feet = 0, x, z;
+    s32 wantRoom = -1, room = -1, depth, k, placed = 0, pass;
+    StandTile *ref;
     if (!pd || !c || i < 0 || i >= PORT_ARK_FE_N_GLASS) return;
     s = sc();
-    glassBasis(&wx, &wz, &ix, &iz, &rx, &rz, &y);
-    glassSlot(i, &ox, &oz);
-    x = wx + rx * ox + ix * oz;
-    z = wz + rz * ox + iz * oz;
-    for (n = 0; n < 6; n++) {
-        if (moveChrAuth(c, x + ix * (40.0f * (f32)n), y, z + iz * (40.0f * (f32)n))) break;
+    glassBasis(&wx, &wz, &ix, &iz, &rx, &rz, &yAuth);
+    ref = floorAt(pd->pos.x / s, yAuth, pd->pos.z / s, &floorW);
+    if (ref) wantRoom = (s32)ref->room;
+    /* One depth for the whole front rank, so the six stay in a straight line.
+     * Step back from the glass until every slot is on pad 159's floor and
+     * clear of the desk. A miss is not replaced with another floor. */
+    /* Pass 0 keeps the ranks off the desk. Pass 1 is the same straight line
+     * on the same floor if every depth touched a prop. */
+    for (pass = 0; pass < 2 && !placed; pass++) {
+    for (depth = 40; depth <= 260 && !placed; depth += 20) {
+        s32 all = 1;
+        for (k = 1; k <= 6; k++) {
+            f32 ax, az, bx, bz;
+            glassSlot(k, &ox, &oz);
+            ax = wx + rx * ox + ix * (oz + (f32)depth);
+            az = wz + rz * ox + iz * (oz + (f32)depth);
+            glassSlot(k + 6, &ox, &oz);
+            bx = wx + rx * (ox) + ix * (oz + (f32)depth);
+            bz = wz + rz * (ox) + iz * (oz + (f32)depth);
+            if (!onGlassFloor(ax, az, yAuth, wantRoom, floorW, NULL)
+                || (pass == 0 && furnitureAt(ax, az, floorW))
+                || !onGlassFloor(bx, bz, yAuth, wantRoom, floorW, NULL)
+                || (pass == 0 && furnitureAt(bx, bz, floorW))) {
+                all = 0;
+                break;
+            }
+        }
+        if (!all) continue;
+        if (i == 0) {
+            x = wx + ix * (240.0f + 140.0f + (f32)depth);
+            z = wz + iz * (240.0f + 140.0f + (f32)depth);
+            if (!onGlassFloor(x, z, yAuth, wantRoom, floorW, &feet)) {
+                x = wx + ix * (240.0f + (f32)depth);
+                z = wz + iz * (240.0f + (f32)depth);
+            }
+        } else {
+            glassSlot(i, &ox, &oz);
+            x = wx + rx * ox + ix * (oz + (f32)depth);
+            z = wz + rz * ox + iz * (oz + (f32)depth);
+        }
+        if (!onGlassFloor(x, z, yAuth, wantRoom, floorW, &feet)) continue;
+        c->prop->pos.x = x * s;
+        c->prop->pos.y = floorW + 22.0f * s;
+        c->prop->pos.z = z * s;
+        c->prop->stan = floorAt(x, yAuth, z, &floorW);
+        chrDetectRooms(c);
+        room = c->prop->stan ? (s32)c->prop->stan->room : wantRoom;
+        placed = 1;
+        (void)feet;
     }
-    if (n == 6) moveChrAuth(c, pd->pos.x / s, y, pd->pos.z / s);
+    }
+    if (!placed) {
+        printf(FE ": tick %d glass slot %d has no floor in room %d (not moved)\n", S.absT, i, wantRoom);
+        return;
+    }
     if (c->model) setsubroty(c->model, atan2f(-ix, -iz));
+    c->actiontype = ACT_STAND;
     arm(c, c->bodynum == BODY_Ourumov ? PROP_CHRWPPK : PROP_CHRKALASH,
         c->bodynum == BODY_Ourumov ? ITEM_TT33 : ITEM_AK47);
     c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
@@ -1357,11 +1546,11 @@ static void slotPut(ChrRecord *c, s32 i)
     S.glass[i] = c;
     S.glassPos[i] = c->prop->pos;
     if (i == 0)
-        printf(FE ": tick %d Ourumov behind the squad world %.1f %.1f %.1f\n",
-               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
+        printf(FE ": tick %d Ourumov behind the squad world %.1f %.1f %.1f room %d\n",
+               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
     else
-        printf(FE ": tick %d glass soldier %d world %.1f %.1f %.1f\n",
-               S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
+        printf(FE ": tick %d glass soldier %d world %.1f %.1f %.1f room %d\n",
+               S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
 }
 
 static void fillGlass(void)
@@ -1376,6 +1565,10 @@ static void fillGlass(void)
             break;
         }
         slotPut(c, i);
+        if (S.glass[i] != c) {
+            printf(FE ": glass slot %d was not on the glass-room floor\n", i);
+            continue;
+        }
         if (i == 0) {
             /* Package 3 points this chr at ai_22 (or Returns). Until then he stands. */
             c->aireturnlist = FE_AI_OURU;
@@ -1581,6 +1774,10 @@ static void tickGallery(s32 dt)
             c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
             if (!S.galLand[i]) stepOntoLanding(c, i);
             if (S.galLand[i]) {
+                if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL) {
+                    c->actiontype = ACT_STAND;
+                    c->prop->pos = S.galPin[i];
+                }
                 { extern s32 g_GlobalTimer; c->seen_bond_time = g_GlobalTimer; }
                 if (c->ailist != (AIRecord *)kAiFight) {
                     c->alertness = 255;
@@ -1797,9 +1994,23 @@ s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32
         ObjectRecord *pane = NULL;
         if (!gl) return 0;
         for (i = 0; i < 3; i++) if (S.pane[i] && S.pane[i]->prop) { pane = S.pane[i]; break; }
-        lookX = pane ? pane->prop->pos.x / s : gl->pos.x / s;
-        lookZ = pane ? pane->prop->pos.z / s : gl->pos.z / s;
-        lookY = gl->pos.y / s + (which == 2 ? 35.0f : 20.0f);
+        /* which 1 frames the formation (the placed slots). which 2 frames the panes. */
+        if (which == 1 && S.nGlass > 0 && S.glass[1] && S.glass[1]->prop) {
+            lookX = lookY = lookZ = 0;
+            for (i = 1; i < S.nGlass; i++) if (S.glass[i] && S.glass[i]->prop) {
+                lookX += S.glass[i]->prop->pos.x; lookY += S.glass[i]->prop->pos.y; lookZ += S.glass[i]->prop->pos.z; saw++;
+            }
+            if (saw > 0) {
+                lookX = (lookX / (f32)saw) / s;
+                lookY = (lookY / (f32)saw) / s + 20.0f;
+                lookZ = (lookZ / (f32)saw) / s;
+            }
+        }
+        if (which != 1 || saw == 0) {
+            lookX = pane ? pane->prop->pos.x / s : gl->pos.x / s;
+            lookZ = pane ? pane->prop->pos.z / s : gl->pos.z / s;
+            lookY = gl->pos.y / s + (which == 2 ? 35.0f : 20.0f);
+        }
         dx = fl ? fl->pos.x / s - lookX : -1.0f;
         dz = fl ? fl->pos.z / s - lookZ : 0.0f;
         len = sqrtf(dx * dx + dz * dz);

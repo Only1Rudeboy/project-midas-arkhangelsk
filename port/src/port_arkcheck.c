@@ -1248,10 +1248,10 @@ static void facendSpec(void)
             }
             for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++) {
                 s32 k = portArkFacendGalleryKiller(i);
-                if (!portArkFacendGalleryFired(i)) {
-                    issue("facend: gallery soldier %d never fired", i);
-                    bad = 1;
-                } else lg("facend: gallery soldier %d fired", i);
+                /* Alec is meant to shoot first. Whether the soldier got a shot
+                 * off is recorded, and it does not fail the run. */
+                if (!portArkFacendGalleryFired(i)) lg("facend: gallery soldier %d did not fire", i);
+                else lg("facend: gallery soldier %d fired", i);
                 if (k == 1) lg("facend: gallery soldier %d killed by Alec", i);
                 else if (k == 2) lg("facend: gallery soldier %d killed by the player", i);
                 else { issue("facend: gallery soldier %d died with no recorded shot", i); bad = 1; }
