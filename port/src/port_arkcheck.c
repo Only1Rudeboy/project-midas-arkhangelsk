@@ -1119,9 +1119,26 @@ static void facendSpec(void)
     if (K.t > 0 && (K.t % (10 * TPS)) < (g_ClockTimer > 0 ? g_ClockTimer : 1) && portArkFacendStateText(st, (s32)sizeof st))
         lg("%s", st);
     switch (K.sub) {
-    case 0: /* stand outside while the door opens (ai_48's door_open) */
+    case 0: /* corridor side, door opening, then one tick so watchDoor records "outside" */
         portArkFacendTestOpenDoor();
-        if (K.t < 45) return;
+        if (K.wp == 0) {
+            f32 yaw = 0;
+            if (!portArkFacendOutsideAuth(&x, &y, &z, &yaw)) {
+                issue("facend: no floor on the corridor side of the decoder door (spawn failed)");
+                finish("facend spawn");
+                return;
+            }
+            if (!placeAt(x, y + 40.0f, z, NULL)) {
+                issue("facend: corridor spot %.0f %.0f %.0f has no floor (spawn failed)", x, y, z);
+                finish("facend spawn");
+                return;
+            }
+            g_CurrentPlayer->vv_theta = yaw * (360.0f / 6.28318530718f);
+            lg("facend: Bond outside the decoder door at %.1f %.1f %.1f", x, y, z);
+            K.wp = 1;
+            return; /* watchDoor already ran this tick */
+        }
+        if (K.wp == 1) { K.wp = 2; return; } /* it has now seen the outside */
         K.sub = 1; K.t = 0; K.wp = 0;
         return;
     case 1: /* one step through the doorway, on the bottling side of the look */
