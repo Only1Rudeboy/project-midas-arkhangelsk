@@ -65,6 +65,7 @@ extern int snprintf(char *str, size_t size, const char *format, ...);
 extern void modelSetAnimation(Model *model, ModelAnimation *anim, s32 flip, f32 start, f32 speed, f32 merge);
 extern void modelSetAnimLooping(Model *model, f32 loopframe, f32 loopmerge);
 extern void setsubroty(Model *model, f32 angle);
+extern void setsuboffset(Model *model, coord3d *offset);
 extern s32 objectiveregisters1;
 /* Fails the build if PORT_ARK_FE_BIT stops matching the values gdb saw. */
 typedef char port_ark_fe_bit_check[(
@@ -178,19 +179,19 @@ static const u8 kAiFight[] = {
     ai_list_end
 };
 
-/* 12 soldiers, two ranks of 6. The back rank is shifted half a spacing.
- * Ourumov (slot 0) stands behind them. Units are auth, along the glass. */
-static void glassSlot(s32 i, f32 *across, f32 *back)
+/* Two ranks of 6 around pad 159, not a long offset from the wall. +along is
+ * into the room (away from the glass). The back rank is half a spacing
+ * across. Ourumov (slot 0) stands one gap behind the back rank. */
+static void glassSlot(s32 i, f32 spacing, f32 gap, f32 pull, f32 *across, f32 *along)
 {
-    const f32 sp = 100.0f;
-    if (i <= 0) { *across = 0.0f; *back = 360.0f; return; }
+    if (i <= 0) { *across = 0.0f; *along = -pull + gap + gap; return; }
     if (i <= 6) {
-        *across = ((f32)(i - 1) - 2.5f) * sp;
-        *back = 110.0f;
+        *across = ((f32)(i - 1) - 2.5f) * spacing;
+        *along = -pull;
         return;
     }
-    *across = ((f32)(i - 7) - 2.5f) * sp + sp * 0.5f;
-    *back = 240.0f;
+    *across = ((f32)(i - 7) - 2.0f) * spacing;
+    *along = -pull + gap;
 }
 
 static struct {
@@ -663,6 +664,14 @@ s32 portArkFacendTestJumpDialog(void)
     return 1;
 }
 
+/* chrUpdateAnim copies getsuboffset(model) back onto prop->pos. Writing the
+ * prop alone is undone on the next anim tick (the gallery soldiers snapped
+ * back to ~9300/-430). The model has to be moved too. */
+static void pinModel(ChrRecord *c)
+{
+    if (c && c->model && c->prop) setsuboffset(c->model, &c->prop->pos);
+}
+
 static s32 moveChrAuth(ChrRecord *c, f32 x, f32 y, f32 z)
 {
     f32 fy = 0, s = sc();
@@ -675,6 +684,7 @@ static s32 moveChrAuth(ChrRecord *c, f32 x, f32 y, f32 z)
     c->prop->pos.z = z * s;
     c->prop->stan = t;
     chrDetectRooms(c);
+    pinModel(c);
     return 1;
 }
 
@@ -1143,6 +1153,7 @@ static s32 placeCatwalk(ChrRecord *c, f32 xAuth, f32 zAuth, s32 *roomOut)
     c->prop->pos.z = zAuth * s;
     c->prop->stan = t;
     chrDetectRooms(c);
+    pinModel(c);
     room = c->prop->stan ? (s32)c->prop->stan->room : room;
     if (room <= 0) return 0;
     if (roomOut) *roomOut = room;
@@ -1382,6 +1393,7 @@ static void stampRailingFall(void)
         c->prop->pos.y = fy + 22.0f * s;
         if (c->prop->stan == NULL && t) c->prop->stan = t;
         chrDetectRooms(c);
+        pinModel(c);
         s_fall.x0 = c->prop->pos.x;
         s_fall.y0 = c->prop->pos.y;
         s_fall.z0 = c->prop->pos.z;
@@ -1390,6 +1402,7 @@ static void stampRailingFall(void)
                c->prop->stan ? (s32)c->prop->stan->room : -1);
         return;
     }
+    pinModel(c);
     if (u >= 1.0f && floorDoor) {
         /* The sample missed room 204. Drop him on the decoder-door floor,
          * which is the bottling room, rather than a high tile. */
@@ -1401,6 +1414,7 @@ static void stampRailingFall(void)
             chrDetectRooms(c);
         }
         s_fall.done = 1;
+        pinModel(c);
         s_fall.x0 = c->prop->pos.x;
         s_fall.y0 = c->prop->pos.y;
         s_fall.z0 = c->prop->pos.z;
@@ -1417,6 +1431,7 @@ static void holdRailingCorpse(void)
     s_fall.c->prop->pos.x = s_fall.x0;
     s_fall.c->prop->pos.y = s_fall.y0;
     s_fall.c->prop->pos.z = s_fall.z0;
+    pinModel(s_fall.c);
 }
 
 static ObjectRecord *paneAt(s32 stockPd);
@@ -1484,71 +1499,120 @@ static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld)
     return 0;
 }
 
+/* The old layout started at the wall midpoint and walked 150-500 auth along
+ * the pad direction. Both ranks then missed room 198 together, so a narrower
+ * spacing never helped. The ranks are now built on pad 159, which is already
+ * on that floor, and only a layout where every slot hits that room is kept. */
+static s32 s_layReady, s_layOk, s_layDesk;
+static f32 s_laySp, s_layGap, s_layPull;
+static f32 s_layWx, s_layWz, s_layIx, s_layIz, s_layRx, s_layRz, s_layY, s_layFloor;
+static f32 s_layPx, s_layPz;
+static s32 s_layRoom;
+
+static void slotAt(s32 i, f32 *x, f32 *z)
+{
+    f32 across = 0, along = 0;
+    glassSlot(i, s_laySp, s_layGap, s_layPull, &across, &along);
+    *x = s_layPx + s_layRx * across + s_layIx * along;
+    *z = s_layPz + s_layRz * across + s_layIz * along;
+}
+
+static s32 layoutFits(s32 desk)
+{
+    s32 i;
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+        f32 x, z;
+        slotAt(i, &x, &z);
+        if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) return 0;
+        if (desk && furnitureAt(x, z, s_layFloor)) return 0;
+    }
+    return 1;
+}
+
+static void logGlassSlot(s32 i)
+{
+    f32 x, z, fy = 0;
+    StandTile *t;
+    s32 room = -1;
+    slotAt(i, &x, &z);
+    t = floorAt(x, s_layY, z, &fy);
+    if (t) room = (s32)t->room;
+    printf(FE ": glass slot %d auth %.1f %.1f onGlassFloor room %d height %.1f (pad floor %.1f) %s\n",
+           i, x, z, room, fy, s_layFloor,
+           onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL) ? "ok" : "miss");
+}
+
+static void chooseGlassLayout(void)
+{
+    static const f32 kSp[] = { 70.0f, 50.0f, 36.0f, 28.0f };
+    static const f32 kGap[] = { 45.0f, 30.0f, 20.0f };
+    static const f32 kPull[] = { 0.0f, 20.0f, -20.0f, 40.0f };
+    s32 pass, si, gi, pi, n;
+    PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
+    StandTile *ref;
+    f32 s;
+    if (s_layReady || !pd) return;
+    s_layReady = 1;
+    s = sc();
+    glassBasis(&s_layWx, &s_layWz, &s_layIx, &s_layIz, &s_layRx, &s_layRz, &s_layY);
+    s_layPx = pd->pos.x / s;
+    s_layPz = pd->pos.z / s;
+    s_layFloor = 0;
+    ref = floorAt(s_layPx, s_layY, s_layPz, &s_layFloor);
+    s_layRoom = ref ? (s32)ref->room : -1;
+    printf(FE ": glass basis auth wall %.1f %.1f dir %.3f %.3f across %.3f %.3f pad 159 world %.1f %.1f %.1f auth %.1f %.1f room %d floor %.1f\n",
+           s_layWx, s_layWz, s_layIx, s_layIz, s_layRx, s_layRz,
+           pd->pos.x, pd->pos.y, pd->pos.z, s_layPx, s_layPz, s_layRoom, s_layFloor);
+    s_laySp = kSp[0];
+    s_layGap = kGap[0];
+    s_layPull = kPull[0];
+    s_layDesk = 0;
+    for (pass = 1; pass >= 0 && !s_layOk; pass--) {
+        for (si = 0; si < 4 && !s_layOk; si++) {
+            for (gi = 0; gi < 3 && !s_layOk; gi++) {
+                for (pi = 0; pi < 4 && !s_layOk; pi++) {
+                    s_laySp = kSp[si];
+                    s_layGap = kGap[gi];
+                    s_layPull = kPull[pi];
+                    if (!layoutFits(pass)) continue;
+                    s_layOk = 1;
+                    s_layDesk = pass;
+                }
+            }
+        }
+    }
+    printf(FE ": glass layout %s spacing %.0f gap %.0f pull %.0f desk %s\n",
+           s_layOk ? "fits" : "no fit", s_laySp, s_layGap, s_layPull,
+           s_layOk ? (s_layDesk ? "clear" : "ignored") : "n/a");
+    for (n = 0; n < PORT_ARK_FE_N_GLASS; n++) logGlassSlot(n);
+}
+
 static void slotPut(ChrRecord *c, s32 i)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
-    f32 yAuth = 0, s, ox = 0, oz = 0, wx = 0, wz = 0, ix = 0, iz = 1, rx = -1, rz = 0;
-    f32 floorW = 0, feet = 0, x, z;
-    s32 wantRoom = -1, room = -1, depth, k, placed = 0, pass;
-    StandTile *ref;
+    f32 s, x = 0, z = 0, floorW = 0;
+    s32 room = -1;
     if (!pd || !c || i < 0 || i >= PORT_ARK_FE_N_GLASS) return;
     s = sc();
-    glassBasis(&wx, &wz, &ix, &iz, &rx, &rz, &yAuth);
-    ref = floorAt(pd->pos.x / s, yAuth, pd->pos.z / s, &floorW);
-    if (ref) wantRoom = (s32)ref->room;
-    /* One depth for the whole front rank, so the six stay in a straight line.
-     * Step back from the glass until every slot is on pad 159's floor and
-     * clear of the desk. A miss is not replaced with another floor. */
-    /* Pass 0 keeps the ranks off the desk. Pass 1 is the same straight line
-     * on the same floor if every depth touched a prop. */
-    for (pass = 0; pass < 2 && !placed; pass++) {
-    for (depth = 40; depth <= 260 && !placed; depth += 20) {
-        s32 all = 1;
-        for (k = 1; k <= 6; k++) {
-            f32 ax, az, bx, bz;
-            glassSlot(k, &ox, &oz);
-            ax = wx + rx * ox + ix * (oz + (f32)depth);
-            az = wz + rz * ox + iz * (oz + (f32)depth);
-            glassSlot(k + 6, &ox, &oz);
-            bx = wx + rx * (ox) + ix * (oz + (f32)depth);
-            bz = wz + rz * (ox) + iz * (oz + (f32)depth);
-            if (!onGlassFloor(ax, az, yAuth, wantRoom, floorW, NULL)
-                || (pass == 0 && furnitureAt(ax, az, floorW))
-                || !onGlassFloor(bx, bz, yAuth, wantRoom, floorW, NULL)
-                || (pass == 0 && furnitureAt(bx, bz, floorW))) {
-                all = 0;
-                break;
-            }
-        }
-        if (!all) continue;
-        if (i == 0) {
-            x = wx + ix * (240.0f + 140.0f + (f32)depth);
-            z = wz + iz * (240.0f + 140.0f + (f32)depth);
-            if (!onGlassFloor(x, z, yAuth, wantRoom, floorW, &feet)) {
-                x = wx + ix * (240.0f + (f32)depth);
-                z = wz + iz * (240.0f + (f32)depth);
-            }
-        } else {
-            glassSlot(i, &ox, &oz);
-            x = wx + rx * ox + ix * (oz + (f32)depth);
-            z = wz + rz * ox + iz * (oz + (f32)depth);
-        }
-        if (!onGlassFloor(x, z, yAuth, wantRoom, floorW, &feet)) continue;
-        c->prop->pos.x = x * s;
-        c->prop->pos.y = floorW + 22.0f * s;
-        c->prop->pos.z = z * s;
-        c->prop->stan = floorAt(x, yAuth, z, &floorW);
-        chrDetectRooms(c);
-        room = c->prop->stan ? (s32)c->prop->stan->room : wantRoom;
-        placed = 1;
-        (void)feet;
-    }
-    }
-    if (!placed) {
-        printf(FE ": tick %d glass slot %d has no floor in room %d (not moved)\n", S.absT, i, wantRoom);
+    chooseGlassLayout();
+    if (!s_layOk) {
+        printf(FE ": tick %d glass slot %d has no floor in room %d (not moved)\n", S.absT, i, s_layRoom);
         return;
     }
-    if (c->model) setsubroty(c->model, atan2f(-ix, -iz));
+    slotAt(i, &x, &z);
+    if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) {
+        printf(FE ": tick %d glass slot %d has no floor in room %d (not moved)\n", S.absT, i, s_layRoom);
+        return;
+    }
+    floorW = s_layFloor;
+    c->prop->pos.x = x * s;
+    c->prop->pos.y = floorW + 22.0f * s;
+    c->prop->pos.z = z * s;
+    c->prop->stan = floorAt(x, s_layY, z, &floorW);
+    chrDetectRooms(c);
+    pinModel(c);
+    room = c->prop->stan ? (s32)c->prop->stan->room : s_layRoom;
+    if (c->model) setsubroty(c->model, atan2f(-s_layIx, -s_layIz));
     c->actiontype = ACT_STAND;
     arm(c, c->bodynum == BODY_Ourumov ? PROP_CHRWPPK : PROP_CHRKALASH,
         c->bodynum == BODY_Ourumov ? ITEM_TT33 : ITEM_AK47);
