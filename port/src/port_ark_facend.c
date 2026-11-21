@@ -198,7 +198,7 @@ static struct {
     s32 logOuru, logSol;
     f32 prevSide;
     s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galByPlayer, galPraised;
-    s32 galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2], galHit[2];
+    s32 galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2], galHit[2], galOne[2];
     s32 galPinOk[2], galPinLog[2], galStepStop[2], galSteps[2], galFired[2], galBoost[2];
     s32 galSkip, galDeathN, galDoor, galCase;
     coord3d galPin[2];
@@ -730,6 +730,41 @@ static void galleryLine(const char *line, const char *which)
     S.galCase = 1;
     hudmsgTopShow((char *)line);
     printf(FE ": tick %d gallery case %s — %s", S.absT, which, line);
+}
+
+/* Alec's first bullet at each gallery soldier. Called from the shot itself
+ * (chrlvFireWeaponRelated), so the miss roll and the floor-tile trace never
+ * get a say. Damage is set to the kill line before the normal hit path runs,
+ * which still plays the stock death; the second Alec kill then takes the
+ * railing fall. */
+void portArkFacendAlecOneShot(ChrRecord *shooter)
+{
+    s32 i, id;
+    coord3d dir;
+    ChrRecord *c;
+    if (!shooter || !shooter->prop || S.phase != PORT_ARK_FE_GALLERY) return;
+    if (shooter->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return;
+    if ((shooter->act_attack.attacktype & TARGET_CHR) == 0) return;
+    id = (s32)shooter->act_attack.entityid;
+    for (i = 0; i < 2; i++) {
+        c = S.gal[i];
+        if (!c || !c->prop || (s32)c->chrnum != id) continue;
+        if (S.galOne[i] || S.galKilled[i] || !S.galLand[i] || chrIsDead(c)) return;
+        if (c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD || c->actiontype == ACT_PREARGH) return;
+        S.galOne[i] = 1;
+        c->chrflags &= ~CHRFLAG_INVINCIBLE;
+        /* Lethal before hit-location and armour scaling. A zero-damage part
+         * still leaves him on the kill line. */
+        if (c->maxdamage < 1.0f) c->maxdamage = 8.0f;
+        c->damage = c->maxdamage;
+        dir.x = c->prop->pos.x - shooter->prop->pos.x;
+        dir.y = 0.0f;
+        dir.z = c->prop->pos.z - shooter->prop->pos.z;
+        printf(FE ": tick %d Alec one-shot soldier %d\n", S.absT, i);
+        handles_shot_actors(c, HIT_CHEST, &dir,
+            shooter->act_attack.attack_item ? shooter->act_attack.attack_item : ITEM_WPPK, 0);
+        return;
+    }
 }
 
 void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
