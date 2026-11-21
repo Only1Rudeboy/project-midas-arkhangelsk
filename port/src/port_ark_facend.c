@@ -40,6 +40,7 @@
 #include <math.h>
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
+extern char *getenv(const char *);
 extern float fabsf(float);
 extern float atan2f(float, float);
 extern int snprintf(char *str, size_t size, const char *format, ...);
@@ -83,6 +84,7 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_GAL_OPEN (1 * 60)
 #define FE_GAL_FALLBACK (FE_GAL_OPEN + 2 * 60)
 /* Merged ids of the stock wave ai_41 would spawn. */
+#define FE_AI_DIALOG    (PORT_ARK_FE_AI_DIALOG + PORT_ARK_FE_AI_OFS) /* merged ai_19, 0x428 */
 #define FE_AI_OURU      (PORT_ARK_FE_AI_OURU + PORT_ARK_FE_AI_OFS)
 #define FE_AI_OURU_INIT (PORT_ARK_FE_AI_OURU_INIT + PORT_ARK_FE_AI_OFS)
 #define FE_AI_SOL0      (PORT_ARK_FE_AI_SOL0 + PORT_ARK_FE_AI_OFS)
@@ -142,7 +144,7 @@ static struct {
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
     coord3d glassPos[PORT_ARK_FE_N_GLASS];
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
-    s32 absT;
+    s32 absT, sawDialog;
     ObjectRecord *pane[3];
 } S;
 
@@ -343,6 +345,150 @@ s32 portArkFacendOutsideAuth(f32 *ox, f32 *oy, f32 *oz, f32 *yaw)
     return 1;
 }
 
+/* Alec's list id in the merged setup, or -1 if the pointer is not one of those lists. */
+static s32 listId(const AIRecord *list)
+{
+    s32 i;
+    if (!list || !g_CurrentSetup.ailists) return -1;
+    for (i = 0; g_CurrentSetup.ailists[i].ailist; i++)
+        if (g_CurrentSetup.ailists[i].ailist == list) return (s32)g_CurrentSetup.ailists[i].ID;
+    return -1;
+}
+
+static s32 alecAuth(f32 *x, f32 *y, f32 *z)
+{
+    ChrRecord *a = alec();
+    f32 s = sc();
+    if (!alive(a)) return 0;
+    if (x) *x = a->prop->pos.x / s;
+    if (y) *y = a->prop->pos.y / s;
+    if (z) *z = a->prop->pos.z / s;
+    return 1;
+}
+
+s32 portArkFacendAlecAtTalk(void)
+{
+    PadRecord *pd = padAt(PORT_ARK_FE_PAD_ALEC);
+    f32 ax, ay, az, s, dx, dz;
+    if (!pd || !alecAuth(&ax, &ay, &az)) return 0;
+    s = sc();
+    dx = ax - pd->pos.x / s;
+    dz = az - pd->pos.z / s;
+    return dx * dx + dz * dz < 18.0f * 18.0f;
+}
+
+s32 portArkFacendInFrontOfAlec(f32 *ox, f32 *oy, f32 *oz, f32 *yaw)
+{
+    PadRecord *talk = padAt(PORT_ARK_FE_PAD_ALEC);
+    f32 s, lx, lz, len, ax, ay, az, bestX = 0, bestZ = 0, bestF = 0;
+    s32 di, si, hit = 0, clear = 0, room = -1;
+    /* Along the pad look (the way he faces once he arrives), then to either side.
+     * Not on the pad, and not on the line he walks from pad 131. */
+    static const f32 kDist[] = { 40.0f, 55.0f, 28.0f, 70.0f };
+    static const f32 kSide[] = { 0.0f, 18.0f, -18.0f, 32.0f, -32.0f };
+    if (!talk) return 0;
+    s = sc();
+    ax = talk->pos.x / s;
+    ay = talk->pos.y / s;
+    az = talk->pos.z / s;
+    lx = talk->look.x;
+    lz = talk->look.z;
+    len = sqrtf(lx * lx + lz * lz);
+    if (len < 0.001f) { lx = 0.0f; lz = -1.0f; len = 1.0f; }
+    lx /= len;
+    lz /= len;
+    for (di = 0; di < 4 && !clear; di++)
+    for (si = 0; si < 5 && !clear; si++) {
+        f32 x = ax + lx * kDist[di] + lz * kSide[si];
+        f32 z = az + lz * kDist[di] - lx * kSide[si];
+        f32 feet;
+        s32 rm;
+        if (!floorNear(x, z, ay, &feet, &rm)) continue;
+        if (!hit) { bestX = x; bestZ = z; bestF = feet; room = rm; hit = 1; }
+        if (circleOk(x, z, feet)) {
+            bestX = x; bestZ = z; bestF = feet; room = rm;
+            clear = 1;
+        }
+    }
+    if (!hit) {
+        printf(FE ": no floor in front of Alec's pad %d (auth %.1f %.1f %.1f look %.2f %.2f)\n",
+               FE_PAD(PORT_ARK_FE_PAD_ALEC), ax, ay, az, lx, lz);
+        return 0;
+    }
+    if (ox) *ox = bestX;
+    if (oy) *oy = bestF;
+    if (oz) *oz = bestZ;
+    if (yaw) {
+        f32 yw = 6.28318530718f - atan2f(-lx, -lz);
+        if (yw >= 6.28318530718f) yw -= 6.28318530718f;
+        *yaw = yw;
+    }
+    printf(FE ": in front of Alec %.1f %.1f %.1f room %d (%s), %.0f auth along his look\n",
+           bestX, bestF, bestZ, room, clear ? "clear" : "floor only",
+           fabsf((bestX - ax) * lx + (bestZ - az) * lz));
+    return 1;
+}
+
+static void noteAlecDialog(void)
+{
+    ChrRecord *a = alec();
+    s32 id;
+    if (S.sawDialog || !a) return;
+    id = listId(a->ailist);
+    if (id != FE_AI_DIALOG) return;
+    S.sawDialog = 1;
+    printf(FE ": tick %d alec dialog start (list 0x%03x)\n", S.absT, id);
+}
+
+s32 portArkFacendAlecWhy(char *buf, s32 cap)
+{
+    ChrRecord *a = alec();
+    PropRecord *bp = g_CurrentPlayer ? g_CurrentPlayer->prop : NULL;
+    f32 s = sc(), ax, ay, az, bx = 0, by = 0, bz = 0, best = 1.0e30f, dist = -1;
+    s32 i, id = -1, pad = -1, los = 0;
+    if (!buf || cap < 8) return 0;
+    if (!alive(a)) {
+        snprintf(buf, (size_t)cap, "Alec chr 0x%02x missing", FE_CHR(PORT_ARK_FE_CHR_ALEC));
+        return 1;
+    }
+    id = listId(a->ailist);
+    ax = a->prop->pos.x / s; ay = a->prop->pos.y / s; az = a->prop->pos.z / s;
+    if (g_CurrentSetup.pads)
+        for (i = 0; g_CurrentSetup.pads[i].plink && i < 2000; i++) {
+            f32 dx = g_CurrentSetup.pads[i].pos.x / s - ax;
+            f32 dz = g_CurrentSetup.pads[i].pos.z / s - az;
+            f32 d2 = dx * dx + dz * dz;
+            if (d2 < best) { best = d2; pad = i; }
+        }
+    if (bp) {
+        bx = bp->pos.x / s; by = bp->pos.y / s; bz = bp->pos.z / s;
+        dist = sqrtf((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
+    }
+    los = chrCanSeeBond(a) ? 1 : 0;
+    snprintf(buf, (size_t)cap,
+             "Alec list %s0x%x pos %.0f %.0f %.0f nearest pad %d (%.0f auth) act %d, Bond %.0f %.0f %.0f dist %.0f auth LOS %s",
+             id < 0 ? "unlisted " : "", id < 0 ? 0 : id, ax, ay, az, pad, best < 1.0e29f ? sqrtf(best) : -1.0f,
+             (s32)a->actiontype, bx, by, bz, dist, los ? "yes" : "no");
+    return 1;
+}
+
+s32 portArkFacendTestJumpDialog(void)
+{
+    const char *c = getenv("GE_ARKCHECK");
+    const char *f = getenv("GE_ARK_FACEND");
+    ChrRecord *a = alec();
+    AIRecord *list;
+    if (!c || !c[0] || c[0] == '0' || !f || !f[0] || f[0] == '0') return 0;
+    list = ailistFindById(FE_AI_DIALOG);
+    if (!alive(a) || !list || a->ailist == list) return 0;
+    /* The stock jump: his list becomes ai_19. No governor flag, so this is not a combat override. */
+    a->ailist = list;
+    a->aioffset = 0;
+    a->sleep = 0;
+    printf(FE ": tick %d TEST ONLY (GE_ARKCHECK): Alec jumped to dialog list 0x%03x\n", S.absT, FE_AI_DIALOG);
+    return 1;
+}
+
 static s32 moveChrAuth(ChrRecord *c, f32 x, f32 y, f32 z)
 {
     f32 fy = 0, s = sc();
@@ -432,7 +578,7 @@ static void beginGallery(void)
     S.phase = PORT_ARK_FE_GALLERY;
     S.galT = 0;
     alarmActivate();
-    printf(FE ": tick %d alarm: \"Fate.\" bit 0x%08x set\n", S.absT, PORT_ARK_FE_FATE_BIT);
+    printf(FE ": tick %d fate: bit 0x%08x set, alarm on\n", S.absT, PORT_ARK_FE_FATE_BIT);
     if (!a) printf(FE ": Alec chr 0x%02x missing\n", FE_CHR(PORT_ARK_FE_CHR_ALEC));
     else {
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
@@ -680,6 +826,7 @@ void portArkFacendTick(s32 dt)
     if (dt < 0) dt = 0;
     S.absT += dt;
     snapLevel();
+    if (S.phase >= PORT_ARK_FE_SEALED) noteAlecDialog();
     d = decoderDoor();
     if (S.holdDoor && S.phase >= PORT_ARK_FE_SEALED) forceShut(d);
     if (S.phase == PORT_ARK_FE_IDLE) watchDoor();

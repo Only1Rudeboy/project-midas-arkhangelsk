@@ -32,7 +32,9 @@ typedef enum PortArkFacendPhase {
 #define PORT_ARK_FE_CHR_BASE     0x40
 #define PORT_ARK_FE_TAG_BASE     20
 #define PORT_ARK_FE_PAD_DOOR     121   /* decoder door, UsetuparkZ.c propdef 102 */
-#define PORT_ARK_FE_PAD_ALEC     124   /* ai_19 guard_runs_to_pad after "Fate." */
+#define PORT_ARK_FE_PAD_ALEC     124   /* ai_18 walks here, then ai_19 runs here after "Fate." */
+#define PORT_ARK_FE_PAD_ALEC_HOME 131  /* where Alec is placed; he walks to pad 124 before he can see Bond */
+#define PORT_ARK_FE_AI_DIALOG    0x0414 /* ai_19; merged 0x0428. ai_18 jumps here on if_guard_sees_bond */
 #define PORT_ARK_FE_PAD_GALLERY  132   /* upper door, propdef 104, y 55 */
 #define PORT_ARK_FE_PAD_GLASS    159   /* glass-room floor, in front of panes 311/312 */
 #define PORT_ARK_FE_TAG_DOOR     38    /* ai_48 door_open(0x26); merged tag 58 */
@@ -86,5 +88,14 @@ s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz);
 /* Auth spot on the corridor side of the decoder door (the side away from Alec),
  * and a yaw in radians facing the door. 0 = no floor there. */
 s32 portArkFacendOutsideAuth(f32 *x, f32 *feet, f32 *z, f32 *yaw);
+/* 1 when Alec is at his talk pad (124), so Bond can stand in front of him
+ * without blocking the walk from pad 131. */
+s32 portArkFacendAlecAtTalk(void);
+/* Floor in front of pad 124's look, off his walk from pad 131. Yaw faces him. */
+s32 portArkFacendInFrontOfAlec(f32 *x, f32 *feet, f32 *z, f32 *yaw);
+/* One line: list id, position, nearest pad, distance to Bond, line of sight. */
+s32 portArkFacendAlecWhy(char *buf, s32 cap);
+/* GE_ARKCHECK and GE_ARK_FACEND only. Points Alec at ai_19. Normal play never calls it. */
+s32 portArkFacendTestJumpDialog(void);
 
 #endif
