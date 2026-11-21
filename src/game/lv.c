@@ -1995,6 +1995,7 @@ void lvlTick(void)
         { extern void portS1B1Tick(void); portS1B1Tick(); }   /* s1b1: SurBunk hand-over / landing */
         { extern void portSurbunkFrame(void); portSurbunkFrame(); }   /* SurBunk native: the hatch grate set down */
         { extern void portArkRtTick(void); portArkRtTick(); }   /* Arkhangelsk: layers, bungee / rappel / lift */
+        { extern void portArkAlecTick(void); portArkAlecTick(); }   /* Arkhangelsk v0.3.1.3: Alec (006) fight boost */
         { extern void portArkCheckTick(void); portArkCheckTick(); }   /* Arkhangelsk walkthrough check (--arkcheck only) */
         { extern void portS1B1CheckTick(void); portS1B1CheckTick(); }   /* s1b1 self-check (--s1b1check only) */
         { extern void portControl16Tick(void); portControl16Tick(); }   /* control_v16: the air runs out */

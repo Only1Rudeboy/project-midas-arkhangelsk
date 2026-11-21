@@ -86,7 +86,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -982,6 +982,98 @@ s32 portArkCheckNextLeg(s32 *diff)
     return 1;
 }
 
+/* v0.3.1.3 GE_ARK_ALEC=1 (+GE_ARK_ALECSTOCK=1 = boost off): Alec's fight measured. Bond (invincible, not firing) is put
+ * beside Alec, the stock talk runs (~30 s), alarm, Ourumov + 5 soldiers, Alec's fight until the capture. Logged: his
+ * rounds, hits, kills, head hits, reaction (soldier spawn -> first round, attack start -> first round, kill -> next round)
+ * and the story beats (fight list 0x428 -> capture flags2 bit 1 -> list 0x429, Alec alive, stock speedrating back). */
+typedef struct { s32 on, shots, hits, kills, head, straight, retargets, early, bondRay, ouruHits, otherShots;
+    s32 spawnT, firstShotT, nAtt, attLat, nKillLat, killLat, t, stockSpeed, stockAcc, fightT, endT;
+    s32 valid, validHits, rail, blockedWall, blockedDoor, blockedThick, blockedFriend; } ArkAlecStatsV;
+extern const ArkAlecStatsV *portArkAlecStats(void);
+extern s32 portArkAlecChr(void);
+extern ChrRecord *chrFindByLiteralId(s32 index);
+extern s32 chrIsDead(ChrRecord *chr);
+extern AIRecord *ailistFindById(s32 ID);
+static s32 alecList(ChrRecord *a) { for (s32 id = 0x427; id <= 0x42a; id++) if (a->ailist == ailistFindById(id)) return id; return 0; }
+static s32 facAlive(void) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; s32 n = 0;
+    for (s32 i = 0; i < g_NumChrSlots; i++) { ChrRecord *c = &g_ChrSlots[i]; if (c->model && c->prop && c->chrnum >= ARKS3_CHR_F && c->chrnum < ARKS3_CHR_R && !chrIsDead(c)) n++; } return n; }
+static void alecTick(void)
+{
+    static s32 placedAt, alive0, lastList, sawFight, sawCapture, fightEndT, logT;
+    ChrRecord *a = chrFindByLiteralId(portArkAlecChr()); const ArkAlecStatsV *S = portArkAlecStats(); f32 sc = SC();
+    g_CurrentPlayer->bondhealth = 1.0f;   /* the harness Bond stays alive (soldiers fire at him), see P_WAIT */
+    if (!a || !a->model || !a->prop) { if (K.t > 20 * TPS) { issue("alec: chr 0x%02x not found", portArkAlecChr()); finish("alec missing"); } return; }
+    f32 ax = a->prop->pos.f[0] / sc, ay = a->prop->pos.f[1] / sc, az = a->prop->pos.f[2] / sc;
+    s32 L = alecList(a);
+    if (L != lastList) { lg("alec: list 0x%03x -> 0x%03x at t %d (flags2 %02x, act %d, Bond room %d)", lastList, L, K.total, a->flags2, a->actiontype, bondRoom()); lastList = L; }
+    switch (K.sub) {
+    case 0: {
+        if (K.t < 4 * TPS) return;
+        { PropRecord *w0 = a->weapons_held[0], *w1 = a->weapons_held[1];
+          lg("alec: stock stats chr 0x%02x list 0x%03x speedrating %d accuracyrating %d damage %.1f/%.1f chrflags %08x flags2 %02x weapons %d/%d at %.0f %.0f %.0f room %d",
+             a->chrnum, L, a->speedrating, a->accuracyrating, a->damage, a->maxdamage, (u32)a->chrflags, a->flags2,
+             w0 && w0->weapon ? (s32)w0->weapon->weaponnum : -1, w1 && w1->weapon ? (s32)w1->weapon->weaponnum : -1, ax, ay, az, a->prop->stan ? (s32)a->prop->stan->room : -1); }
+        { s32 ok = 0, j; f32 fl = 0;
+          for (j = 0; j < 24 && !ok; j++) { extern f32 getsubroty(Model *); f32 ang = getsubroty(a->model) + (j % 8) * (M_TAU_F / 8), r = j < 8 ? 150.0f : j < 16 ? 220.0f : 110.0f;
+              ok = placeAt(ax + r * sinf(ang), ay + 40.0f, az + r * cosf(ang), &fl) && fabsf(fl - ay) < 60.0f; }
+          if (!ok) { issue("alec: no spot beside Alec"); finish("alec no spot"); return; }
+          face(ax, ay + 20.0f, az); alive0 = facAlive(); placedAt = K.total;
+          lg("alec: Bond put %.0f from Alec (spot %d), room %d, Facility chrs alive %d", 0.0f, j, bondRoom(), alive0); }
+        shot("alec_meet"); K.sub = 1; return; }
+    case 1:   /* talk until the fight list's alarm (stats: fight / soldier spawn) */
+        face(ax, ay + 20.0f, az);
+        if (S->spawnT >= 0 && S->fightT >= 0) { sawFight = 1; lg("alec: fight started (soldiers spawned at t %d, %d s after the meeting)", K.total, (K.total - placedAt) / TPS); K.sub = 2; K.t = 0; return; }
+        if (K.t % (5 * TPS) < g_ClockTimer) { extern s32 alarm_timer; extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; char b[200]; s32 q = 0; f32 bp[3]; bondAuth(bp);
+            for (s32 i = 0; i < g_NumChrSlots && q < 180; i++) { ChrRecord *c = &g_ChrSlots[i]; if (c->model && c->chrnum >= 0x84 && c->chrnum <= 0x8f) q += snprintf(b + q, sizeof b - q, "%02x ", c->chrnum); } b[q] = 0;
+            lg("alec: talk t+%d s list 0x%03x off %d act %d timer60 %d dist %.0f alarm %d chrs 0x84..8f [%s]", K.t / TPS, L, a->aioffset, a->actiontype, a->timer60, sqrtf((bp[0] - ax) * (bp[0] - ax) + (bp[2] - az) * (bp[2] - az)), alarm_timer, b); }
+        if (L == 0x427 && K.t > 10 * TPS && K.t % (10 * TPS) < g_ClockTimer) { K.sub = 0; K.t = 4 * TPS; lg("alec: back in his idle list - Bond put again"); }
+        if (K.t > 90 * TPS) { issue("alec: the fight did not start within 90 s of the meeting (list 0x%03x)", L); finish("alec no fight"); }
+        return;
+    case 2:   /* the fight until the capture */
+        if (K.t < 3 * TPS) face(ax, ay + 20.0f, az);
+        if (K.t > logT + 2 * TPS || K.t < logT) { logT = K.t; lg("alec: t+%d s rounds %d hits %d kills %d (boost %d, act %d, target 0x%x/%x)", K.t / TPS, S->shots, S->hits, S->kills, S->on, a->actiontype, a->actiontype == ACT_ATTACK ? a->act_attack.attacktype : 0, a->actiontype == ACT_ATTACK ? a->act_attack.entityid : 0); }
+        if (K.t == 6 * TPS || (K.t > 6 * TPS && K.t - g_ClockTimer < 6 * TPS)) shot("alec_fight");
+        { static s32 railShot; if (S->rail > 0 && !railShot && !shotBusy()) { railShot = 1; lg("alec: first round through a railing (rail %d, valid %d, hits %d)", S->rail, S->valid, S->validHits); shot("alec_railing"); } }
+        if (a->flags2 & 1) { sawCapture = 1; fightEndT = K.t; lg("alec: captured by Ourumov after %.1f s of fight", K.t / (f32)TPS); K.sub = 3; K.t = 0; return; }
+        if (K.t > 60 * TPS) { issue("alec: no capture within 60 s of the fight start (story beat)"); K.sub = 3; K.t = 0; }
+        return;
+    case 3: {
+        if (K.t == 2 * TPS || (K.t > 2 * TPS && K.t - g_ClockTimer < 2 * TPS)) shot("alec_captured");
+        if (K.t < 8 * TPS) return;
+        s32 stock = getenv("GE_ARK_ALECSTOCK") != NULL, aliveEnd = facAlive();
+        f32 hr = S->shots ? 100.0f * S->hits / S->shots : 0;
+        f32 react0 = S->firstShotT >= 0 ? (S->firstShotT - S->spawnT) / (f32)TPS : -1;
+        f32 att = S->nAtt ? S->attLat / (f32)S->nAtt / TPS : -1, kl = S->nKillLat ? S->killLat / (f32)S->nKillLat / TPS : -1;
+        lg("ALEC RESULT mode=%s shots=%d hits=%d hitrate=%.0f%% kills=%d head=%d straight=%d retargets=%d early_fire=%d react_spawn_first=%.2fs react_attack_shot=%.2fs(n%d) react_kill_next=%.2fs(n%d) fight=%.1fs bondRay=%d ouruHits=%d otherShots=%d facility_alive %d->%d",
+           stock ? "stock" : "boost", S->shots, S->hits, hr, S->kills, S->head, S->straight, S->retargets, S->early, react0, att, S->nAtt, kl, S->nKillLat,
+           fightEndT / (f32)TPS, S->bondRay, S->ouruHits, S->otherShots, alive0, aliveEnd);
+        lg("ALEC LINE valid_shots=%d valid_hits=%d valid_hitrate=%.0f%% through_railing=%d blocked_wall=%d blocked_door=%d blocked_thick=%d blocked_friend=%d",
+           S->valid, S->validHits, S->valid ? 100.0f * S->validHits / S->valid : 0, S->rail, S->blockedWall, S->blockedDoor, S->blockedThick, S->blockedFriend);
+        lg("alec: after the capture list 0x%03x flags2 %02x speedrating %d (stock %d) accuracyrating %d dead %d", L, a->flags2, a->speedrating, S->stockSpeed, a->accuracyrating, chrIsDead(a));
+        { char p[700]; snprintf(p, sizeof p, "%salec.json", K.dir); FILE *f = fopen(p, "w");
+          if (f) { fprintf(f, "{\"mode\":\"%s\",\"shots\":%d,\"hits\":%d,\"kills\":%d,\"head\":%d,\"straight\":%d,\"retargets\":%d,\"early\":%d,\"react_spawn_first_s\":%.2f,\"react_attack_shot_s\":%.2f,\"react_kill_next_s\":%.2f,\"fight_s\":%.1f,\"bondRay\":%d,\"ouruHits\":%d,\"alive0\":%d,\"aliveEnd\":%d,\"captured\":%d,\"valid\":%d,\"validHits\":%d,\"rail\":%d,\"blockedWall\":%d,\"blockedDoor\":%d,\"blockedThick\":%d,\"blockedFriend\":%d}\n",
+                   stock ? "stock" : "boost", S->shots, S->hits, S->kills, S->head, S->straight, S->retargets, S->early, react0, att, kl, fightEndT / (f32)TPS, S->bondRay, S->ouruHits, alive0, aliveEnd, sawCapture, S->valid, S->validHits, S->rail, S->blockedWall, S->blockedDoor, S->blockedThick, S->blockedFriend); fclose(f); } }
+        if (!sawFight) issue("alec: no fight");
+        if (!sawCapture) issue("alec: no capture (story beat)");
+        if (L != 0x429 && L != 0x42a) issue("alec: not in his capture list after the capture (list 0x%03x)", L);
+        if (chrIsDead(a)) issue("alec: dead before the Ourumov scene");
+        if (S->bondRay) issue("alec: %d of his rounds reached Bond", S->bondRay);
+        if (a->speedrating != S->stockSpeed) issue("alec: speedrating %d after the capture, stock %d not restored", a->speedrating, S->stockSpeed);
+        if (S->shots < 1) issue("alec: fired no round in his fight");
+        if (!stock) {
+            if (S->ouruHits) issue("alec (boost): %d hit(s) on Ourumov", S->ouruHits);
+            /* rounds without an open line (target behind a wall / door, Bond in the line, no target) are not
+             * hits by design - the measure is the hit rate of rounds at a hittable target, plus kills */
+            (void)hr;
+            if (S->valid < 3) issue("alec (boost): only %d round(s) with an open line of fire (< 3) - hit rate not measurable", S->valid);
+            if (S->rail < 1) issue("alec (boost): no round through a railing (railing case not exercised)");
+            if (S->valid >= 3 && S->validHits * 100 < 95 * S->valid) issue("alec (boost): %d of %d rounds with an open line of fire connected (< 95%%)", S->validHits, S->valid);
+            if (S->kills < 2) issue("alec (boost): %d kill(s) < %d", S->kills, 2);
+        }
+        finish("alec test complete"); return; }
+    }
+}
+
 void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
@@ -1046,10 +1138,15 @@ void portArkCheckTick(void)
         if (K.spawnTest) { lg("bungee spawn test: already at the crest walkway"); next(P_BSPAWN); return; }
         if (K.sceneFail) { g_PlayerInvincible = 1; lg("film scene fail-state test: start in the gas hall"); next(P_SCENEFAIL); return; }
         if (K.sceneTest) { g_PlayerInvincible = 1; lg("film scene test: start in the gas hall"); next(P_SCENE); return; }
+        if (portArkFull() && getenv("GE_ARK_ALEC")) { g_PlayerInvincible = 0;   /* NOT invincible: the stock AI skips the Ourumov / soldier spawn while Bond is (if_bond_damage_and_pickups_disabled); health is refilled per tick instead */
+            lg("alec test: Bond beside Alec (006) in the Facility, talk -> alarm -> fight -> capture, boost %s", getenv("GE_ARK_ALECSTOCK") ? "OFF (stock)" : "ON"); next(P_ALEC); return; }
         if (portArkFull() && getenv("GE_ARK_GUARDSHOTS")) { g_PlayerInvincible = 1; lg("guard shots: 2 stock guards per section, Bond put in front of each"); next(P_GSHOT); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_GUNSHOW:
         gunShowTick();
+        return;
+    case P_ALEC:
+        alecTick();
         return;
     case P_WSWITCH:
         wswTick();

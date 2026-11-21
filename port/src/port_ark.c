@@ -338,6 +338,7 @@ static s32 arkLoadBg(s32 lv, s32 nrooms, s32 nportals)
 void portArkLevelBegin(s32 levelid, void *stanfile)
 {
     { extern void portArkRtReset(void); portArkRtReset(); }
+    { extern void portArkAlecReset(void); portArkAlecReset(); }   /* v0.3.1.3 Alec boost: fresh state per load */
     memset(&N, 0, sizeof N);
     if (levelid == LEVELID_DAM) printf(ARK ": Dam load: Arkhangelsk selected %d, players %d, ramrom %d\n", portArkSelected(), getPlayerCount(), get_is_ramrom_flag());
     if (!arkWanted(levelid)) return;

@@ -6963,6 +6963,9 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
 
                 if (sp27C != 0)
                 {
+#ifndef TARGET_N64
+                    PropRecord *port_alecprop = NULL;
+#endif
                     sp234 = 0;
                     sp230 = 0;
                     sp22C = 1;
@@ -6972,6 +6975,13 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                     sp220.f[0] = cosf(sp24C) * sinf(subroty);
                     sp220.f[1] = sinf(sp24C);
                     sp220.f[2] = cosf(sp24C) * cosf(subroty);
+#ifndef TARGET_N64
+                    {   /* Arkhangelsk v0.3.1.3: Alec (006) in his Facility fight - counted, and most rounds at a live
+                         * soldier go straight at it (port_ark_alec.c); any other chr / outside Arkhangelsk: no-op */
+                        extern PropRecord *portArkAlecShot(ChrRecord *self, coord3d *from, coord3d *dir);
+                        port_alecprop = portArkAlecShot(self, &sp240, &sp220);
+                    }
+#endif
 
                     sp258.f[0] = sp240.f[0] + (sp220.f[0] * M_U16_MAX_VALUE_F);
                     sp258.f[1] = sp240.f[1] + (sp220.f[1] * M_U16_MAX_VALUE_F);
@@ -6995,6 +7005,13 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                          * 0 = any other chr / not traceable: stock kept */
                         extern s32 portCav15ShotEnd(ChrRecord *self, coord3d *from, coord3d *dir, coord3d *end, StandTile **endstan, s32 item);
                         portCav15ShotEnd(self, &sp240, &sp220, &sp258, &sp254, prop_selfchr->act_attack.attack_item);
+                    }
+                    if (port_alecprop != NULL && port_alecprop->stan != NULL)
+                    {   /* v0.3.1.3: Alec's round connects with his soldier (line of fire checked in port_ark_alec.c,
+                         * railings pass, walls / closed doors do not) - the hit lands on the soldier */
+                        sp258 = port_alecprop->pos;
+                        sp254 = port_alecprop->stan;
+                        stanSavedColl_posData = port_alecprop;
                     }
 #endif
 
@@ -7169,6 +7186,9 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
 
                             if (stanSavedColl_posData != NULL)
                             {
+#ifndef TARGET_N64
+                                { extern void portArkAlecRay(ChrRecord *self, PropRecord *hit); portArkAlecRay(self, stanSavedColl_posData); }   /* v0.3.1.3 */
+#endif
                                 recall_joy2_hits_edit_detail_edit_flag(prop_selfchr->act_attack.attack_item, &stanSavedColl_posData->type, -1);
 
                                 if (stanSavedColl_posData->type == PROP_TYPE_CHR)
@@ -7208,7 +7228,14 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                                                    (int) stanSavedColl_posData->chr->chrnum, (int) prop_selfchr->act_attack.attack_item, (int) ffpart,
                                                    g_PortStrayHitByModel ? "model" : "height");
                                         }
-                                        handles_shot_actors(stanSavedColl_posData->chr, ffpart, &sp220, prop_selfchr->act_attack.attack_item, 0);
+                                        {   /* v0.3.1.3: Alec's hits counted / head-hit share (port_ark_alec.c); others unchanged */
+                                            extern s32 portArkAlecHitPart(ChrRecord *self, ChrRecord *victim, s32 part);
+                                            extern void portArkAlecAfterHit(ChrRecord *self, ChrRecord *victim, s32 wasDead);
+                                            ChrRecord *port_victim = stanSavedColl_posData->chr;
+                                            const s32 port_wasdead = port_victim ? chrIsDead(port_victim) : 1;
+                                            handles_shot_actors(port_victim, portArkAlecHitPart(self, port_victim, ffpart), &sp220, prop_selfchr->act_attack.attack_item, 0);
+                                            portArkAlecAfterHit(self, port_victim, port_wasdead);
+                                        }
 #else
                                         handles_shot_actors(stanSavedColl_posData->chr, 0xF, &sp220, prop_selfchr->act_attack.attack_item, 0);
 #endif
