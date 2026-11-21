@@ -185,7 +185,22 @@ static void request(s32 target, const char *why)
         file = kXFile[var];
     }
     n = loadBin(file, DM.bin, DM_MAX_BIN);
-    if (n < 0) return;
+    if (n < 0) {
+        /* No bridge file. Still take the phase: otherwise a later Facility
+         * stock X trigger is thrown away as "still on the Dam, no Dam X". */
+        printf(ARK ": music: %s -> %s skipped (missing %s), phase is now %s (%s)\n",
+               kPhaseName[DM.phase], kPhaseName[target], file, kPhaseName[target], why);
+        DM.phase = target;
+        DM.pending = target;
+        DM.st = DM_IDLE;
+        DM.noBins = 1;
+        if (DM.queued > DM.phase) {
+            s32 q = DM.queued;
+            DM.queued = 0;
+            request(q, "queued after a missing bridge");
+        }
+        return;
+    }
     DM.binLen = n;
     DM.file = file;
     DM.var = var;

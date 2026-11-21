@@ -90,8 +90,7 @@ extern void alarmDeactivate(void);
 extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 extern s32 stanTestLineUnobstructed(StandTile **pTile, f32 p_x, f32 p_z, f32 dest_x, f32 dest_z, int cdtypes, f32 unkHeight, f32 unkA, f32 unkB, f32 unkC);
 extern f32 modelGetAnimFrame(Model *model);
-extern void modelSetAnimFrame(Model *model, f32 frame);
-extern void modelSetAnimPlaySpeed(Model *model, f32 animation_rate, f32 startframe);
+extern void modelSetAnimEndFrame(Model *model, f32 endframe);
 
 #define FE "ark: facend"
 #define FE_PAD(n) (PORT_ARK_FE_PAD_BASE + (n))
@@ -134,6 +133,9 @@ static const u8 kAiSleep[] = {
  * the runtime id: 0x0004 (TARGET_CHR) is written 0x0400, chr 0x84 is 0x8400.
  * Passing the runtime id makes him aim at chr 0x8400, which is nobody. */
 #define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
+/* chraiGoToLabel only searches forward. if_guard_is_firing(0x02) from inside
+ * label 0x02 misses it and restarts the list at 0, so the kneel is reissued
+ * every tick and the anim never leaves frame 0. The hold label sits below. */
 static const u8 kAiFireBond[] = {
     label(0x00)
     guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_BOND), 0, 0x02)
@@ -142,8 +144,10 @@ static const u8 kAiFireBond[] = {
     goto_first(0x00)
     label(0x02)
     ai_sleep
-    if_guard_is_firing(0x02)
+    if_guard_is_firing(0x12)
     goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
     ai_list_end
 };
 /* Kneel-fire is the command that actually calls chrlvFireWeaponRelated.
@@ -157,12 +161,16 @@ static const u8 kAiFight[] = {
     goto_first(0x00)
     label(0x02)
     ai_sleep
-    if_guard_is_firing(0x02)
+    if_guard_is_firing(0x12)
     goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
     label(0x03)
     ai_sleep
-    if_guard_is_firing(0x03)
+    if_guard_is_firing(0x13)
     goto_first(0x00)
+    label(0x13)
+    goto_first(0x03)
     ai_list_end
 };
 
@@ -1310,13 +1318,20 @@ static void tickGallery(s32 dt)
                     printf(FE ": tick %d soldier %d chr 0x%02x combat list (Bond and Alec) world %.1f %.1f %.1f\n",
                            S.absT, i, (s32)c->chrnum, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
                 }
-                if (c->actiontype == ACT_ATTACK && c->model && !S.galBoost[i]
-                    && modelGetAnimFrame(c->model) < 50.0f) {
-                    /* Crouched rifle never reached its shot frames before they
-                     * died. The pistol kneel's shot is around frame 55. */
-                    modelSetAnimFrame(c->model, 60.0f);
-                    modelSetAnimPlaySpeed(c->model, 1.0f, 60.0f);
-                    S.galBoost[i] = 1;
+                if (c->actiontype == ACT_ATTACK && c->model && modelGetAnimFrame(c->model) < 20.0f) {
+                    /* weaponIsOneHanded() does not see a PPK given at runtime,
+                     * so the kneel picks the rifle clip. Swap in the pistol
+                     * kneel while the pose is still at the start, so the shot
+                     * frames the list now reaches are the pistol's. */
+                    extern struct weapon_firing_animation_table crouched_pistol_firing_animation_group1[];
+                    struct weapon_firing_animation_table *row = &crouched_pistol_firing_animation_group1[0];
+                    if (c->act_attack.animfloats != row) {
+                        c->act_attack.animfloats = row;
+                        modelSetAnimation(c->model,
+                            (ModelAnimation *)&ptr_animation_table->data[PTR_ANIM_fire_kneel_forward_one_handed_weapon_slow],
+                            0, row->start_frame, 0.5f, 0.0f);
+                        if (row->end_frame >= 0.0f) modelSetAnimEndFrame(c->model, row->end_frame);
+                    }
                 }
                 los = galIntoSight(a, c, i);
                 /* About 1.5 s after he lands, so his own burst can start first. */
