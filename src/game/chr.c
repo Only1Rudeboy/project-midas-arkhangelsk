@@ -4033,6 +4033,13 @@ ChrRecord* chrFindByLiteralId(s32 index)
         }
     }
 
+#ifndef TARGET_N64
+    {   /* glass-room Ourumov keeps chr 0xC0; stock lists look up merged 0x4e (0x8e) */
+        extern ChrRecord *portArkFacendOurumovByStockId(s32 id);
+        ChrRecord *o = portArkFacendOurumovByStockId(index);
+        if (o) return o;
+    }
+#endif
     return NULL;
 }
 

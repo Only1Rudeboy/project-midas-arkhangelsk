@@ -1,6 +1,9 @@
 /* Facility ending, package 1 (runtime only). Driven from portArkRtTick.
  * Package 3 starts when the phase is PORT_ARK_FE_BROKEN (the glass is down,
  * the squad is still behind it, the decoder door is still held shut).
+ * The glass-room Ourumov (chr 0xC0) is the only one. His return list is the
+ * stock hostage countdown, merged ai_22 (0x42b); set his ailist to that, or
+ * Return, to start it. chrFindByLiteralId of the stock id (merged 0x8e) is him.
  * Package 2 is not implemented: the ten stock main tanks stay the targets
  * (Facility propdefs 106,108..124, merged index 328+n, merged tags 21..30)
  * and the mines are timed mines (ITEM_TIMEDMINE), not the old film-scene grid. */
@@ -34,6 +37,18 @@ typedef enum PortArkFacendPhase {
 #define PORT_ARK_FE_PAD_GLASS    159   /* glass-room floor, in front of panes 311/312 */
 #define PORT_ARK_FE_TAG_DOOR     38    /* ai_48 door_open(0x26); merged tag 58 */
 #define PORT_ARK_FE_CHR_ALEC     0x43  /* guard propdef 382; merged 0x83 */
+/* ai_41 (merged 0x1008) spawns Ourumov onto ai_23, which sets chr 0x4e and
+ * jumps to ai_22. ai_22 is the hostage countdown (merged list 0x42b). The
+ * six stock gallery soldiers are ai_24..ai_29 (merged 0x42d..0x432), chrs
+ * 0x44..0x49. The remap is 0x401+i -> 0x415+i and chrs +0x40. */
+#define PORT_ARK_FE_AI_OFS       0x14
+#define PORT_ARK_FE_AI_OURU      0x0417 /* ai_22; merged 0x042b */
+#define PORT_ARK_FE_AI_OURU_INIT 0x0418 /* ai_23; merged 0x042c */
+#define PORT_ARK_FE_AI_SOL0      0x0419 /* ai_24; merged 0x042d */
+#define PORT_ARK_FE_AI_SOL5      0x041e /* ai_29; merged 0x0432 */
+#define PORT_ARK_FE_CHR_OURU     0x4e   /* merged 0x8e */
+#define PORT_ARK_FE_CHR_SOL0     0x44   /* merged 0x84 */
+#define PORT_ARK_FE_CHR_SOL5     0x49   /* merged 0x89 */
 #define PORT_ARK_FE_FATE_BIT     0x02000000
 #define PORT_ARK_FE_LOCK_BIT     0x80  /* gas lockdown ai_46 door_set_lock */
 #define PORT_ARK_FE_GLASS_A      293
@@ -60,6 +75,10 @@ s32 portArkFacendGalleryDeadByAlec(void);
 s32 portArkFacendGlassSpawned(void);
 s32 portArkFacendGlassAllNew(void);     /* all 21 were spawned, none were already in the level */
 s32 portArkFacendGlassBroken(void);
+s32 portArkFacendOurumovAlive(void);    /* living Ourumov bodies; the event wants 1 */
+s32 portArkFacendOurumovStockReady(void); /* that one is glass chr 0xC0, and stock id 0x8e / list 0x42b find him */
+s32 portArkFacendStockExtras(void);     /* living stock ai_41 soldiers (merged chr 0x84..0x89) spawned after load */
+s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid); /* chrai.c: skip ai_41's Ourumov and six soldiers */
 s32 portArkFacendFireTicks(void);    /* ticks since the squad was ordered to fire */
 s32 portArkFacendBreakTicks(void);   /* fire-ticks when the glass broke, or -1 */
 s32 portArkFacendTestOpenDoor(void); /* arkcheck: the decoder's door_open, so Bond can walk in */

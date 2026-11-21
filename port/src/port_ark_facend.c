@@ -24,6 +24,13 @@
  * The glass-room squad and these two soldiers are new spawns. Guards who were
  * already in the level are not moved.
  *
+ * Stock ai_41 (merged 0x1008) also spawns an Ourumov and six soldiers when the
+ * Fate bit is set. Once the door is sealed those spawns are skipped, so the
+ * only Ourumov is the glass-room chr 0xC0. His return list is the stock
+ * hostage countdown (ai_22, merged 0x42b) and a lookup of the stock id
+ * (merged 0x8e) finds him, which is what package 3 runs after the door blast.
+ * The later ai_41 spawns (chr 0x25.. on bit 0x08000000) are not touched.
+ *
  * The glass breaks on a 15 s tick count (g_ClockTimer, 60 Hz), not on damage.
  * The three panes are marked invincible until that count so Bond cannot pop
  * them early. Package 3 owns what the squad does after PORT_ARK_FE_BROKEN.
@@ -73,6 +80,14 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 /* 1 s to step through the gallery door, then 2 s for Alec's shots to land. */
 #define FE_GAL_OPEN (1 * 60)
 #define FE_GAL_FALLBACK (FE_GAL_OPEN + 2 * 60)
+/* Merged ids of the stock wave ai_41 would spawn. */
+#define FE_AI_OURU      (PORT_ARK_FE_AI_OURU + PORT_ARK_FE_AI_OFS)
+#define FE_AI_OURU_INIT (PORT_ARK_FE_AI_OURU_INIT + PORT_ARK_FE_AI_OFS)
+#define FE_AI_SOL0      (PORT_ARK_FE_AI_SOL0 + PORT_ARK_FE_AI_OFS)
+#define FE_AI_SOL5      (PORT_ARK_FE_AI_SOL5 + PORT_ARK_FE_AI_OFS)
+#define FE_CHR_OURU     (PORT_ARK_FE_CHR_OURU + PORT_ARK_FE_CHR_BASE)
+#define FE_CHR_SOL0     (PORT_ARK_FE_CHR_SOL0 + PORT_ARK_FE_CHR_BASE)
+#define FE_CHR_SOL5     (PORT_ARK_FE_CHR_SOL5 + PORT_ARK_FE_CHR_BASE)
 
 static const u8 kAiSleep[] = {
     label(0x00)
@@ -115,7 +130,8 @@ static const s8 kGrid[PORT_ARK_FE_N_GLASS][2] = {
 };
 
 static struct {
-    s32 phase, holdDoor, msg, near, hadSide;
+    s32 phase, holdDoor, holdStock, msg, near, hadSide;
+    s32 logOuru, logSol;
     f32 prevSide;
     s32 galT, galN, galDead, galByAlec, galKilled[2], galReal[2];
     ChrRecord *gal[2];
@@ -212,6 +228,7 @@ static void seal(DoorRecord *d)
     forceShut(d);
     S.phase = PORT_ARK_FE_SEALED;
     S.holdDoor = 1;
+    S.holdStock = 1; /* ai_41's Ourumov and six soldiers stay unspawned from here on */
     if (!S.msg) {
         S.msg = 1;
         hudmsgBottomShow("Sealing Bottling Room");
@@ -377,6 +394,12 @@ static void fillGlass(void)
             break;
         }
         slotPut(c, i);
+        if (i == 0) {
+            /* Package 3 points this chr at ai_22 (or Returns). Until then he stays on the fire list. */
+            c->aireturnlist = FE_AI_OURU;
+            printf(FE ": Ourumov chr 0x%02x is the only one (stock lookup 0x%02x, return list 0x%03x)\n",
+                   (s32)c->chrnum, FE_CHR_OURU, FE_AI_OURU);
+        }
         S.nGlass++;
     }
     printf(FE ": glass room %d/%d new (Ourumov %s, free chr slots %d)\n",
@@ -612,6 +635,62 @@ s32 portArkFacendGlassAllNew(void)
     return 1;
 }
 s32 portArkFacendGlassBroken(void) { return S.broken; }
+
+s32 portArkFacendOurumovAlive(void)
+{
+    s32 i, n = 0;
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        if (c->model && c->bodynum == BODY_Ourumov && !chrIsDead(c)) n++;
+    }
+    return n;
+}
+
+ChrRecord *portArkFacendOurumovByStockId(s32 id)
+{
+    ChrRecord *c = S.nGlass > 0 ? S.glass[0] : NULL;
+    if (id != FE_CHR_OURU || !c || !c->model || c->chrnum != FE_GLASS_CHR0) return NULL;
+    return c;
+}
+
+s32 portArkFacendOurumovStockReady(void)
+{
+    ChrRecord *c = S.nGlass > 0 ? S.glass[0] : NULL;
+    if (!c || !c->model || chrIsDead(c)) return 0;
+    if (c->bodynum != BODY_Ourumov || c->chrnum != FE_GLASS_CHR0) return 0;
+    if ((u16)c->aireturnlist != FE_AI_OURU) return 0;
+    if (portArkFacendOurumovAlive() != 1) return 0;
+    return chrFindByLiteralId(FE_CHR_OURU) == c;
+}
+
+s32 portArkFacendStockExtras(void)
+{
+    s32 i, n = 0;
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        if (!c->model || c->chrnum < FE_CHR_SOL0 || c->chrnum > FE_CHR_SOL5) continue;
+        if (!wasHere(c)) n++;
+    }
+    return n;
+}
+
+s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid)
+{
+    s32 ouru, sol;
+    if (!S.holdStock) return 0;
+    ouru = (body == 7 && ailistid == FE_AI_OURU_INIT);
+    sol = (body == 2 && ailistid >= FE_AI_SOL0 && ailistid <= FE_AI_SOL5);
+    if (!ouru && !sol) return 0;
+    if (ouru && !S.logOuru) {
+        S.logOuru = 1;
+        printf(FE ": held stock ai_41 Ourumov spawn (list 0x%03x)\n", ailistid);
+    }
+    if (sol && !S.logSol) {
+        S.logSol = 1;
+        printf(FE ": held stock ai_41 gallery soldiers (lists 0x%03x..0x%03x)\n", FE_AI_SOL0, FE_AI_SOL5);
+    }
+    return 1;
+}
 s32 portArkFacendFireTicks(void) { return S.fireTicks; }
 s32 portArkFacendBreakTicks(void) { return S.broken ? S.breakTicks : -1; }
 
@@ -644,10 +723,11 @@ s32 portArkFacendStateText(char *buf, s32 cap)
 {
     if (!buf || cap < 8) return 0;
     snprintf(buf, (size_t)cap,
-             "facend phase=%s ticks gal=%d fire=%d break=%d sealed=%d door_locked=%d gallery=%d/%d dead_by_alec=%d glass=%d/%d alarm_hold=%d",
+             "facend phase=%s ticks gal=%d fire=%d break=%d sealed=%d door_locked=%d gallery=%d/%d dead_by_alec=%d glass=%d/%d ouru=%d extras=%d stock_held=%d alarm_hold=%d",
              phaseName(S.phase), S.galT, S.fireTicks, S.broken ? S.breakTicks : -1,
              S.phase >= PORT_ARK_FE_SEALED, portArkFacendDoorLocked(),
              S.galN, S.galDead, S.galByAlec, S.nGlass, PORT_ARK_FE_N_GLASS,
+             portArkFacendOurumovAlive(), portArkFacendStockExtras(), S.holdStock,
              S.phase == PORT_ARK_FE_SEALED && !chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT));
     return 1;
 }

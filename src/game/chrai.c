@@ -3544,6 +3544,16 @@ void                   ai(PropDefHeaderRecord *Entityp, PROP_TYPE EntityType)
                     CHRFLAG                      flags    = ntohl(ai->BITFIELD);
                     u16                          ailistid = ntohs(ai->AI_LIST_ID);
                     AIRecord                    *ailist   = ailistFindById(ailistid);
+#ifndef TARGET_N64
+                    {   /* Facility ending: ai_41 must not spawn a second Ourumov or its six soldiers */
+                        extern s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid);
+                        if (portArkFacendSuppressSpawn(ai->BODY_NUM, ailistid))
+                        {
+                            Offset += sizeof(AiTRYSpawningChrAtPadRecord);
+                            break;
+                        }
+                    }
+#endif
     #ifdef ENABLE_LOG
                     if (flags & 32)
                     {
