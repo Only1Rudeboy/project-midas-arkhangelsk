@@ -456,9 +456,9 @@ void load_object_fill_header(struct ModelFileHeader *objheader, u8 *name, u8* ds
     }
     
 #ifndef TARGET_N64
-    {   /* v0.3.1: an OBJ replacement changed numtextures on the last load - stock counts before placing the root */
-        extern s32 portModelHeaderPristine(ModelFileHeader *hdr);
-        portModelHeaderPristine(objheader);
+    {   /* v0.3.1: an OBJ replacement of THIS file changed numtextures on its last load - stock counts before placing the root */
+        extern s32 portModelHeaderPristine(ModelFileHeader *hdr, const char *name);
+        portModelHeaderPristine(objheader, (const char *) name);
     }
 #endif
     objheader->Switches = (struct ModelNode **)filedata;
@@ -533,6 +533,7 @@ void load_object_fill_header(struct ModelFileHeader *objheader, u8 *name, u8* ds
                 objheader->RootNode = (struct ModelNode *) &s_portEmptyModelNode;
                 fprintf(stderr, "ge: romdata: model %s could not be converted - rendering nothing\n",
                         (const char *) name);
+                { extern void portModelConvFailNote(const char *n); portModelConvFailNote((const char *) name); }   /* v0.3.1: harness counts these */
             }
         }
         else

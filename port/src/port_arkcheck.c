@@ -86,7 +86,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_RST, P_RSTWAIT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -102,7 +102,7 @@ static struct {
     s32 press, magenta, stills, approach; f32 lookV; s32 conTest, si, sj, gunTried, gunHit, plug, stillN, slideShots; f32 eyeY;
     FILE *stLog;
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
-    f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
+    s32 wsw, t2, skipLogged, wsRound, wsIdx, wsN, wsList[64], wsFail0, wsChecked; f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
 } K;
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
@@ -147,6 +147,7 @@ void portArkCheckInit(int argc, char **argv)
     { char p[700]; snprintf(p, sizeof p, "%sarkcheck.log", K.dir); K.log = fopen(p, "w"); }
     K.phase = P_WAIT;
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
+    { const char *g = getenv("GE_ARK_WEAPONSWITCH"); K.wsw = (g && g[0] && g[0] != '0'); }   /* v0.3.1: weapon switch test */
     { const char *g = getenv("GE_ARK_PLATEWALK"); K.plateWalk = (g && g[0] && g[0] != '0'); }   /* v0.3.1: walk over the bolted plate */
     { const char *g = getenv("GE_ARK_GUNSHOTS"); K.gunShow = (g && g[0] && g[0] != '0'); }   /* v0.3.1: Piton Gun in-hand stills */
     { const char *r = getenv("GE_ARK_RESTARTS"); K.rstN = r ? atoi(r) : 0; { const char *d = getenv("GE_DIFF"); K.rstDiff0 = d ? d[0] - '0' : 0; } }
@@ -883,6 +884,65 @@ static void gunShowTick(void)
         shot(S[i].name); K.gsStep++;
     }
 }
+/* v0.3.1 GE_ARK_WEAPONSWITCH=1 (GE_ARK_ALLGUNS=1: + the All Weapons cheat): cycle the right hand through every carried
+ * weapon 3 times - Piton Gun first, then each, back to the Piton Gun and the fist - and check that every hand model
+ * has geometry (vertex count of the loaded header > 0) and no model failed to convert. Found: after the Piton Gun
+ * the next weapon loaded with 0 verts (port_models header restore keyed by address only). */
+static s32 nodeVerts(const ModelNode *n, s32 depth)
+{
+    s32 v = 0;
+    for (; n != NULL && depth < 64; n = n->Next) {
+        u16 op = n->Opcode & 0xff;
+        if (n->Data != NULL && (op == MODELNODE_OPCODE_DL || op == MODELNODE_OPCODE_DLPRIMARY)) v += n->Data->DisplayList.numVertices;
+        if (n->Data != NULL && op == MODELNODE_OPCODE_DLCOLLISION) v += n->Data->DisplayListCollisions.numVertices;
+        if (n->Child) v += nodeVerts(n->Child, depth + 1);
+    }
+    return v;
+}
+static void wswTick(void)
+{
+    extern s32 portModelConvFailCount(void);
+    extern char *gunGetFilename(ITEM_IDS item);
+    if (K.sub == 0) {
+        s32 id;
+        if (getenv("GE_ARK_ALLGUNS")) { bondinvSetAllGunsFlag(1); lg("weapon switch: All Weapons cheat on"); }
+        K.wsN = 0; K.wsList[K.wsN++] = ITEM_PITONGUN;
+        for (id = ITEM_FIST; id < ITEM_PITONGUN && K.wsN < 62; id++) if (id == ITEM_FIST || bondinvItemAvailable(id)) K.wsList[K.wsN++] = id;
+        K.wsList[K.wsN++] = ITEM_PITONGUN; K.wsList[K.wsN++] = ITEM_FIST;
+        { char b[400]; s32 o = 0, i; for (i = 0; i < K.wsN && o < 380; i++) o += snprintf(b + o, sizeof b - o, "%d ", K.wsList[i]);
+          lg("weapon switch: %d steps per round: %s", K.wsN, b); }
+        K.wsFail0 = portModelConvFailCount(); K.wsRound = 0; K.wsIdx = 0; K.wsChecked = 0; K.sub = 1; K.t = 0; return;
+    }
+    if (K.wsRound >= 3) {
+        s32 f = portModelConvFailCount() - K.wsFail0;
+        if (f) issue("weapon switch: %d model conversion failure(s)", f);
+        lg("weapon switch: %d hand models checked, %d conversion failures", K.wsChecked, f);
+        finish("weapon switch complete"); return;
+    }
+    {
+        s32 want = K.wsList[K.wsIdx], have = getCurrentPlayerWeaponId(GUNRIGHT);
+        if (K.sub == 1) { currentPlayerEquipWeaponWrapper(GUNRIGHT, want); K.sub = 2; K.t = 0; K.t2 = -1; return; }
+        /* the hand model is loaded on demand: wait until gun.c has loaded THIS item's model (hand_item = loaded item,
+         * field_2A44 = -1 / pending none, hand_invisible >= 0 once loaded) and let it settle 10 ticks */
+        if (have == want && g_CurrentPlayer->hand_item[GUNRIGHT] == want && g_CurrentPlayer->field_2A44[GUNRIGHT] == -1 && g_CurrentPlayer->hand_invisible[GUNRIGHT] >= 0) {
+            if (K.t2 < 0) K.t2 = K.t;
+            if (K.t - K.t2 < 10) return;
+        } else if (K.t < 150) { K.t2 = -1; if (K.t >= 60 && K.t < 64) currentPlayerEquipWeaponWrapper(GUNRIGHT, want); return; }
+        if (have != want || g_CurrentPlayer->hand_item[GUNRIGHT] != want || g_CurrentPlayer->field_2A44[GUNRIGHT] != -1)
+            issue("weapon switch: round %d step %d: item %d not in hand after 2.5 s (have %d, hand_item %d, pending %d)", K.wsRound + 1, K.wsIdx, want, have, g_CurrentPlayer->hand_item[GUNRIGHT], g_CurrentPlayer->field_2A44[GUNRIGHT]);
+        else {
+            s32 v = g_CurrentPlayer->copy_of_body_obj_header[GUNRIGHT].RootNode ? nodeVerts(g_CurrentPlayer->copy_of_body_obj_header[GUNRIGHT].RootNode, 0) : 0;
+            const char *fn = gunGetFilename(want);
+            if (fn != NULL) {
+                K.wsChecked++;
+                if (v <= 0) issue("weapon switch: round %d: item %d (%s) hand model has %d vertices", K.wsRound + 1, want, fn, v);
+                else lg("weapon switch: item %d (%s) %d verts", want, fn, v);
+            }
+        }
+        K.sub = 1; K.t = 0; K.t2 = -1;
+        if (++K.wsIdx >= K.wsN) { K.wsIdx = 0; K.wsRound++; lg("weapon switch: round %d done, conversion failures so far %d", K.wsRound, portModelConvFailCount() - K.wsFail0); }
+    }
+}
 static s32 rstTick(void)
 {
     if (K.t < 200) { g_PortGotoActive = 1; g_PortGotoStickX = 20; g_PortGotoStickY = 50; g_PortTrainFire = (K.t / 20) & 1; return 0; }
@@ -934,11 +994,19 @@ void portArkCheckTick(void)
     }
     switch (K.phase) {
     case P_WAIT:
+        /* v0.3.1 GE_ARK_SKIPINTRO=1: pulse B during the intro camera (the stock skip), then the usual 90 FP ticks */
+        if (getenv("GE_ARK_SKIPINTRO") && g_CameraMode == CAMERAMODE_INTRO) {
+            extern s32 g_PortTrainUse; g_PortTrainUse = (K.t >= 30 && (K.t / 6) % 2 == 0);
+            if (!K.skipLogged) { K.skipLogged = 1; lg("skip intro: B pulses during the intro camera"); }
+            K.t2 = K.t; return;
+        }
+        if (getenv("GE_ARK_SKIPINTRO") && K.skipLogged) { extern s32 g_PortTrainUse; g_PortTrainUse = 0; if (g_CameraMode != CAMERAMODE_FP) K.t = 0; }
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
         if (!portArkLive()) { issue("Arkhangelsk not live (stock Dam loaded)"); finish("not live"); return; }
+        if (K.wsw) { next(P_WSWITCH); return; }
         if (K.gunShow) { next(P_GUNSHOW); return; }
         if (K.rstN > 0) { rstLegStart(); next(P_RST); return; }
         if (portArkFull()) fullStart(); else   /* v0.3 full setup; the walkthrough checks below */
@@ -966,6 +1034,9 @@ void portArkCheckTick(void)
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_GUNSHOW:
         gunShowTick();
+        return;
+    case P_WSWITCH:
+        wswTick();
         return;
     case P_RST:
         if (rstTick()) next(P_RSTWAIT);

@@ -1177,23 +1177,31 @@ static void buildTexTable(ModelRepl *r, const ModelFileHeader *hdr, const Gfx *t
  * moveToPad, signal 11). The stock values are remembered per header the first time and put back by
  * portModelHeaderPristine before every load, so each load starts from the stock header again. */
 #define PORT_MODEL_HDRS 64
-static struct { ModelFileHeader *hdr; s16 numtextures; f32 radius; ModelFileTextures *tex; } s_Hdr[PORT_MODEL_HDRS];
+/* v0.3.1 (weapon switch fix): keyed by header AND model file name. The hand weapons all load through ONE header
+ * per hand (gun.c copies the item's stock header into copy_of_body_obj_header[hand] before every load), so the
+ * address alone matched the next weapon too: after the Piton Gun the fist / PPK got the Piton's numtextures ->
+ * root off -> 0 verts ("could not be converted - rendering nothing", or a SIGSEGV in modelGetNodeRwData). */
+static struct { ModelFileHeader *hdr; char name[32]; s16 numtextures; f32 radius; ModelFileTextures *tex; } s_Hdr[PORT_MODEL_HDRS];
 static s32 s_NumHdr;
+static const char *s_CurName = "";   /* the ROM file being replaced (portModelReplaceCompiled) */
 static void noteStockHeader(ModelFileHeader *hdr)
 {
     s32 i;
-    for (i = 0; i < s_NumHdr; i++) if (s_Hdr[i].hdr == hdr) return;
+    for (i = 0; i < s_NumHdr; i++) if (s_Hdr[i].hdr == hdr && strcmp(s_Hdr[i].name, s_CurName) == 0) return;
     if (s_NumHdr >= PORT_MODEL_HDRS) { portConLogf("ge: models: header table full - a reload may misplace the model root\n"); return; }
-    s_Hdr[s_NumHdr].hdr = hdr; s_Hdr[s_NumHdr].numtextures = hdr->numtextures;
+    s_Hdr[s_NumHdr].hdr = hdr; snprintf(s_Hdr[s_NumHdr].name, sizeof s_Hdr[s_NumHdr].name, "%s", s_CurName);
+    s_Hdr[s_NumHdr].numtextures = hdr->numtextures;
     s_Hdr[s_NumHdr].radius = hdr->BoundingVolumeRadius; s_Hdr[s_NumHdr].tex = hdr->Textures; s_NumHdr++;
 }
-/** objecthandler_2.c, before a model file is (re)loaded: the stock header counts again. 1 = restored. */
-s32 portModelHeaderPristine(ModelFileHeader *hdr)
+/** objecthandler_2.c, before the model file `name` is (re)loaded into hdr: that model's stock header counts again.
+ *  Only for the same file - another model loaded through the same header (the hand weapons) is left alone. 1 = restored. */
+s32 portModelHeaderPristine(ModelFileHeader *hdr, const char *name)
 {
     s32 i;
+    if (name == NULL) return 0;
     for (i = 0; i < s_NumHdr; i++)
     {
-        if (s_Hdr[i].hdr != hdr) continue;
+        if (s_Hdr[i].hdr != hdr || strcmp(s_Hdr[i].name, name) != 0) continue;
         hdr->numtextures = s_Hdr[i].numtextures;
         hdr->BoundingVolumeRadius = s_Hdr[i].radius;
         hdr->Textures = s_Hdr[i].tex;
@@ -1201,6 +1209,11 @@ s32 portModelHeaderPristine(ModelFileHeader *hdr)
     }
     return 0;
 }
+
+/* v0.3.1: a ROM-served model that did not convert (objecthandler_2.c renders nothing) - counted for arkcheck */
+static s32 s_ConvFail;
+void portModelConvFailNote(const char *n) { s_ConvFail++; portConLogf("ge: models: conversion failure #%d (%s)\n", (int) s_ConvFail, n ? n : "?"); }
+s32 portModelConvFailCount(void) { return s_ConvFail; }
 
 static void applyTexTable(ModelFileHeader *hdr, const ModelRepl *r)
 {
@@ -1259,6 +1272,7 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
     s32 i, cnt;
     char base[64], obj[64], rel[128];
 
+    s_CurName = name != NULL ? name : "";   /* v0.3.1: noteStockHeader keys on it */
     if (disabled < 0)
     {
         const char *e = getenv("GE_NOMODELS");
