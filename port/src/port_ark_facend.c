@@ -967,19 +967,57 @@ static s32 lineClear(ChrRecord *a, f32 xWorld, f32 zWorld)
         h, h, 0.0f, 1.0f) ? 1 : 0;
 }
 
-/* Catwalk floor: the same storey as the upper door, not the bottling floor below. */
-static s32 onCatwalk(f32 xAuth, f32 zAuth, f32 *feetAuth)
+/* Merged Facility room. F68 is the bottling room (stan 68 -> 136+68). The long
+ * walk off the landing was ending in F59 (merged 195). */
+#define FE_ROOM_BOTTLE (136 + 68)
+
+/* Upper floor of the bottling room only. Same storey as the gallery door. */
+static s32 upperBottle(f32 xAuth, f32 zAuth, f32 yDoor, f32 *feetAuth, s32 *roomOut)
 {
-    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
     f32 feet = 0;
-    if (!g) return 0;
-    if (!floorNear(xAuth, zAuth, g->pos.y / sc(), &feet, NULL)) return 0;
+    s32 room = -1;
+    if (!floorNear(xAuth, zAuth, yDoor, &feet, &room)) return 0;
+    if (room != FE_ROOM_BOTTLE) return 0;
     if (feetAuth) *feetAuth = feet;
+    if (roomOut) *roomOut = room;
     return 1;
 }
 
-/* From the upper door toward Alec, in auth. That is out of the back room,
- * across the landing, and over the railing. */
+/* Horizontal direction from the upper door out onto the landing, in auth.
+ * A few steps, still in room 204. Not the long path toward Alec: that stays
+ * on an upper floor and walks out into room 195. */
+static void landingDir(f32 *dx, f32 *dz)
+{
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    ChrRecord *a = alec();
+    f32 s, lx, lz, len, ax = 0, az = 0, y, best = -1.0e9f, bx = 0, bz = -1;
+    s32 sign, found = 0;
+    if (!g) { *dx = 0.0f; *dz = -1.0f; return; }
+    s = sc();
+    y = g->pos.y / s;
+    lx = g->look.x; lz = g->look.z;
+    len = sqrtf(lx * lx + lz * lz);
+    if (len < 0.001f) { lx = 0.0f; lz = 1.0f; len = 1.0f; }
+    lx /= len; lz /= len;
+    if (a && a->prop) { ax = a->prop->pos.x / s - g->pos.x / s; az = a->prop->pos.z / s - g->pos.z / s; }
+    for (sign = -1; sign <= 1; sign += 2) {
+        f32 vx = lx * (f32)sign, vz = lz * (f32)sign, score;
+        if (!upperBottle(g->pos.x / s + vx * 40.0f, g->pos.z / s + vz * 40.0f, y, NULL, NULL))
+            continue;
+        /* Prefer the side that reaches the railing quickly, and that faces
+         * down into the room (toward Alec) rather than back into the door. */
+        score = (upperBottle(g->pos.x / s + vx * 160.0f, g->pos.z / s + vz * 160.0f, y, NULL, NULL) ? 0.0f : 20.0f);
+        score += vx * ax + vz * az;
+        if (!found || score > best) { best = score; bx = vx; bz = vz; found = 1; }
+    }
+    if (!found) {
+        len = sqrtf(ax * ax + az * az);
+        if (len > 1.0f) { bx = ax / len; bz = az / len; }
+    }
+    *dx = bx; *dz = bz;
+}
+
+/* From the landing toward Alec, used only for the railing fall. */
 static void towardAlec(f32 *dx, f32 *dz)
 {
     ChrRecord *a = alec();
@@ -1034,68 +1072,85 @@ static void openGalleryDoor(void)
     if (d->openstate != DOORSTATE_OPENING && d->openPosition < 0.85f)
         doorActivate(d, DOORSTATE_OPENING);
     if (!S.galDoor) {
+        PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+        s32 room = -1;
         S.galDoor = 1;
-        printf(FE ": tick %d gallery door open (propdef 104, pad %d, world %.0f %.0f %.0f)\n",
+        if (g) floorNear(g->pos.x / sc(), g->pos.z / sc(), g->pos.y / sc(), NULL, &room);
+        printf(FE ": tick %d gallery door open (propdef 104, pad %d, world %.0f %.0f %.0f, pad room %d, bottling is %d)\n",
                S.absT, PORT_ARK_FE_PAD_GALLERY,
                d->prop ? d->prop->pos.x : 0.0f, d->prop ? d->prop->pos.y : 0.0f,
-               d->prop ? d->prop->pos.z : 0.0f);
+               d->prop ? d->prop->pos.z : 0.0f, room, FE_ROOM_BOTTLE);
     }
 }
 
-/* Inside the upper room, on the side of the door away from Alec. */
+/* Just inside the door, a short step back from the landing. Not a trek. */
 static s32 placeInside(ChrRecord *c, s32 i)
 {
     PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 dx, dz, px, pz, s, dist;
-    s32 k;
-    static const f32 kDist[4] = { 110.0f, 150.0f, 70.0f, 190.0f };
+    f32 dx, dz, px, pz, s, y, feet = 0;
+    s32 room = -1;
     if (!g || !c) return 0;
-    towardAlec(&dx, &dz);
+    landingDir(&dx, &dz);
     px = -dz; pz = dx;
     s = sc();
-    for (k = 0; k < 4; k++) {
-        f32 side = i ? 38.0f : -38.0f;
-        dist = kDist[k];
-        if (moveChrAuth(c, g->pos.x / s - dx * dist + px * side, g->pos.y / s,
-                        g->pos.z / s - dz * dist + pz * side))
-            return 1;
+    y = g->pos.y / s;
+    /* 50 auth back through the door, soldiers side by side. */
+    if (moveChrAuth(c, g->pos.x / s - dx * 50.0f + px * (i ? 36.0f : -36.0f), y,
+                    g->pos.z / s - dz * 50.0f + pz * (i ? 36.0f : -36.0f))) {
+        floorNear(c->prop->pos.x / s, c->prop->pos.z / s, y, &feet, &room);
+        printf(FE ": tick %d soldier %d placed inside door, room %d\n", S.absT, i, room);
+        return 1;
     }
-    return moveChrAuth(c, g->pos.x / s, g->pos.y / s, g->pos.z / s);
+    return moveChrAuth(c, g->pos.x / s + px * (i ? 20.0f : -20.0f), y, g->pos.z / s + pz * (i ? 20.0f : -20.0f));
 }
 
-/* One step toward Alec, staying on the catwalk. 1 when the next step would
- * leave the platform: he is at the railing, which is the landing. */
-static s32 stepOntoLanding(ChrRecord *c, s32 i)
+/* A few steps out of the door onto the room-204 landing, then stop at the
+ * railing. The old loop kept stepping while any upper floor existed and
+ * walked them into room 195. */
+static void markLanded(ChrRecord *c, s32 i, f32 faceX, f32 faceZ, const char *why)
 {
-    f32 s, dx, dz, x, z, feet = 0;
-    DoorRecord *d;
-    if (!c || !c->prop || S.galLand[i]) return S.galLand[i] ? 1 : 0;
-    d = galleryDoor();
-    if (d && d->openPosition < 0.2f && S.galT < 90) return 0;
-    towardAlec(&dx, &dz);
-    s = sc();
-    x = c->prop->pos.x / s + dx * 12.0f;
-    z = c->prop->pos.z / s + dz * 12.0f;
-    if (onCatwalk(x, z, &feet)) {
-        moveChrAuth(c, x, feet, z);
-        if (c->model) setsubroty(c->model, atan2f(dx, dz));
-        S.galSteps[i]++;
-        if (S.galSteps[i] > 80) {
-            S.galLand[i] = S.galT ? S.galT : 1;
-            S.galPin[i] = c->prop->pos;
-            S.galPinOk[i] = 1;
-            printf(FE ": tick %d soldier %d stepped onto the landing (walk limit) world %.1f %.1f %.1f\n",
-                   S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
-        }
-        return S.galLand[i] ? 1 : 0;
-    }
+    s32 room = c->prop->stan ? (s32)c->prop->stan->room : -1;
     S.galLand[i] = S.galT ? S.galT : 1;
     S.galPin[i] = c->prop->pos;
     S.galPinOk[i] = 1;
-    if (c->model) setsubroty(c->model, atan2f(dx, dz));
-    printf(FE ": tick %d soldier %d stepped onto the landing world %.1f %.1f %.1f LOS %s\n",
-           S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z,
-           lineClear(alec(), c->prop->pos.x, c->prop->pos.z) ? "yes" : "no");
+    if (c->model) setsubroty(c->model, atan2f(faceX, faceZ));
+    printf(FE ": tick %d soldier %d on the landing (%s) world %.1f %.1f %.1f room %d\n",
+           S.absT, i, why, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
+}
+
+static s32 stepOntoLanding(ChrRecord *c, s32 i)
+{
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 s, dx, dz, x, z, feet = 0, ox, oz, dist;
+    DoorRecord *d;
+    if (!c || !c->prop || !g || S.galLand[i]) return S.galLand[i] ? 1 : 0;
+    d = galleryDoor();
+    if (d && d->openPosition < 0.2f && S.galT < 90) return 0;
+    landingDir(&dx, &dz);
+    s = sc();
+    ox = c->prop->pos.x / s - g->pos.x / s;
+    oz = c->prop->pos.z / s - g->pos.z / s;
+    dist = ox * dx + oz * dz;
+    x = c->prop->pos.x / s + dx * 14.0f;
+    z = c->prop->pos.z / s + dz * 14.0f;
+    /* Far enough onto the landing. Stop. Do not keep walking. */
+    if (dist > 55.0f || S.galSteps[i] >= 6) {
+        markLanded(c, i, dx, dz, "short step");
+        return 1;
+    }
+    if (upperBottle(x, z, g->pos.y / s, &feet, NULL) && moveChrAuth(c, x, feet, z)) {
+        if (c->model) setsubroty(c->model, atan2f(dx, dz));
+        S.galSteps[i]++;
+        return 0;
+    }
+    /* Still in the doorway or the small room behind it: one more floor step
+     * is allowed. Once we are out on the landing, a failed step is the railing. */
+    if (dist < 20.0f && floorNear(x, z, g->pos.y / s, &feet, NULL) && moveChrAuth(c, x, feet, z)) {
+        if (c->model) setsubroty(c->model, atan2f(dx, dz));
+        S.galSteps[i]++;
+        return 0;
+    }
+    markLanded(c, i, dx, dz, "railing");
     return 1;
 }
 
@@ -1221,6 +1276,11 @@ static void glassBasis(f32 *wx, f32 *wz, f32 *ix, f32 *iz, f32 *rx, f32 *rz, f32
     ObjectRecord *b = paneAt(PORT_ARK_FE_GLASS_B);
     ObjectRecord *c = paneAt(PORT_ARK_FE_GLASS_C);
     f32 s = sc(), px, pz, len;
+    /* Every output is written before any return. -O2 -Werror=uninitialized
+     * does not treat the later slotPut(!pd) check as covering this. */
+    *wx = *wz = *ix = *iz = *rx = *rz = *yAuth = 0.0f;
+    *iz = 1.0f;
+    *rx = -1.0f;
     if (!pd) return;
     *yAuth = pd->pos.y / s;
     if (b && b->prop && c && c->prop) {
@@ -1241,7 +1301,7 @@ static void glassBasis(f32 *wx, f32 *wz, f32 *ix, f32 *iz, f32 *rx, f32 *rz, f32
 static void slotPut(ChrRecord *c, s32 i)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
-    f32 x, z, y, s, ox, oz, wx, wz, ix, iz, rx, rz;
+    f32 x, z, y = 0, s, ox = 0, oz = 0, wx = 0, wz = 0, ix = 0, iz = 1, rx = -1, rz = 0;
     s32 n;
     if (!pd || !c || i < 0 || i >= PORT_ARK_FE_N_GLASS) return;
     s = sc();
@@ -1451,6 +1511,10 @@ static void tickGallery(s32 dt)
     if (a) {
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
         a->accuracyrating = 100;
+        /* His stock walk to pad 124 is still running as ACT_GOPOS. Hold him
+         * and kneel. A floor-tile trace cannot see the catwalk. */
+        if (a->actiontype == ACT_GOPOS || a->actiontype == ACT_RUNPOS || a->actiontype == ACT_ATTACKWALK)
+            a->actiontype = ACT_STAND;
     }
     for (i = 0; i < 2; i++) {
         ChrRecord *c = S.gal[i];
@@ -1503,19 +1567,16 @@ static void tickGallery(s32 dt)
                         if (row->end_frame >= 0.0f) modelSetAnimEndFrame(c->model, row->end_frame);
                     }
                 }
-                if (galLos(a, c)) {
-                    if (S.galLos[i] != -1)
-                        printf(FE ": tick %d soldier %d in Alec's line of sight\n", S.absT, i);
-                    S.galLos[i] = -1;
-                    if (a && aimed < 0) {
-                        aimed = i;
-                        if (!S.galAim[i] || a->actiontype != ACT_ATTACK) {
-                            actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
-                            if (!S.galAim[i])
-                                printf(FE ": tick %d Alec firing at soldier %d chr 0x%02x LOS yes\n",
-                                       S.absT, i, (s32)c->chrnum);
-                            S.galAim[i] = 1;
-                        }
+                /* Floor-tile LOS never reaches a target on the catwalk. Kneel
+                 * once he is on the landing; the attack does its own checks. */
+                if (a && aimed < 0) {
+                    aimed = i;
+                    if (!S.galAim[i] || a->actiontype != ACT_ATTACK) {
+                        actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+                        if (!S.galAim[i])
+                            printf(FE ": tick %d Alec kneel-fire at soldier %d chr 0x%02x (on the landing)\n",
+                                   S.absT, i, (s32)c->chrnum);
+                        S.galAim[i] = 1;
                     }
                 }
             }
