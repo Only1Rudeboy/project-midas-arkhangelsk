@@ -1130,8 +1130,8 @@ static void facendLook(s32 which, const char *name)
 
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
  * cross it, then wait out Alec's stock dialog. Checks the seal, the two original
- * gallery soldiers (a new chr only if one of them never appears) dying by Alec's
- * own shots, 21 newly spawned glass-room actors (existing Facility guards stay
+ * gallery soldiers (a new chr only if one of them never appears) killed by Alec's
+ * own shots or by the player, 21 newly spawned glass-room actors (existing Facility guards stay
  * where they were), exactly one living Ourumov (the glass-room chr, stock
  * countdown list attached), no extra stock ai_41 soldiers, the glass at
  * 15 s ± 0.5 s, and Alec back at pad 124. Screenshots look at the gallery
@@ -1231,15 +1231,20 @@ static void facendSpec(void)
         return;
     case 4:
         if (!K.wp && K.t >= 45) { facendLook(0, "facend_gallery_drop"); K.wp = 1; }
-        if (portArkFacendGalleryDeadByAlec()) {
-            s32 real = portArkFacendGalleryRealKills();
-            if (real < PORT_ARK_FE_N_GALLERY)
-                issue("facend: %d gallery kill(s) were the scripted fallback, want both from Alec's shots", PORT_ARK_FE_N_GALLERY - real);
-            else lg("facend: both gallery soldiers dropped by Alec's shots");
+        if (portArkFacendGalleryDown()) {
+            s32 i, bad = 0;
+            for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++) {
+                s32 k = portArkFacendGalleryKiller(i);
+                if (k == 1) lg("facend: gallery soldier %d killed by Alec", i);
+                else if (k == 2) lg("facend: gallery soldier %d killed by the player", i);
+                else { issue("facend: gallery soldier %d died with no recorded shot", i); bad = 1; }
+            }
+            if (!bad) lg("facend: both gallery soldiers down (Alec %d, player %d)",
+                         portArkFacendGalleryRealKills(), portArkFacendGalleryPlayerKills());
             K.sub = 5; K.t = 0; return;
         }
-        if (K.t > 20 * TPS) {
-            issue("facend: gallery soldiers not killed by Alec (spawned %d)", portArkFacendGallerySpawned());
+        if (K.t > 45 * TPS) {
+            issue("facend: a gallery soldier is still alive after 45 s (spawned %d)", portArkFacendGallerySpawned());
             finish("facend gallery kill");
         }
         return;

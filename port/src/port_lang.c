@@ -34,6 +34,9 @@ s32 portLangIsDe(void)
 
 const char *portLangDe(s32 bank, s32 index)
 {
+    /* Facility ending lines are the English ROM text ("Fate."), including
+     * when the box default is Deutsch. */
+    { extern s32 portArkFacendWantEnglish(void); if (portArkFacendWantEnglish()) return NULL; }
     if (!portLangCfg() || bank < 0 || bank >= 45 || g_LangDeBanks[bank] == NULL
         || index < 0 || index >= (s32) g_LangDeCounts[bank])
     {

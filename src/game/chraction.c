@@ -2576,6 +2576,12 @@ bool handles_shot_actors(ChrRecord *self, s32 hitpart, coord3d *vector, s32 weap
         chrSetHiddenToRandom(self); //chrFlinchBody
         return FALSE;
     }
+#ifndef TARGET_N64
+    {   /* Facility ending: who hit a gallery soldier, Alec's shot or the player's. */
+        extern void portArkFacendNoteHit(ChrRecord *self, s32 byPlayer);
+        portArkFacendNoteHit(self, isPlayer ? 1 : 0);
+    }
+#endif
 
     // If chr is dying or already dead then we're done
     if ((self->actiontype != ACT_DIE) && (self->actiontype != ACT_DEAD))

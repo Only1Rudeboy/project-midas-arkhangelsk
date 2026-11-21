@@ -19,11 +19,10 @@
  *     glass room, opposite the tanks) is around pad 159.
  *
  * Alec killing the two soldiers: each one leaves the upper door on a scripted
- * arc (sprint, drop, roll, stand). They can be hit once the roll starts. If
- * one is still up 2 s after that, handles_shot_actors applies his PP7 from his
- * position. The gallery is well above the bottling floor, so that fallback
- * covers a shot with no line of sight. The same exit call is what package 3
- * uses for the jump through the broken glass.
+ * arc (sprint, drop, roll, stand). Once he can see one he kneel-fires his PP7
+ * at once. There is no scripted kill. After they stand they shoot Bond like
+ * any other guard. A player kill is valid and Alec says so. The same exit call
+ * is what package 3 uses for the jump through the broken glass.
  * The two are ai_41's first soldiers (stock chr 0x44 and 0x45), who come through
  * the gallery door. A new chr is spawned only for a slot that soldier never
  * fills. The glass squad is Ourumov plus 20 new guards. Nobody already in the
@@ -103,13 +102,12 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_GAL_CHR0 FE_CHR(0x44)
 #define FE_GAL_CHR1 FE_CHR(0x45)
 #define FE_GLASS_CHR0 0xC0
-/* Sprint along the sill, arc down, roll, stand. Then 2 s for Alec's shots. */
+/* Sprint along the sill, arc down, roll, stand. Then they fight like any guard. */
 #define FE_EXIT_N 24
 #define FE_EXIT_SPRINT 20
 #define FE_EXIT_ARC 40
 #define FE_EXIT_ROLL 28
 #define FE_EXIT_STAND 22
-#define FE_GAL_AFTER_LAND (2 * 60)
 /* Merged ids of the stock wave ai_41 would spawn. */
 #define FE_AI_DIALOG    (PORT_ARK_FE_AI_DIALOG + PORT_ARK_FE_AI_OFS) /* merged ai_19, 0x428 */
 #define FE_AI_OURU      (PORT_ARK_FE_AI_OURU + PORT_ARK_FE_AI_OFS)
@@ -144,30 +142,6 @@ static const u8 kAiFireBond[] = {
     goto_first(0x01)
     ai_list_end
 };
-static const u8 kAiFireGal0[] = {
-    label(0x00)
-    guard_try_fire_or_aim_at_target(FE_T(TARGET_CHR), FE_T(FE_GAL_CHR0), 0x02)
-    label(0x01)
-    ai_sleep
-    goto_first(0x00)
-    label(0x02)
-    ai_sleep
-    if_guard_is_firing(0x02)
-    goto_first(0x01)
-    ai_list_end
-};
-static const u8 kAiFireGal1[] = {
-    label(0x00)
-    guard_try_fire_or_aim_at_target(FE_T(TARGET_CHR), FE_T(FE_GAL_CHR1), 0x02)
-    label(0x01)
-    ai_sleep
-    goto_first(0x00)
-    label(0x02)
-    ai_sleep
-    if_guard_is_firing(0x02)
-    goto_first(0x01)
-    ai_list_end
-};
 
 /* auth offsets from the glass-room floor pad, 70 auth apart */
 static const s8 kGrid[PORT_ARK_FE_N_GLASS][2] = {
@@ -182,7 +156,8 @@ static struct {
     s32 phase, holdDoor, holdStock, msg, near, hadSide;
     s32 logOuru, logSol;
     f32 prevSide;
-    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2];
+    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galByPlayer, galPraised;
+    s32 galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2], galHit[2];
     s32 alarmOff;
     ChrRecord *gal[2];
     ChrRecord *level[384];   /* chrs already in the level before we spawn any */
@@ -703,26 +678,37 @@ static s32 wasHere(ChrRecord *c)
     return 0;
 }
 
-static void alecKill(ChrRecord *a, ChrRecord *sol, s32 which)
+/* No stock caption fits "nice shot". This is a runtime subtitle, English, not a text bank. */
+static void alecPraise(void)
 {
-    coord3d from;
-    if (!alive(a) || !alive(sol) || S.galKilled[which]) return;
-    sol->chrflags &= ~CHRFLAG_INVINCIBLE;
-    sol->maxdamage = 1.0f;
-    sol->damage = 0.0f;
-    sol->lastshooter = a->chrnum;
-    from = a->prop->pos;
-    handles_shot_actors(sol, HIT_CHEST, &from, ITEM_WPPK, FALSE);
-    if (!chrIsDead(sol)) {
-        sol->damage = sol->maxdamage;
-        handles_shot_actors(sol, HIT_CHEST, &from, ITEM_WPPK, FALSE);
+    if (S.galPraised) return;
+    S.galPraised = 1;
+    hudmsgTopShow("Trevelyan: Nice shot, James.\n");
+    printf(FE ": tick %d alec text (runtime) Nice shot, James.\n", S.absT);
+}
+
+void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
+{
+    s32 i;
+    if (!c || S.phase != PORT_ARK_FE_GALLERY) return;
+    for (i = 0; i < 2; i++) {
+        if (S.gal[i] != c || S.galKilled[i]) continue;
+        S.galHit[i] = byPlayer ? 2 : 1;
     }
-    if (!chrIsDead(sol)) sol->actiontype = ACT_DEAD;
-    chrSetFiring(a, GUNRIGHT, TRUE);
-    S.galKilled[which] = 1;
-    S.galByAlec++;
-    printf(FE ": tick %d gallery kill fallback: Alec (0x%02x) shot did not land, soldier %d (chr 0x%02x)\n",
-           S.absT, (s32)a->chrnum, which, (s32)sol->chrnum);
+}
+
+s32 portArkFacendWantEnglish(void)
+{
+    static s32 spec = -1;
+    const char *e;
+    if (spec < 0) {
+        e = getenv("GE_ARK_FACEND");
+        spec = (e && e[0] && e[0] != '0') ? 1 : 0;
+    }
+    /* The box default is Deutsch, which turned "Fate." into "Schicksal.".
+     * The ending's own lines stay the English ROM text. */
+    if (spec) return 1;
+    return portArkLive() && S.phase >= PORT_ARK_FE_SEALED;
 }
 
 static void beginGallery(void)
@@ -737,7 +723,7 @@ static void beginGallery(void)
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
         arm(a, PROP_CHRWPPK, ITEM_WPPK);
         a->accuracyrating = 100; /* arm() leaves this at 80; he should actually hit */
-        setAi(a, kAiFireGal0);
+        setAi(a, kAiSleep); /* the kneel-fire call owns the attack; a fire list would restart it */
     }
 }
 
@@ -1086,14 +1072,11 @@ static s32 galIntoSight(ChrRecord *a, ChrRecord *c, s32 i)
 static void tickGallery(s32 dt)
 {
     ChrRecord *a = alec();
-    const u8 *aim;
-    s32 i, dead = 0;
+    s32 i, dead = 0, aimed = -1;
     S.galT += dt;
     if (a) {
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
         a->accuracyrating = 100;
-        aim = (S.gal[0] && !chrIsDead(S.gal[0])) ? kAiFireGal0 : kAiFireGal1;
-        if (a->ailist != (AIRecord *)aim) setAi(a, aim);
     }
     for (i = 0; i < 2; i++) {
         ChrRecord *c = S.gal[i];
@@ -1118,26 +1101,39 @@ static void tickGallery(s32 dt)
         if (!S.galKilled[i] && alive(c)) {
             if (!portArkFacendExitLanded(c)) c->chrflags |= CHRFLAG_INVINCIBLE;
             else {
+                s32 los;
                 c->chrflags &= ~CHRFLAG_INVINCIBLE;
-                c->maxdamage = 1.0f; /* one PP7 chest hit on 007 */
+                c->maxdamage = 1.0f; /* one chest hit, from Alec or from Bond */
                 if (!S.galLand[i]) S.galLand[i] = S.galT ? S.galT : 1;
-                if (portArkFacendExitDone(c)) {
-                    s32 los = galIntoSight(a, c, i);
-                    if (a && !S.galAim[i] && (los || S.galLos[i] > 40)) {
-                        actor_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+                /* Once he is on his feet he is an ordinary hostile: he shoots Bond. */
+                if (portArkFacendExitDone(c) && c->ailist != (AIRecord *)kAiFireBond)
+                    setAi(c, kAiFireBond);
+                los = galIntoSight(a, c, i);
+                if (a && aimed < 0 && (los || S.galLos[i] > 20)) {
+                    aimed = i;
+                    if (!S.galAim[i] || a->actiontype != ACT_ATTACK) {
+                        actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+                        if (!S.galAim[i])
+                            printf(FE ": tick %d Alec firing at soldier %d chr 0x%02x LOS %s\n",
+                                   S.absT, i, (s32)c->chrnum, los ? "yes" : "no");
                         S.galAim[i] = 1;
-                        printf(FE ": tick %d Alec aiming at soldier %d chr 0x%02x LOS %s\n",
-                               S.absT, i, (s32)c->chrnum, los ? "yes" : "no");
                     }
                 }
-                /* 2 s for the first, 4 s for the second, so both are not scripted on the same tick. */
-                if (S.galT - S.galLand[i] >= FE_GAL_AFTER_LAND + i * (2 * 60)) alecKill(a, c, i);
             }
         } else if (!S.galKilled[i] && chrIsDead(c)) {
+            const char *who = "unrecorded";
             S.galKilled[i] = 1;
-            S.galReal[i] = 1;
-            S.galByAlec++;
-            printf(FE ": tick %d gallery kill real: Alec's shot dropped soldier %d (chr 0x%02x)\n", S.absT, i, (s32)c->chrnum);
+            if (S.galHit[i] == 2) {
+                S.galByPlayer++;
+                who = "player";
+                alecPraise();
+            } else if (S.galHit[i] == 1) {
+                S.galReal[i] = 1;
+                S.galByAlec++;
+                who = "alec";
+            }
+            printf(FE ": tick %d gallery kill %s: soldier %d (chr 0x%02x)\n",
+                   S.absT, who, i, (s32)c->chrnum);
         }
         if (chrIsDead(c) || S.galKilled[i]) dead++;
     }
@@ -1276,6 +1272,16 @@ s32 portArkFacendGalleryDeadByAlec(void)
         && S.galDead >= PORT_ARK_FE_N_GALLERY;
 }
 s32 portArkFacendGalleryRealKills(void) { return (S.galReal[0] ? 1 : 0) + (S.galReal[1] ? 1 : 0); }
+s32 portArkFacendGalleryDown(void)
+{
+    return S.galN >= PORT_ARK_FE_N_GALLERY && S.galDead >= PORT_ARK_FE_N_GALLERY;
+}
+s32 portArkFacendGalleryKiller(s32 i)
+{
+    if (i < 0 || i > 1 || !S.galKilled[i]) return 0;
+    return S.galHit[i]; /* 1 Alec, 2 player, 0 no shot recorded */
+}
+s32 portArkFacendGalleryPlayerKills(void) { return S.galByPlayer; }
 s32 portArkFacendIgnoreInvincibleSpawn(void)
 {
     /* ai_41 skips its spawns while g_PlayerInvincible is set. The spec keeps
@@ -1294,24 +1300,54 @@ s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32
     PadRecord *gal = padAt(PORT_ARK_FE_PAD_GALLERY);
     PadRecord *fl = padAt(PORT_ARK_FE_PAD_DOOR);
     PadRecord *gl = padAt(PORT_ARK_FE_PAD_GLASS);
-    f32 s = sc(), dx, dz, len, sx, sz, lookY;
-    PadRecord *at = (which == 0) ? gal : gl;
-    if (!at || !fl) return 0;
-    s = sc();
-    dx = fl->pos.x - at->pos.x;
-    dz = fl->pos.z - at->pos.z;
-    len = sqrtf(dx * dx + dz * dz);
-    if (len < 1.0f) { dx = 0.0f; dz = -1.0f; len = 1.0f; }
-    dx /= len; dz /= len;
-    sx = at->pos.x / s + dx * (which == 0 ? 140.0f : 180.0f);
-    sz = at->pos.z / s + dz * (which == 0 ? 140.0f : 180.0f);
-    lookY = at->pos.y / s + (which == 0 ? 30.0f : which == 2 ? 90.0f : 20.0f);
+    f32 s = sc(), dx, dz, len, sx, sz, lookX, lookY, lookZ, back;
+    s32 i, saw = 0;
+    /* The glass room is the upper floor (pad 159, y 50). Standing on the
+     * bottling floor (y -510) and looking up at it frames the gallery slab. */
+    if (which != 0) {
+        ObjectRecord *pane = NULL;
+        if (!gl) return 0;
+        for (i = 0; i < 3; i++) if (S.pane[i] && S.pane[i]->prop) { pane = S.pane[i]; break; }
+        lookX = pane ? pane->prop->pos.x / s : gl->pos.x / s;
+        lookZ = pane ? pane->prop->pos.z / s : gl->pos.z / s;
+        lookY = gl->pos.y / s + (which == 2 ? 35.0f : 20.0f);
+        dx = fl ? fl->pos.x / s - lookX : -1.0f;
+        dz = fl ? fl->pos.z / s - lookZ : 0.0f;
+        len = sqrtf(dx * dx + dz * dz);
+        if (len < 1.0f) { dx = -1.0f; dz = 0.0f; len = 1.0f; }
+        dx /= len; dz /= len;
+        back = 160.0f;
+        sx = lookX + dx * back;
+        sz = lookZ + dz * back;
+        if (feet) *feet = gl->pos.y / s;
+    } else {
+        if (!gal || !fl) return 0;
+        lookX = gal->pos.x / s; lookY = fl->pos.y / s + 40.0f; lookZ = gal->pos.z / s;
+        for (i = 0; i < 2; i++) {
+            ChrRecord *c = S.gal[i];
+            if (!c || !c->prop || chrIsDead(c)) continue;
+            if (!saw) { lookX = lookY = lookZ = 0; saw = 1; }
+            lookX += c->prop->pos.x / s;
+            lookY += c->prop->pos.y / s + 15.0f;
+            lookZ += c->prop->pos.z / s;
+        }
+        if (saw) { lookX /= (f32)saw; lookY /= (f32)saw; lookZ /= (f32)saw; }
+        dx = fl->pos.x / s - lookX;
+        dz = fl->pos.z / s - lookZ;
+        len = sqrtf(dx * dx + dz * dz);
+        if (len < 1.0f) { dx = 1.0f; dz = 0.0f; len = 1.0f; }
+        dx /= len; dz /= len;
+        /* Far enough that a soldier still up at the door is in frame, not the ceiling. */
+        back = 520.0f;
+        sx = lookX + dx * back;
+        sz = lookZ + dz * back;
+        if (feet) *feet = fl->pos.y / s;
+    }
     if (x) *x = sx;
     if (z) *z = sz;
-    if (feet) *feet = fl->pos.y / s;
-    if (lx) *lx = at->pos.x / s;
+    if (lx) *lx = lookX;
     if (ly) *ly = lookY;
-    if (lz) *lz = at->pos.z / s;
+    if (lz) *lz = lookZ;
     return 1;
 }
 s32 portArkFacendGlassSpawned(void) { return S.nGlass; }

@@ -88,10 +88,15 @@ s32 portArkFacendExitDone(struct ChrRecord *chr);   /* 1 once the stand has fini
 s32 portArkFacendIgnoreInvincibleSpawn(void);
 /* 1 for Alec while he is walking to pad 124 and the glass squad can see Bond. */
 s32 portArkFacendDriven(struct ChrRecord *chr);
-/* GE_ARKCHECK camera. which 0 gallery door, 1 glass squad, 2 panes. Auth units.
+/* GE_ARKCHECK camera. which 0 the gallery soldiers, 1 the squad, 2 the panes. Auth units.
  * x,feet,z is where to stand; lx,ly,lz is what to look at. */
 s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32 *lz);
 s32 portArkFacendGalleryRealKills(void);
+s32 portArkFacendGalleryDown(void);       /* both gallery soldiers are dead */
+s32 portArkFacendGalleryKiller(s32 i);    /* 1 Alec, 2 player, 0 none recorded */
+s32 portArkFacendGalleryPlayerKills(void);
+void portArkFacendNoteHit(struct ChrRecord *chr, s32 byPlayer);
+s32 portArkFacendWantEnglish(void);
 void portArkFacendReleaseDoor(void); /* package 3: stop forcing the decoder door shut */
 
 s32 portArkFacendPhase(void);
