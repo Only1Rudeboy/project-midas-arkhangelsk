@@ -1275,7 +1275,7 @@ static void facendSpec(void)
         if (portArkFacendGlassSpawned() < PORT_ARK_FE_N_GLASS
             || !portArkFacendGlassAllNew() || !portArkFacendOurumovStockReady()
             || portArkFacendStockExtras() != 0) {
-            if (K.t > 10 * TPS) {
+            if (K.t > 22 * TPS) {
                 if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && !portArkFacendGlassAllNew())
                     issue("facend: glass squad reused a guard who was already in the level");
                 else if (portArkFacendGlassSpawned() < PORT_ARK_FE_N_GLASS)
@@ -1294,9 +1294,9 @@ static void facendSpec(void)
             lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
             K.wp = 1;
         }
-        /* They walk from the ai_41 pads. 25 s is the same limit the game uses
-         * before Fire is called anyway. */
-        if (portArkFacendGlassArrived() < PORT_ARK_FE_N_GLASS && K.t < 25 * TPS) return;
+        /* Same flag the game uses when it calls Fire (all in, or the 35 s
+         * march limit). K.t is not that clock. */
+        if (!portArkFacendGlassMarchDone() && K.t < 40 * TPS) return;
         {
             s32 i, n = portArkFacendGlassArrived(), mx = portArkFacendGlassMaxArrive();
             char why[200];

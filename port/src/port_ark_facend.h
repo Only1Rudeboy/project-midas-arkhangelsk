@@ -116,6 +116,7 @@ s32 portArkFacendGlassSpawned(void);
 s32 portArkFacendGlassArrived(void);    /* how many have reached their slot */
 s32 portArkFacendGlassMaxArrive(void);  /* ticks from the spawn to the slowest arrival */
 s32 portArkFacendGlassStuck(s32 i);     /* 1 if that slot was spawned and has not arrived */
+s32 portArkFacendGlassMarchDone(void);  /* 1 once Fire is called (everyone in, or the 35 s march limit) */
 /* 1 when the squad is nudged, two slots are under 20 auth apart, or a slot
  * stands in a prop. why always describes spacing, side, pull and rotation. */
 s32 portArkFacendGlassAudit(char *why, s32 cap);
