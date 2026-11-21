@@ -7,7 +7,8 @@
  *   gas lockdown  ai_46: door_close + door_set_lock(tag, 0x80). Same lock bit here.
  *   Alec          chr 0x43, propdef 382, pad 131, body Trevelyan 006, list 0x413.
  *     Dialog is ai_19 (0x414). "Fate." is text 0x0f. The same block sets
- *     objective bit 0x02000000 and guard_runs_to_pad(124). That bit is the
+ *     objective bit. The setup source writes 0x02000000; CharArrayFrom32Rev
+ *     stores it as runtime 0x00000002 (PORT_ARK_FE_FATE_BIT). That bit is the
  *     cue (chrHasStageFlag / objectiveregisters1). Stock also calls alarm_on
  *     one 1800-tick wait before the line; while the door is sealed and the
  *     bit is still clear, portArkFacendAlarmHold drops that alarm after AI
@@ -17,10 +18,12 @@
  *     311 and 312 sit at z=-2535, y=207. The floor in front of them (the
  *     glass room, opposite the tanks) is around pad 159.
  *
- * Alec killing the two soldiers: his list aims and fires at them. They can be
- * hit once they have stepped in (1 s). If one is still up 2 s after that,
- * handles_shot_actors applies his PP7 from his position. The gallery is well
- * above the bottling floor, so that fallback covers a shot with no line of sight.
+ * Alec killing the two soldiers: each one leaves the upper door on a scripted
+ * arc (sprint, drop, roll, stand). They can be hit once the roll starts. If
+ * one is still up 2 s after that, handles_shot_actors applies his PP7 from his
+ * position. The gallery is well above the bottling floor, so that fallback
+ * covers a shot with no line of sight. The same exit call is what package 3
+ * uses for the jump through the broken glass.
  * The two are ai_41's first soldiers (stock chr 0x44 and 0x45), who come through
  * the gallery door. A new chr is spawned only for a slot that soldier never
  * fills. The glass squad is Ourumov plus 20 new guards. Nobody already in the
@@ -31,7 +34,7 @@
  * only Ourumov is the glass-room chr 0xC0. His return list is the stock
  * hostage countdown (ai_22, merged 0x42b) and a lookup of the stock id
  * (merged 0x8e) finds him, which is what package 3 runs after the door blast.
- * The later ai_41 spawns (chr 0x25.. on bit 0x08000000) are not touched.
+ * The later ai_41 spawns (chr 0x25.. on runtime bit PORT_ARK_FE_HOSTAGE_BIT) are not touched.
  *
  * The glass breaks on a 15 s tick count (g_ClockTimer, 60 Hz), not on damage.
  * The three panes are marked invincible until that count so Bond cannot pop
@@ -58,6 +61,22 @@ extern int snprintf(char *str, size_t size, const char *format, ...);
 #include "game/loadobjectmodel.h"
 #include "game/objective_status.h"
 #include "port_ark_facend.h"
+#include "game/initanitable.h"
+
+extern void modelSetAnimation(Model *model, ModelAnimation *anim, s32 flip, f32 start, f32 speed, f32 merge);
+extern void modelSetAnimLooping(Model *model, f32 loopframe, f32 loopmerge);
+extern void setsubroty(Model *model, f32 angle);
+extern s32 objectiveregisters1;
+/* Fails the build if PORT_ARK_FE_BIT stops matching the values gdb saw. */
+typedef char port_ark_fe_bit_check[(
+    PORT_ARK_FE_FATE_BIT == 0x00000002u &&
+    PORT_ARK_FE_TALK_BIT == 0x00000100u &&
+    PORT_ARK_FE_LEFT_ROOM_BIT == 0x00000010u &&
+    PORT_ARK_FE_SURRENDER_BIT == 0x00000020u &&
+    PORT_ARK_FE_SHOT_BIT == 0x00000004u &&
+    PORT_ARK_FE_HOSTAGE_BIT == 0x00000008u &&
+    PORT_ARK_FE_GAS_BIT == 0x00000040u &&
+    PORT_ARK_FE_LOCK_BIT == 0x80) ? 1 : -1];
 
 extern s32 portArkLive(void);
 extern s32 portArkFull(void);
@@ -84,9 +103,13 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_GAL_CHR0 FE_CHR(0x44)
 #define FE_GAL_CHR1 FE_CHR(0x45)
 #define FE_GLASS_CHR0 0xC0
-/* 1 s to step through the gallery door, then 2 s for Alec's shots to land. */
-#define FE_GAL_OPEN (1 * 60)
-#define FE_GAL_FALLBACK (FE_GAL_OPEN + 2 * 60)
+/* Sprint along the sill, arc down, roll, stand. Then 2 s for Alec's shots. */
+#define FE_EXIT_N 24
+#define FE_EXIT_SPRINT 20
+#define FE_EXIT_ARC 40
+#define FE_EXIT_ROLL 28
+#define FE_EXIT_STAND 22
+#define FE_GAL_AFTER_LAND (2 * 60)
 /* Merged ids of the stock wave ai_41 would spawn. */
 #define FE_AI_DIALOG    (PORT_ARK_FE_AI_DIALOG + PORT_ARK_FE_AI_OFS) /* merged ai_19, 0x428 */
 #define FE_AI_OURU      (PORT_ARK_FE_AI_OURU + PORT_ARK_FE_AI_OFS)
@@ -142,7 +165,8 @@ static struct {
     s32 phase, holdDoor, holdStock, msg, near, hadSide;
     s32 logOuru, logSol;
     f32 prevSide;
-    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galKilled[2], galReal[2];
+    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galKilled[2], galReal[2], galLand[2];
+    s32 alarmOff;
     ChrRecord *gal[2];
     ChrRecord *level[384];   /* chrs already in the level before we spawn any */
     s32 nLevel, snapped;
@@ -700,23 +724,189 @@ static void beginGallery(void)
     }
 }
 
-/* Put a gallery soldier on the upper door and walk him into the room. isNew is 0
+/* Opening exit. The prop is moved by hand; the clips are stock and play with
+ * root motion off, so the same helper covers the gallery drop and (package 3)
+ * the jump out of the glass room. Slots are not tied to a phase. */
+static struct {
+    ChrRecord *c;
+    s32 t, stage, anim;
+    coord3d a, b;
+} s_exit[FE_EXIT_N];
+
+static void playExitAnim(ChrRecord *c, s32 which)
+{
+    static const s32 kPtr[3] = {
+        PTR_ANIM_sprinting_one_handed_weapon,
+        PTR_ANIM_fire_roll_left,
+        PTR_ANIM_standing_up
+    };
+    if (!c || !c->model || !ptr_animation_table || which < 0 || which > 2) return;
+    modelSetAnimation(c->model, (ModelAnimation *)&ptr_animation_table->data[kPtr[which]],
+                      0, 0.0f, 0.5f, 0.0f);
+    if (which == 0) modelSetAnimLooping(c->model, 0.0f, 0.0f);
+    c->actiontype = ACT_ANIM;
+    c->act_anim.unk02c = 0;
+    c->act_anim.holdLastFrame = 1; /* tick anim kneels when this is 0 and the clip ends */
+    c->act_anim.playSfx = 0;
+    c->act_anim.idleOnEnd = 0;
+    c->act_anim.noTranslate = 1;
+    c->sleep = 0;
+}
+
+static s32 exitFind(ChrRecord *c, s32 make)
+{
+    s32 i, free = -1;
+    for (i = 0; i < FE_EXIT_N; i++) {
+        if (s_exit[i].c == c) return i;
+        if (!s_exit[i].c && free < 0) free = i;
+    }
+    if (!make || free < 0) return -1;
+    memset(&s_exit[free], 0, sizeof s_exit[free]);
+    s_exit[free].c = c;
+    s_exit[free].anim = -1;
+    return free;
+}
+
+s32 portArkFacendExitBegin(ChrRecord *chr, f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1)
+{
+    s32 i;
+    if (!chr || !chr->prop) return 0;
+    i = exitFind(chr, 1);
+    if (i < 0) {
+        printf(FE ": opening exit has no free slot\n");
+        return 0;
+    }
+    s_exit[i].a.x = x0; s_exit[i].a.y = y0; s_exit[i].a.z = z0;
+    s_exit[i].b.x = x1; s_exit[i].b.y = y1; s_exit[i].b.z = z1;
+    s_exit[i].t = 0;
+    s_exit[i].stage = 0;
+    s_exit[i].anim = 0;
+    chr->prop->pos = s_exit[i].a;
+    if (chr->model) setsubroty(chr->model, atan2f(x1 - x0, z1 - z0));
+    playExitAnim(chr, 0);
+    printf(FE ": tick %d opening exit chr 0x%02x (%.0f,%.0f,%.0f) -> (%.0f,%.0f,%.0f)\n",
+           S.absT, (s32)chr->chrnum, x0, y0, z0, x1, y1, z1);
+    return 1;
+}
+
+s32 portArkFacendExitLanded(ChrRecord *chr)
+{
+    s32 i = exitFind(chr, 0);
+    return i >= 0 && s_exit[i].stage >= 2;
+}
+
+static void stampExit(s32 i)
+{
+    ChrRecord *c = s_exit[i].c;
+    s32 t, stage, local, dur, anim;
+    f32 u, y, lift;
+    if (!c || !c->prop || chrIsDead(c)) { s_exit[i].c = NULL; return; }
+    t = s_exit[i].t;
+    if (t < FE_EXIT_SPRINT) {
+        stage = 0; local = t; dur = FE_EXIT_SPRINT; anim = 0;
+    } else if (t < FE_EXIT_SPRINT + FE_EXIT_ARC) {
+        stage = 1; local = t - FE_EXIT_SPRINT; dur = FE_EXIT_ARC; anim = 0;
+    } else if (t < FE_EXIT_SPRINT + FE_EXIT_ARC + FE_EXIT_ROLL) {
+        stage = 2; local = t - FE_EXIT_SPRINT - FE_EXIT_ARC; dur = FE_EXIT_ROLL; anim = 1;
+    } else if (t < FE_EXIT_SPRINT + FE_EXIT_ARC + FE_EXIT_ROLL + FE_EXIT_STAND) {
+        stage = 3; local = t - FE_EXIT_SPRINT - FE_EXIT_ARC - FE_EXIT_ROLL; dur = FE_EXIT_STAND; anim = 2;
+    } else {
+        s_exit[i].stage = 4;
+        return;
+    }
+    s_exit[i].stage = stage;
+    if (s_exit[i].anim != anim) {
+        playExitAnim(c, anim);
+        s_exit[i].anim = anim;
+    }
+    u = dur > 0 ? (f32)local / (f32)dur : 1.0f;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    if (stage == 0) {
+        f32 h = u * 0.35f;
+        c->prop->pos.x = s_exit[i].a.x + (s_exit[i].b.x - s_exit[i].a.x) * h;
+        c->prop->pos.z = s_exit[i].a.z + (s_exit[i].b.z - s_exit[i].a.z) * h;
+        c->prop->pos.y = s_exit[i].a.y;
+    } else if (stage == 1) {
+        f32 h = 0.35f + u * 0.65f;
+        c->prop->pos.x = s_exit[i].a.x + (s_exit[i].b.x - s_exit[i].a.x) * h;
+        c->prop->pos.z = s_exit[i].a.z + (s_exit[i].b.z - s_exit[i].a.z) * h;
+        y = s_exit[i].a.y + (s_exit[i].b.y - s_exit[i].a.y) * u;
+        lift = s_exit[i].a.y - s_exit[i].b.y;
+        if (lift < 0.0f) lift = -lift;
+        c->prop->pos.y = y + lift * 0.12f * 4.0f * u * (1.0f - u);
+    } else {
+        c->prop->pos = s_exit[i].b;
+    }
+    chrDetectRooms(c);
+}
+
+static void advanceExits(s32 dt)
+{
+    s32 i;
+    if (dt < 0) dt = 0;
+    for (i = 0; i < FE_EXIT_N; i++) {
+        if (s_exit[i].c && s_exit[i].stage < 4) s_exit[i].t += dt;
+    }
+}
+
+static void stampExits(void)
+{
+    s32 i;
+    for (i = 0; i < FE_EXIT_N; i++) if (s_exit[i].c) stampExit(i);
+}
+
+/* Setup literals are byte-reversed at runtime. Log the mapping once and shout
+ * if a future edit of PORT_ARK_FE_BIT stops matching the gdb'd values. */
+static void bitCheck(void)
+{
+    static s32 once;
+    u32 fate = PORT_ARK_FE_FATE_BIT, talk = PORT_ARK_FE_TALK_BIT, left = PORT_ARK_FE_LEFT_ROOM_BIT;
+    u32 surrender = PORT_ARK_FE_SURRENDER_BIT, shot = PORT_ARK_FE_SHOT_BIT;
+    u32 hostage = PORT_ARK_FE_HOSTAGE_BIT, gas = PORT_ARK_FE_GAS_BIT;
+    if (once) return;
+    once = 1;
+    if (fate != 0x00000002u || talk != 0x00000100u || left != 0x00000010u
+        || surrender != 0x00000020u || shot != 0x00000004u
+        || hostage != 0x00000008u || gas != 0x00000040u
+        || PORT_ARK_FE_LOCK_BIT != 0x80)
+        printf(FE ": BIT SWAP SELF-CHECK FAILED fate %08x talk %08x left %08x surrender %08x shot %08x hostage %08x gas %08x lock %02x\n",
+               fate, talk, left, surrender, shot, hostage, gas, PORT_ARK_FE_LOCK_BIT);
+    else
+        printf(FE ": stage bits: fate setup 0x02000000 -> runtime 0x%08x; talk 0x%08x left 0x%08x surrender 0x%08x shot 0x%08x hostage 0x%08x gas 0x%08x; door lock byte 0x%02x\n",
+               fate, talk, left, surrender, shot, hostage, gas, PORT_ARK_FE_LOCK_BIT);
+}
+
+/* Put a gallery soldier on the upper door and drop him into the room. isNew is 0
  * for a stock ai_41 spawn (chr 0x84 / 0x85) and 1 for a filler we had to add. */
 static void claimGal(ChrRecord *c, s32 i, s32 isNew)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 s = sc();
-    if (!c || S.gal[i]) return;
+    PadRecord *floor = padAt(PORT_ARK_FE_PAD_DOOR);
+    PadRecord *walk = padAt(102);
+    f32 s = sc(), dx, dz, len, ex, ez, fy = 0;
+    if (!c || !c->prop || S.gal[i]) return;
     if (pd) moveChrAuth(c, pd->pos.x / s + (i ? 55.0f : 0.0f), pd->pos.y / s, pd->pos.z / s);
     c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
     c->speedrating = 80;
     c->maxdamage = 8.0f;
     arm(c, PROP_CHRKALASH, ITEM_AK47);
-    setAi(c, kAiSleep); /* a fire list would replace the walk into the room */
+    setAi(c, kAiSleep); /* a fire list would replace the exit anim */
     S.gal[i] = c;
     S.galN++;
     if (isNew) S.galNew++; else S.galStock++;
-    chrGoToPad(c, FE_PAD(102), SPEED_RUN);
+    dx = (walk && pd) ? walk->pos.x - pd->pos.x : 0.0f;
+    dz = (walk && pd) ? walk->pos.z - pd->pos.z : -1.0f;
+    len = sqrtf(dx * dx + dz * dz);
+    if (len < 1.0f) { dx = 0.0f; dz = -1.0f; len = 1.0f; }
+    dx /= len; dz /= len;
+    ex = c->prop->pos.x / s + dx * 80.0f;
+    ez = c->prop->pos.z / s + dz * 80.0f;
+    {
+        StandTile *tile = floor ? floorAt(ex, floor->pos.y / s, ez, &fy) : NULL;
+        if (!tile || !(fy == fy)) fy = floor ? floor->pos.y : c->prop->pos.y;
+    }
+    portArkFacendExitBegin(c, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, ex * s, fy, ez * s);
     printf(FE ": tick %d gallery %s soldier %d chr 0x%02x\n",
            S.absT, isNew ? "new" : "stock", i, (s32)c->chrnum);
 }
@@ -860,11 +1050,11 @@ static void tickGallery(s32 dt)
         }
         if (!c) continue;
         if (!S.galKilled[i] && alive(c)) {
-            if (S.galT < FE_GAL_OPEN) {
-                c->chrflags |= CHRFLAG_INVINCIBLE;
-                if (c->actiontype != ACT_GOPOS) chrGoToPad(c, FE_PAD(102), SPEED_RUN);
-            } else {
+            if (!portArkFacendExitLanded(c)) c->chrflags |= CHRFLAG_INVINCIBLE;
+            else {
                 c->chrflags &= ~CHRFLAG_INVINCIBLE;
+                if (!S.galLand[i]) S.galLand[i] = S.galT ? S.galT : 1;
+                if (S.galT - S.galLand[i] >= FE_GAL_AFTER_LAND) alecKill(a, c, i);
             }
         } else if (!S.galKilled[i] && chrIsDead(c)) {
             S.galKilled[i] = 1;
@@ -872,7 +1062,6 @@ static void tickGallery(s32 dt)
             S.galByAlec++;
             printf(FE ": tick %d gallery kill real: Alec's shot dropped soldier %d (chr 0x%02x)\n", S.absT, i, (s32)c->chrnum);
         }
-        if (!S.galKilled[i] && S.galT >= FE_GAL_FALLBACK) alecKill(a, c, i);
         if (chrIsDead(c) || S.galKilled[i]) dead++;
     }
     if (!S.galLogged && S.galN >= PORT_ARK_FE_N_GALLERY) {
@@ -927,6 +1116,7 @@ static void pinGlass(void)
 void portArkFacendReset(void)
 {
     memset(&S, 0, sizeof S);
+    memset(s_exit, 0, sizeof s_exit);
     S.breakTicks = -1;
 }
 
@@ -942,6 +1132,8 @@ void portArkFacendTick(s32 dt)
     if (!portArkLive() || !portArkFull() || getPlayerCount() != 1) return;
     if (dt < 0) dt = 0;
     S.absT += dt;
+    bitCheck();
+    advanceExits(dt);
     snapLevel();
     if (S.phase >= PORT_ARK_FE_SEALED) noteAlecDialog();
     d = decoderDoor();
@@ -959,8 +1151,20 @@ void portArkFacendTick(s32 dt)
 void portArkFacendAlarmHold(void)
 {
     pinGlass();
-    if (!portArkLive() || S.phase != PORT_ARK_FE_SEALED) return;
-    if (chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) return;
+    stampExits(); /* after the action tick, so the arc wins over root motion */
+    if (!portArkLive() || !portArkFull()) return;
+    if (S.phase != PORT_ARK_FE_SEALED) return;
+    /* AI sets the fate bit during this frame. This runs after that AI and
+     * before the alarm sound, so seeing the bit here is what lets it play. */
+    if (chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) {
+        if (!S.alarmOff) {
+            S.alarmOff = 1;
+            alarmActivate();
+            printf(FE ": tick %d alarm hold released (fate runtime 0x%08x, register 0x%08x)\n",
+                   S.absT, PORT_ARK_FE_FATE_BIT, (u32)objectiveregisters1);
+        }
+        return;
+    }
     alarmDeactivate();
 }
 

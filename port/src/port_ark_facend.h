@@ -51,8 +51,22 @@ typedef enum PortArkFacendPhase {
 #define PORT_ARK_FE_CHR_OURU     0x4e   /* merged 0x8e */
 #define PORT_ARK_FE_CHR_SOL0     0x44   /* merged 0x84 */
 #define PORT_ARK_FE_CHR_SOL5     0x49   /* merged 0x89 */
-#define PORT_ARK_FE_FATE_BIT     0x02000000
-#define PORT_ARK_FE_LOCK_BIT     0x80  /* gas lockdown ai_46 door_set_lock */
+/* UsetuparkZ.c writes objective bits with CharArrayFrom32Rev, so the literal
+ * in the setup source is the byte-reverse of the value chrSetStageFlags stores.
+ * 0x02000000 in the file is runtime 0x00000002 (gdb, 8e8561b). */
+#define PORT_ARK_FE_BIT(lit) ( \
+    ((((u32)(lit)) & 0x000000FFu) << 24) | \
+    ((((u32)(lit)) & 0x0000FF00u) << 8)  | \
+    ((((u32)(lit)) & 0x00FF0000u) >> 8)  | \
+    ((((u32)(lit)) >> 24) & 0x000000FFu))
+#define PORT_ARK_FE_FATE_BIT      PORT_ARK_FE_BIT(0x02000000u) /* "Fate." runtime 0x00000002 */
+#define PORT_ARK_FE_TALK_BIT      PORT_ARK_FE_BIT(0x00010000u) /* mid-dialog, runtime 0x00000100 */
+#define PORT_ARK_FE_LEFT_ROOM_BIT PORT_ARK_FE_BIT(0x10000000u) /* ai_19 abort, runtime 0x00000010 */
+#define PORT_ARK_FE_SURRENDER_BIT PORT_ARK_FE_BIT(0x20000000u) /* ai_20, runtime 0x00000020 */
+#define PORT_ARK_FE_SHOT_BIT      PORT_ARK_FE_BIT(0x04000000u) /* runtime 0x00000004 */
+#define PORT_ARK_FE_HOSTAGE_BIT   PORT_ARK_FE_BIT(0x08000000u) /* ai_41's later wave, runtime 0x00000008 */
+#define PORT_ARK_FE_GAS_BIT       PORT_ARK_FE_BIT(0x40000000u) /* ai_42, runtime 0x00000040 */
+#define PORT_ARK_FE_LOCK_BIT      0x80  /* one byte on the door, not a stage word; runtime confirmed 0x80 */
 #define PORT_ARK_FE_GLASS_A      293
 #define PORT_ARK_FE_GLASS_B      311
 #define PORT_ARK_FE_GLASS_C      312
@@ -64,6 +78,11 @@ typedef enum PortArkFacendPhase {
 void portArkFacendReset(void);
 void portArkFacendTick(s32 dt);
 void portArkFacendAlarmHold(void);   /* after AI, before the alarm sound is started */
+/* Opening exit for a chr: sprint, arc down, roll, stand. Positions are world
+ * units. The gallery pair uses it now; package 3 uses the same call for the
+ * jump through the broken glass. Returns 0 if every slot is busy. */
+s32 portArkFacendExitBegin(struct ChrRecord *chr, f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1);
+s32 portArkFacendExitLanded(struct ChrRecord *chr); /* 1 once the roll has started */
 void portArkFacendReleaseDoor(void); /* package 3: stop forcing the decoder door shut */
 
 s32 portArkFacendPhase(void);
