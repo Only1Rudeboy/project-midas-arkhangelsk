@@ -1160,23 +1160,19 @@ static void facendSpec(void)
             finish("facend seal");
         }
         return;
-    case 2: /* let Alec finish the walk from pad 131 to pad 124, then stand in front of him */
+    case 2: /* a player's spot: inside the room, on the way to Alec, then leave him there */
         if (!K.wp) {
-            lg("facend: Bond stays off Alec's pad %d until he arrives (ai_18 sees Bond only after that walk)", PORT_ARK_FE_PAD_ALEC);
-            K.wp = 1;
-        }
-        if (portArkFacendAlecAtTalk() || K.t > 20 * TPS) {
             f32 yaw = 0;
-            if (!portArkFacendAlecAtTalk())
-                lg("facend: Alec had not reached pad %d after 20 s; standing in front of the pad anyway", PORT_ARK_FE_PAD_ALEC);
-            if (!portArkFacendInFrontOfAlec(&x, &y, &z, &yaw) || !placeAt(x, y + 40.0f, z, NULL))
-                issue("facend: no floor in front of Alec");
+            if (!portArkFacendTalkSpot(&x, &y, &z, &yaw) || !placeAt(x, y + 40.0f, z, NULL))
+                issue("facend: no floor for Bond inside the bottling room");
             else {
                 g_CurrentPlayer->vv_theta = yaw * (360.0f / 6.28318530718f);
-                lg("facend: Bond in front of Alec at %.1f %.1f %.1f, facing him", x, y, z);
+                lg("facend: Bond inside at %.1f %.1f %.1f, facing Alec; he comes to Bond", x, y, z);
             }
-            K.sub = 3; K.t = 0; K.wp = 0;
+            K.wp = 1;
+            return; /* watchDoor / Alec's list already ran this tick */
         }
+        K.sub = 3; K.t = 0; K.wp = 0;
         return;
     case 3: /* stock ai_19, then the gallery wave. Alec's list is not touched unless the test hook fires. */
         if (portArkFacendGallerySpawned() >= PORT_ARK_FE_N_GALLERY) {
@@ -1184,11 +1180,12 @@ static void facendSpec(void)
             else lg("facend: %d new gallery soldiers", portArkFacendGallerySpawned());
             K.sub = 4; K.t = 0; return;
         }
-        if (!K.wp && K.t > 30 * TPS && portArkFacendPhase() < PORT_ARK_FE_GALLERY) {
-            char why[400];
+        if (!K.wp && K.t > 30 * TPS && portArkFacendPhase() < PORT_ARK_FE_GALLERY
+            && portArkFacendSpeechCount() == 0) {
+            char why[500];
             portArkFacendAlecWhy(why, (s32)sizeof why);
-            lg("facend: no dialog after 30 s — %s", why);
-            if (portArkFacendTestJumpDialog()) lg("facend: test hook jumped Alec to ai_19");
+            lg("facend: no dialog text and no Fate after 30 s — %s", why);
+            if (portArkFacendTestSkipToFate()) lg("facend: test hook moved Alec to the Fate label");
             K.wp = 1;
         }
         if (K.t > 240 * TPS) {
