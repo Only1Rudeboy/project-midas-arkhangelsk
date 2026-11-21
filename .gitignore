@@ -283,3 +283,8 @@ port/tools/surbunk/__pycache__/
 # Arkhangelsk: merged setup image is built from ROM data - never commit
 port/tools/arkhangelsk/build/ark_setup.bin
 port/tools/arkhangelsk/build/ark_setup3.bin
+
+# local build products: Windows exes, bridge dumps, extracted model trees
+*.exe
+bridge_*.bin
+Data/Models/
