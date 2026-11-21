@@ -97,5 +97,10 @@ s32 portArkFacendInFrontOfAlec(f32 *x, f32 *feet, f32 *z, f32 *yaw);
 s32 portArkFacendAlecWhy(char *buf, s32 cap);
 /* GE_ARKCHECK and GE_ARK_FACEND only. Points Alec at ai_19. Normal play never calls it. */
 s32 portArkFacendTestJumpDialog(void);
+/* Floor inside the room, on the way from the decoder door toward Alec. */
+s32 portArkFacendTalkSpot(f32 *x, f32 *feet, f32 *z, f32 *yaw);
+s32 portArkFacendSpeechCount(void);
+/* GE_ARKCHECK + GE_ARK_FACEND only: move Alec to ai_19's Fate label. */
+s32 portArkFacendTestSkipToFate(void);
 
 #endif

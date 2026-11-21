@@ -144,7 +144,7 @@ static struct {
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
     coord3d glassPos[PORT_ARK_FE_N_GLASS];
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
-    s32 absT, sawDialog;
+    s32 absT, sawDialog, nSpeech;
     ObjectRecord *pane[3];
 } S;
 
@@ -465,11 +465,119 @@ s32 portArkFacendAlecWhy(char *buf, s32 cap)
         dist = sqrtf((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
     }
     los = chrCanSeeBond(a) ? 1 : 0;
-    snprintf(buf, (size_t)cap,
-             "Alec list %s0x%x pos %.0f %.0f %.0f nearest pad %d (%.0f auth) act %d, Bond %.0f %.0f %.0f dist %.0f auth LOS %s",
-             id < 0 ? "unlisted " : "", id < 0 ? 0 : id, ax, ay, az, pad, best < 1.0e29f ? sqrtf(best) : -1.0f,
-             (s32)a->actiontype, bx, by, bz, dist, los ? "yes" : "no");
+    {
+        /* 0x1900 in ai_19 is bytes 00 19: 0x19 decimetres * 10 = 250 world units (2.5 m).
+         * chrGetDistanceToBond is the 3D world distance, y included. "stopped" is only
+         * ACT_STAND / a finished ACT_ANIM / ACT_PATROL, so ACT_ATTACK (8) never takes that exit. */
+        extern s32 g_SeenBondRecentlyGuardCount;
+        static const char *actn[] = {
+            "init", "stand", "kneel", "anim", "die", "dead", "argh", "preargh",
+            "attack", "attackwalk", "attackroll", "sidestep", "jumpout", "runpos", "patrol", "gopos"
+        };
+        s32 act = (s32)a->actiontype;
+        f32 dw = chrGetDistanceToBond(a);
+        const char *an = (act >= 0 && act < (s32)(sizeof actn / sizeof actn[0])) ? actn[act] : "?";
+        snprintf(buf, (size_t)cap,
+                 "Alec list %s0x%x pos %.0f %.0f %.0f nearest pad %d (%.0f auth) act %s (%d), Bond %.0f %.0f %.0f dist %.0f auth / %.0f world (talk < 250) dy %.0f world seen %d texts %d LOS %s",
+                 id < 0 ? "unlisted " : "", id < 0 ? 0 : id, ax, ay, az, pad,
+                 best < 1.0e29f ? sqrtf(best) : -1.0f, an, act, bx, by, bz, dist, dw,
+                 bp ? (a->prop->pos.y - bp->pos.y) : 0.0f, g_SeenBondRecentlyGuardCount, S.nSpeech,
+                 los ? "yes" : "no");
+    }
     return 1;
+}
+
+void portArkFacendNoteSpeech(ChrRecord *chr, s32 textId)
+{
+    if (!chr || chr->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return;
+    S.nSpeech++;
+    printf(FE ": tick %d alec text 0x%04x\n", S.absT, textId);
+}
+
+s32 portArkFacendSpeechCount(void) { return S.nSpeech; }
+
+/* Inside the bottling room, on the way from the decoder door toward Alec, far
+ * enough that he can stop in front of Bond (his collision circle is ~30 world
+ * units, about 130 auth) and inside ai_19's 250-world-unit talk range. */
+s32 portArkFacendTalkSpot(f32 *ox, f32 *oy, f32 *oz, f32 *yaw)
+{
+    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
+    PadRecord *talk = padAt(PORT_ARK_FE_PAD_ALEC);
+    f32 s, lx, lz, len, into, dx, dz, doorX, doorY, doorZ;
+    f32 bestX = 0, bestZ = 0, bestF = 0;
+    s32 di, si, hit = 0, clear = 0, room = -1;
+    static const f32 kDist[] = { 150.0f, 190.0f, 110.0f, 230.0f };
+    static const f32 kSide[] = { 0.0f, 20.0f, -20.0f, 36.0f, -36.0f };
+    if (!door) return 0;
+    s = sc();
+    doorX = door->pos.x / s; doorY = door->pos.y / s; doorZ = door->pos.z / s;
+    lx = door->look.x; lz = door->look.z;
+    len = sqrtf(lx * lx + lz * lz);
+    if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
+    lx /= len; lz /= len;
+    if (talk) {
+        dx = talk->pos.x / s - doorX; dz = talk->pos.z / s - doorZ;
+        into = dx * lx + dz * lz;
+    } else into = 1.0f;
+    if (into < 0.0f) { lx = -lx; lz = -lz; }
+    for (di = 0; di < 4 && !clear; di++)
+    for (si = 0; si < 5 && !clear; si++) {
+        f32 x = doorX + lx * kDist[di] + lz * kSide[si];
+        f32 z = doorZ + lz * kDist[di] - lx * kSide[si];
+        f32 feet; s32 rm;
+        if (!floorNear(x, z, doorY, &feet, &rm)) continue;
+        if (!hit) { bestX = x; bestZ = z; bestF = feet; room = rm; hit = 1; }
+        if (circleOk(x, z, feet)) { bestX = x; bestZ = z; bestF = feet; room = rm; clear = 1; }
+    }
+    if (!hit) {
+        printf(FE ": no floor inside the bottling room along the door look\n");
+        return 0;
+    }
+    if (ox) *ox = bestX;
+    if (oy) *oy = bestF;
+    if (oz) *oz = bestZ;
+    if (yaw) {
+        f32 yw = 6.28318530718f - atan2f(-lx, -lz);
+        if (yw >= 6.28318530718f) yw -= 6.28318530718f;
+        *yaw = yw;
+    }
+    printf(FE ": talk spot %.1f %.1f %.1f room %d (%s), %.0f auth inside the door\n",
+           bestX, bestF, bestZ, room, clear ? "clear" : "floor only",
+           fabsf((bestX - doorX) * lx + (bestZ - doorZ) * lz));
+    return 1;
+}
+
+s32 portArkFacendTestSkipToFate(void)
+{
+    const char *c = getenv("GE_ARKCHECK");
+    const char *f = getenv("GE_ARK_FACEND");
+    ChrRecord *a = alec();
+    u8 *p;
+    s32 off, n, sz;
+    if (!c || !c[0] || c[0] == '0' || !f || !f[0] || f[0] == '0') return 0;
+    if (!alive(a)) return 0;
+    if (listId(a->ailist) != FE_AI_DIALOG) {
+        AIRecord *list = ailistFindById(FE_AI_DIALOG);
+        if (!list) return 0;
+        a->ailist = list;
+        a->aioffset = 0;
+        a->sleep = 0;
+    }
+    p = (u8 *)a->ailist;
+    off = 0;
+    for (n = 0; n < 400; n++) {
+        sz = chraiitemsize(p, off);
+        if (sz <= 0) return 0;
+        if (p[off] == 0x02 && p[off + 1] == 0x07) {
+            a->aioffset = off;
+            a->sleep = 0;
+            printf(FE ": tick %d TEST ONLY (GE_ARKCHECK): Alec skipped to ai_19 label 0x07 (Fate)\n", S.absT);
+            return 1;
+        }
+        if (p[off] == 0x04) return 0; /* end of list, no Fate label */
+        off += sz;
+    }
+    return 0;
 }
 
 s32 portArkFacendTestJumpDialog(void)

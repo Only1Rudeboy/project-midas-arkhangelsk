@@ -3786,6 +3786,10 @@ void                   ai(PropDefHeaderRecord *Entityp, PROP_TYPE EntityType)
     #else
                     hudmsgBottomShow(text);
     #endif
+#ifndef TARGET_N64
+                    { extern void portArkFacendNoteSpeech(ChrRecord *chr, s32 textId);
+                      portArkFacendNoteSpeech(ChrEntityp, (s32)ntohs(ai->txt)); }
+#endif
                     Offset += sizeof(AiTextPrintBottomRecord);
                     break;
                 }
@@ -3801,6 +3805,10 @@ void                   ai(PropDefHeaderRecord *Entityp, PROP_TYPE EntityType)
     #endif
 
                     hudmsgTopShow(text);
+#ifndef TARGET_N64
+                    { extern void portArkFacendNoteSpeech(ChrRecord *chr, s32 textId);
+                      portArkFacendNoteSpeech(ChrEntityp, (s32)ntohs(ai->txt)); }
+#endif
                     Offset += sizeof(AiTextPrintTopRecord);
                     break;
                 }
