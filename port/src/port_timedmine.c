@@ -66,19 +66,17 @@ static Mine *findMine(WeaponObjRecord *w, s32 make)
     return &s_mine[free];
 }
 
-/* Geometric: 2 s at the start of a 6:00 fuse, 0.05 s at the end.
- * Shorter fuses scale the opening gap by fuse/6:00 and keep 0.05 s at the end,
- * so a press re-scales the curve to the new remaining time. */
+/* Geometric over whatever fuse is running now: 2 s at the start, 0.05 s at
+ * zero. A press sets fuse and remain to the new time, so u goes back to 0
+ * and the next beep is slow again. The 0:10 fuse uses the same 2 s start. */
 static f32 beepSeconds(s32 fuse, s32 remain)
 {
-    f32 start, u;
+    f32 u;
     if (fuse <= 0) return 0.05f;
-    start = 2.0f * ((f32)fuse / (f32)kFuseTicks[0]);
-    if (start < 0.05f) start = 0.05f;
     u = 1.0f - (f32)remain / (f32)fuse;
     if (u < 0.0f) u = 0.0f;
     if (u > 1.0f) u = 1.0f;
-    return start * powf(0.05f / start, u);
+    return 2.0f * powf(0.05f / 2.0f, u);
 }
 
 static void beepStop(Mine *m)
