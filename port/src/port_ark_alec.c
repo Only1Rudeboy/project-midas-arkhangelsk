@@ -22,6 +22,7 @@
  * Outside the fight (talk, capture, the Ourumov scene, a hostile 006 after Bond shot him) everything is stock, and
  * his stock speedrating is restored. GE_ARK_ALECSTOCK=1 switches the boost off (box before/after test). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include <ultra64.h>
@@ -37,12 +38,16 @@
 #include "port_ark_setup3.h"
 extern char *getenv(const char *);
 extern float sqrtf(float);
+extern float fabsf(float);
+extern float atan2f(float, float);
+extern PropRecord *chrSpawnAtCoord(s32 bodynum, s32 headnum, coord3d *pos, StandTile *stan, f32 angle, AIListRecord *ailist, s32 spawnflags);
 extern s32 portArkLive(void);
 extern s32 portArkFull(void);
 extern f32 get_room_data_float2(void);
 extern s32 g_ClockTimer;
 extern ChrRecord *chrFindByLiteralId(s32 index);
 
+#define TPS 60
 /* ---- tunables ---- */
 #define ALEC_HIT_PCT       100     /* % of rounds at a hittable soldier with an open line of fire that connect */
 #define ALEC_RAIL_THICK    14.0f   /* max thickness (authored units) of background geometry a round passes (railings) */
@@ -50,21 +55,33 @@ extern ChrRecord *chrFindByLiteralId(s32 index);
 #define ALEC_SPEEDRATING   100     /* 0..100: aim / fire / kneel anim speed */
 #define ALEC_AIM_TICKS     12      /* kneel-aim ticks before he fires (stock 60) */
 #define ALEC_RANGE         1500.0f /* retarget range, authored units */
+/* arrest top-up (Rudi 21.11. 17:20, lean - the scene is rebuilt later): Ourumov's arrest squad = Facility chrs 0x44..0x49
+ * (stock ai_41 spawns them with Ourumov ~17 s before the arrest; Alec kills them freely). ALEC_TOPUP_T after Ourumov
+ * appears, every dead / missing member is replaced by a fresh one (same chr number and stock ai list 0x419+i, so it runs
+ * to its stock surround pad) at a pad out of Bond's view: a room not drawn this frame, never Alec's room, same floor,
+ * ALEC_TOPUP_RMIN..RMAX from Alec. From then on Alec holds fire on the squad (the arrest is happening). */
+#define ALEC_TOPUP_T       (11 * TPS)  /* arrest ~16 s after Ourumov appears; Alec kills at ~7..13 s */
+#define ALEC_TOPUP_RMIN    450.0f
+#define ALEC_TOPUP_RMAX    2500.0f
+#define ALEC_SQUAD_BODY    0x02    /* ai_41's body for the squad */
 #define ALEC_SAFE_R        20.0f   /* no round while Bond stands right in the line (authored units; cosmetic - his rounds can never damage Bond) */
 
 #define ALEC_CHR      (ARKS3_CHR_F + 0x43)
 #define OURU_CHR      (ARKS3_CHR_F + 0x4e)
+#define ESC_LO        (ARKS3_CHR_F + 0x44)   /* arrest squad (Facility ai_41 spawns, objective 0x02000000) */
+#define ESC_HI        (ARKS3_CHR_F + 0x49)
 #define FIGHT_LIST    (0x415 + 0x414 - 0x401)   /* Facility 0x414 -> 0x428 */
-#define TPS 60
 
 typedef struct {
     s32 on, shots, hits, kills, head, straight, retargets, early, bondRay, ouruHits, otherShots;
     s32 spawnT, firstShotT, nAtt, attLat, nKillLat, killLat, t, stockSpeed, stockAcc, fightT, endT;
     s32 valid, validHits, rail, blockedWall, blockedDoor, blockedThick, blockedFriend;
+    s32 spared, escortShots, squadKills, topups, topupInView, topupFail;
 } ArkAlecStats;
 static s32 s_stock = -1, s_attStart = -1, s_attShot, s_killPending = -1, s_speedSet, s_prevAct = -1, s_lastLvl;
-static ArkAlecStats A = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, -999, -999, -1, -1, 0, 0, 0, 0, 0, 0, 0 };
-static PropRecord *s_eval;   /* the target of an open-line round (both modes) */
+static ArkAlecStats A = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, -1, 0, 0, 0, 0, 0, -999, -999, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static PropRecord *s_eval;
+static s32 s_ouruT = -1, s_topup, s_topupLast; static PropRecord *s_newProp[6]; static s32 s_newT[6];   /* the target of an open-line round (both modes) */
 static PropRecord *s_forced; static s32 s_forcedRail;
 static u32 s_rng = 0x2545F491u;
 static s32 alecDbg(void);
@@ -89,10 +106,21 @@ static s32 inFight(ChrRecord *c)
 }
 static s32 boostOn(ChrRecord *c) { return boostWanted() && inFight(c); }
 
+static s32 isEscort(const ChrRecord *t) { return t && t->chrnum >= ESC_LO && t->chrnum <= ESC_HI; }
+static f32 distXZ(const PropRecord *p, const PropRecord *q) { f32 dx = p->pos.x - q->pos.x, dz = p->pos.z - q->pos.z; return sqrtf(dx * dx + dz * dz); }
+static s32 squadAlive(void)
+{
+    s32 n = 0;
+    for (s32 id = ESC_LO; id <= ESC_HI; id++) { ChrRecord *c = chrFindByLiteralId(id); if (c && c->model && c->prop && !chrIsDead(c)) n++; }
+    return n;
+}
+/* the top-up has started: Alec holds fire on the squad */
+static s32 squadLocked(const ChrRecord *t) { return isEscort(t) && s_topup; }
 static s32 enemyOk(ChrRecord *self, ChrRecord *t)
 {
     if (!t || t == self || !t->model || !t->prop || chrIsDead(t)) return 0;
     if (t->chrnum == ALEC_CHR || t->chrnum == OURU_CHR) return 0;
+    if (boostWanted() && squadLocked(t)) return 0;   /* the arrest squad, once the top-up runs */
     if (t->chrnum < ARKS3_CHR_F || t->chrnum >= ARKS3_CHR_R) return 0;   /* Facility chrs only */
     if (t->chrflags & (CHRFLAG_INVINCIBLE | CHRFLAG_COUNT_DEATH_AS_CIVILIAN | CHRFLAG_HIDDEN)) return 0;
     if (t->actiontype == ACT_SURRENDER) return 0;
@@ -140,7 +168,14 @@ static s32 fireLine(ChrRecord *self, const coord3d *from, ChrRecord *t, s32 coun
     if ((s32)st->room == (s32)tt->room) inRoom = 1;
     for (s32 i = 0; i < 16 && fin[i] != 0xff && !inRoom; i++) if (fin[i] == (u8)tt->room) inRoom = 1;
     for (s32 i = 0; i < n && !inRoom; i++) if (trav[i] == (s32)tt->room) inRoom = 1;
-    if (!inRoom) { if (count) A.blockedWall++; if (count && alecDbg()) printf("ge: alec: blocked wall (room %d -> chr 0x%x room %d)\n", st->room, t->chrnum, tt->room); return 0; }
+    if (!inRoom) { static s32 lastDbg[256]; if (count) A.blockedWall++;
+        if (alecDbg() && (count || A.t - lastDbg[t->chrnum & 0xff] > 120)) { char rb[160]; s32 q = 0; lastDbg[t->chrnum & 0xff] = A.t;
+            for (s32 i = 0; i < 16 && fin[i] != 0xff && q < 140; i++) q += snprintf(rb + q, sizeof rb - q, "%d ", fin[i]);
+            q += snprintf(rb + q, sizeof rb - q, "| ");
+            for (s32 i = 0; i < n && q < 150; i++) q += snprintf(rb + q, sizeof rb - q, "%d ", trav[i]);
+            printf("ge: alec: blocked wall (room %d -> chr 0x%x room %d, dist %.0f dy %.0f) rooms %s\n", st->room, t->chrnum, tt->room,
+                   sqrtf((b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)) / sc, (b.y - a.y) / sc, rb); }
+        return 0; }
     if (doorOnLine(&a, &b)) { if (count) A.blockedDoor++; return 0; }
     {   s32 rooms[24], nr = 0; rooms[nr++] = st->room;
         for (s32 i = 0; i < n && nr < 24; i++) rooms[nr++] = trav[i];
@@ -215,9 +250,65 @@ void portArkAlecReset(void)
 {
     { static const ArkAlecStats z; A = z; } A.spawnT = A.firstShotT = A.fightT = A.endT = -1; A.stockSpeed = A.stockAcc = -999;
     s_attStart = -1; s_killPending = -1; s_speedSet = 0; s_prevAct = -1; s_lastLvl++; s_alec = NULL;
+    s_ouruT = -1; s_topup = 0; s_topupLast = 0; for (s32 i = 0; i < 6; i++) { s_newProp[i] = NULL; s_newT[i] = 0; }
 }
 s32 portArkAlecChr(void) { return ALEC_CHR; }
 
+/* a pad out of Bond's view for a fresh squad member (see ALEC_TOPUP_*); -1 = none */
+static s32 hiddenPad(ChrRecord *a, const u8 *used)
+{
+    s32 drawn[64], nd = bgCopyDrawnRoomsToList(drawn, 64), best = -1; f32 sc = SC(), bd = 1e30f;
+    for (s32 i = 0; i < 4096 && g_CurrentSetup.pads && g_CurrentSetup.pads[i].plink; i++) {
+        PadRecord *p = &g_CurrentSetup.pads[i]; s32 r, vis = 0; f32 dx, dz, d;
+        if (!p->stan || used[i >> 3] & (1 << (i & 7))) continue;
+        r = p->stan->room;
+        if (a->prop->stan && r == (s32)a->prop->stan->room) continue;
+        for (s32 k = 0; k < nd; k++) vis |= drawn[k] == r;
+        if (vis) continue;
+        if (fabsf(p->pos.y - a->prop->pos.y) > 60.0f * sc) continue;
+        dx = p->pos.x - a->prop->pos.x; dz = p->pos.z - a->prop->pos.z; d = sqrtf(dx * dx + dz * dz);
+        if (d < ALEC_TOPUP_RMIN * sc || d > ALEC_TOPUP_RMAX * sc) continue;
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+static s32 roomDrawn(s32 r) { s32 drawn[64], nd = bgCopyDrawnRoomsToList(drawn, 64); for (s32 k = 0; k < nd; k++) if (drawn[k] == r) return 1; return 0; }
+/* the arrest top-up (single player, boosted Alec only; stock keeps the stock arrest) */
+static void topupTick(ChrRecord *a)
+{
+    ChrRecord *o = chrFindByLiteralId(OURU_CHR);
+    for (s32 i = 0; i < 6; i++) if (s_newProp[i] && A.t - s_newT[i] >= 3) {   /* seen on screen right after the spawn? */
+        ChrRecord *n = s_newProp[i]->chr;
+        if (n && (n->chrflags & CHRFLAG_HAS_BEEN_ON_SCREEN)) { A.topupInView++; printf("ge: alec: topup chr 0x%x was on screen within 3 ticks of its spawn\n", n->chrnum); }
+        s_newProp[i] = NULL; }
+    if (!boostWanted() || !a->prop || (a->flags2 & 1) || !inFight(a)) return;
+    if (!o || !o->model || !o->prop) return;
+    if (s_ouruT < 0) s_ouruT = A.t;
+    if (A.t - s_ouruT < ALEC_TOPUP_T) return;
+    if (!s_topup) { s_topup = 1; printf("ge: alec: arrest top-up starts %.1f s after Ourumov appeared (squad alive %d)\n", (A.t - s_ouruT) / (f32)TPS, squadAlive()); }
+    if (A.t - s_topupLast < TPS / 2) return;
+    s_topupLast = A.t;
+    {
+        u8 used[512] = { 0 };
+        for (s32 i = 0; i < 6; i++) {
+            s32 id = ESC_LO + i, pad, list = 0x415 + (0x419 - 0x401) + i; ChrRecord *c = chrFindByLiteralId(id); AIRecord *ai; PropRecord *np; PadRecord *p;
+            if (c && c->model && c->prop && !chrIsDead(c)) continue;
+            pad = hiddenPad(a, used);
+            if (pad < 0) { A.topupFail++; continue; }
+            used[pad >> 3] |= 1 << (pad & 7);
+            p = &g_CurrentSetup.pads[pad];
+            ai = ailistFindById(list);
+            if (!ai) { A.topupFail++; continue; }
+            if (c && c->model) c->chrnum = (s16)(0x3e00 + i);   /* the corpse gives the number back (stock ai_41 would wait for it to fade) */
+            np = chrSpawnAtCoord(ALEC_SQUAD_BODY, -1, &p->pos, p->stan, atan2f(a->prop->pos.x - p->pos.x, a->prop->pos.z - p->pos.z), (AIListRecord *)ai, 0);
+            if (!np || !np->chr) { if (c && c->model) c->chrnum = (s16)id; A.topupFail++; continue; }
+            np->chr->chrnum = (s16)id;   /* before ai_41 looks again; its list sets the same number and the surround pad */
+            A.topups++; s_newProp[i] = np; s_newT[i] = A.t;
+            if (roomDrawn(p->stan->room)) A.topupInView++;
+            printf("ge: alec: topup chr 0x%x at pad %d room %d, %.0f from Alec (drawn rooms checked)\n", id, pad, p->stan->room, distXZ(np, a->prop) / SC());
+        }
+    }
+}
 void portArkAlecTick(void)
 {
     ChrRecord *c;
@@ -228,6 +319,9 @@ void portArkAlecTick(void)
     if (!c) return;
     if (A.stockSpeed == -999) { A.stockSpeed = c->speedrating; A.stockAcc = c->accuracyrating; }
     if (A.spawnT < 0) for (s32 i = 0x44; i <= 0x48; i++) { ChrRecord *g = chrFindByLiteralId(ARKS3_CHR_F + i); if (g && g->model) { A.spawnT = A.t; break; } }
+    if (alecDbg() && inFight(c) && (A.t / 60) != ((A.t - dt) / 60)) { ChrRecord *o = chrFindByLiteralId(OURU_CHR);
+        printf("ge: alec: fight t %d squad alive %d Ourumov %.0f (exists %d)\n", A.t, squadAlive(), o && o->model && o->prop ? distXZ(o->prop, c->prop) / SC() : -1.0f, o && o->model ? 1 : 0); }
+    topupTick(c);
     if (inFight(c)) { if (A.fightT < 0) A.fightT = A.t; }
     else if (A.fightT >= 0 && A.endT < 0 && (c->flags2 & 1)) A.endT = A.t;
     /* attack episodes (reaction: attack start -> first shot), counted stock and boosted alike */
@@ -270,11 +364,13 @@ PropRecord *portArkAlecShot(ChrRecord *self, coord3d *from, coord3d *dir)
     if (self->actiontype != ACT_ATTACK || !(self->act_attack.attacktype & TARGET_CHR) || (self->act_attack.attacktype & TARGET_BOND)) return NULL;
     {
         ChrRecord *t = chrFindByLiteralId((s32)self->act_attack.entityid); coord3d to; f32 d[3], l; s32 fl;
+        if (boostWanted() && isEscort(t)) A.escortShots++;   /* rounds at squad members (spared ones get no hit) */
         if (!enemyOk(self, t)) return NULL;
         to = t->prop->pos;
         if (friendNearLine(from, &to)) { A.blockedFriend++; return NULL; }
         if (!(fl = fireLine(self, from, t, 1))) return NULL;
         A.valid++; s_eval = t->prop;
+        if (alecDbg()) printf("ge: alec: open-line round at chr 0x%x squad t+%.1f s\n", t->chrnum, A.spawnT >= 0 ? (A.t - A.spawnT) / (f32)TPS : -1.0f);
         if (!boostWanted()) { if (fl == 2) A.rail++; return NULL; }
         if ((s32)(rnd() % 100u) >= ALEC_HIT_PCT) return NULL;
         d[0] = to.x - from->x; d[1] = to.y - from->y; d[2] = to.z - from->z; l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
@@ -304,5 +400,16 @@ s32 portArkAlecHitPart(ChrRecord *self, ChrRecord *victim, s32 part)
 void portArkAlecAfterHit(ChrRecord *self, ChrRecord *victim, s32 wasDead)
 {
     if (!self || self->chrnum != ALEC_CHR || !victim || !inFight(self)) return;
-    if (!wasDead && chrIsDead(victim)) { A.kills++; s_killPending = A.t; }
+    if (!wasDead && chrIsDead(victim)) { A.kills++; s_killPending = A.t;
+        if (isEscort(victim)) A.squadKills++;
+        if (alecDbg()) { ChrRecord *o = chrFindByLiteralId(OURU_CHR); printf("ge: alec: killed chr 0x%x at squad t+%.1f s (squad alive now %d, Ourumov %.0f)\n", victim->chrnum, (A.t - A.spawnT) / (f32)TPS, squadAlive(), o && o->prop ? distXZ(o->prop, self->prop) / SC() : -1.0f); } }
+}
+/* chraction.c, before a chr hit by Alec's round is applied: 1 = the round leaves this chr unhurt (a squad member he must
+ * leave for the arrest; when they are all he can see, his stock rounds still fly at them, harmlessly) */
+s32 portArkAlecSpare(ChrRecord *self, ChrRecord *victim)
+{
+    if (!self || self->chrnum != ALEC_CHR || !victim || !boostOn(self)) return 0;
+    if (!squadLocked(victim) || chrIsDead(victim)) return 0;
+    A.spared++;
+    return 1;
 }

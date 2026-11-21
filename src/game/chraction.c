@@ -7233,8 +7233,12 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                                             extern void portArkAlecAfterHit(ChrRecord *self, ChrRecord *victim, s32 wasDead);
                                             ChrRecord *port_victim = stanSavedColl_posData->chr;
                                             const s32 port_wasdead = port_victim ? chrIsDead(port_victim) : 1;
-                                            handles_shot_actors(port_victim, portArkAlecHitPart(self, port_victim, ffpart), &sp220, prop_selfchr->act_attack.attack_item, 0);
-                                            portArkAlecAfterHit(self, port_victim, port_wasdead);
+                                            extern s32 portArkAlecSpare(ChrRecord *self, ChrRecord *victim);
+                                            if (!portArkAlecSpare(self, port_victim))   /* boosted Alec leaves Ourumov's arrest squad alone */
+                                            {
+                                                handles_shot_actors(port_victim, portArkAlecHitPart(self, port_victim, ffpart), &sp220, prop_selfchr->act_attack.attack_item, 0);
+                                                portArkAlecAfterHit(self, port_victim, port_wasdead);
+                                            }
                                         }
 #else
                                         handles_shot_actors(stanSavedColl_posData->chr, 0xF, &sp220, prop_selfchr->act_attack.attack_item, 0);

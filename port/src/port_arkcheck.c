@@ -988,7 +988,8 @@ s32 portArkCheckNextLeg(s32 *diff)
  * and the story beats (fight list 0x428 -> capture flags2 bit 1 -> list 0x429, Alec alive, stock speedrating back). */
 typedef struct { s32 on, shots, hits, kills, head, straight, retargets, early, bondRay, ouruHits, otherShots;
     s32 spawnT, firstShotT, nAtt, attLat, nKillLat, killLat, t, stockSpeed, stockAcc, fightT, endT;
-    s32 valid, validHits, rail, blockedWall, blockedDoor, blockedThick, blockedFriend; } ArkAlecStatsV;
+    s32 valid, validHits, rail, blockedWall, blockedDoor, blockedThick, blockedFriend;
+    s32 spared, escortShots, squadKills, topups, topupInView, topupFail; } ArkAlecStatsV;
 extern const ArkAlecStatsV *portArkAlecStats(void);
 extern s32 portArkAlecChr(void);
 extern ChrRecord *chrFindByLiteralId(s32 index);
@@ -997,9 +998,28 @@ extern AIRecord *ailistFindById(s32 ID);
 static s32 alecList(ChrRecord *a) { for (s32 id = 0x427; id <= 0x42a; id++) if (a->ailist == ailistFindById(id)) return id; return 0; }
 static s32 facAlive(void) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; s32 n = 0;
     for (s32 i = 0; i < g_NumChrSlots; i++) { ChrRecord *c = &g_ChrSlots[i]; if (c->model && c->prop && c->chrnum >= ARKS3_CHR_F && c->chrnum < ARKS3_CHR_R && !chrIsDead(c)) n++; } return n; }
+/* soldiers around Alec at the arrest: alive Facility chrs (not Alec / Ourumov) within r of him; squad = of those, Ourumov's
+ * arrest squad (Facility ai_41 spawns chrs 0x44..0x49 with him) */
+#define ALEC_ARREST_R   400.0f   /* same floor (|dy| < 60): the walkway guards above are not around him */
+#define ALEC_ARREST_MIN 5      /* stock: armed soldiers alive within 400 of Alec (same floor) 2 s after the arrest - measured 21.11.
+                                * on 007: 5, 5, 6, 6 (stock Alec kills 0..1 squad members), minimum 5; see ark/alec/PROGRESS.md */
+static s32 alecNear(ChrRecord *a, s32 *squad) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; s32 n = 0, q = 0; f32 sc = SC(), r = ALEC_ARREST_R * sc;
+    for (s32 i = 0; i < g_NumChrSlots; i++) { ChrRecord *c = &g_ChrSlots[i]; f32 dx, dz;
+        if (!c->model || !c->prop || c == a || chrIsDead(c) || c->chrnum < ARKS3_CHR_F || c->chrnum >= ARKS3_CHR_R || c->chrnum == ARKS3_CHR_F + 0x4e) continue;
+        dx = c->prop->pos.f[0] - a->prop->pos.f[0]; dz = c->prop->pos.f[2] - a->prop->pos.f[2];
+        if (dx * dx + dz * dz < r * r && fabsf(c->prop->pos.f[1] - a->prop->pos.f[1]) < 60.0f * sc && (chrGetEquippedWeaponProp(c, 0) || chrGetEquippedWeaponProp(c, 1))) { n++; if (c->chrnum >= ARKS3_CHR_F + 0x44 && c->chrnum <= ARKS3_CHR_F + 0x49) q++;
+            if (getenv("GE_ARK_ALECDBG")) {
+                lg("alec: near chr 0x%x dist %.0f dy %.0f act %d flags %08x armed %d room %d", c->chrnum, sqrtf(dx * dx + dz * dz) / sc, (c->prop->pos.f[1] - a->prop->pos.f[1]) / sc, c->actiontype, (u32)c->chrflags,
+                   chrGetEquippedWeaponProp(c, 0) || chrGetEquippedWeaponProp(c, 1), c->prop->stan ? (s32)c->prop->stan->room : -1); } } }
+    for (s32 id = ARKS3_CHR_F + 0x44; id <= ARKS3_CHR_F + 0x49; id++) { ChrRecord *c = chrFindByLiteralId(id);
+        if (!c || !c->model || !c->prop) { lg("alec: squad 0x%x: not there", id); continue; }
+        lg("alec: squad 0x%x: dead %d act %d dist %.0f dy %.0f armed %d dmg %.1f/%.1f", id, chrIsDead(c), c->actiontype,
+           sqrtf((c->prop->pos.f[0] - a->prop->pos.f[0]) * (c->prop->pos.f[0] - a->prop->pos.f[0]) + (c->prop->pos.f[2] - a->prop->pos.f[2]) * (c->prop->pos.f[2] - a->prop->pos.f[2])) / sc,
+           (c->prop->pos.f[1] - a->prop->pos.f[1]) / sc, chrGetEquippedWeaponProp(c, 0) || chrGetEquippedWeaponProp(c, 1), c->damage, c->maxdamage); }
+    if (squad) *squad = q; return n; }
 static void alecTick(void)
 {
-    static s32 placedAt, alive0, lastList, sawFight, sawCapture, fightEndT, logT;
+    static s32 placedAt, alive0, lastList, sawFight, sawCapture, fightEndT, logT, nearArr = -1, squadArr = -1;
     ChrRecord *a = chrFindByLiteralId(portArkAlecChr()); const ArkAlecStatsV *S = portArkAlecStats(); f32 sc = SC();
     g_CurrentPlayer->bondhealth = 1.0f;   /* the harness Bond stays alive (soldiers fire at him), see P_WAIT */
     if (!a || !a->model || !a->prop) { if (K.t > 20 * TPS) { issue("alec: chr 0x%02x not found", portArkAlecChr()); finish("alec missing"); } return; }
@@ -1038,21 +1058,23 @@ static void alecTick(void)
         if (K.t > 60 * TPS) { issue("alec: no capture within 60 s of the fight start (story beat)"); K.sub = 3; K.t = 0; }
         return;
     case 3: {
-        if (K.t == 2 * TPS || (K.t > 2 * TPS && K.t - g_ClockTimer < 2 * TPS)) shot("alec_captured");
+        if (K.t == 2 * TPS || (K.t > 2 * TPS && K.t - g_ClockTimer < 2 * TPS)) { nearArr = alecNear(a, &squadArr);
+            lg("alec: arrest: %d armed soldier(s) alive within %.0f of Alec (same floor) (%d of Ourumov's squad 0x84..0x89)", nearArr, ALEC_ARREST_R, squadArr); shot("alec_captured"); }
         if (K.t < 8 * TPS) return;
         s32 stock = getenv("GE_ARK_ALECSTOCK") != NULL, aliveEnd = facAlive();
         f32 hr = S->shots ? 100.0f * S->hits / S->shots : 0;
         f32 react0 = S->firstShotT >= 0 ? (S->firstShotT - S->spawnT) / (f32)TPS : -1;
         f32 att = S->nAtt ? S->attLat / (f32)S->nAtt / TPS : -1, kl = S->nKillLat ? S->killLat / (f32)S->nKillLat / TPS : -1;
-        lg("ALEC RESULT mode=%s shots=%d hits=%d hitrate=%.0f%% kills=%d head=%d straight=%d retargets=%d early_fire=%d react_spawn_first=%.2fs react_attack_shot=%.2fs(n%d) react_kill_next=%.2fs(n%d) fight=%.1fs bondRay=%d ouruHits=%d otherShots=%d facility_alive %d->%d",
-           stock ? "stock" : "boost", S->shots, S->hits, hr, S->kills, S->head, S->straight, S->retargets, S->early, react0, att, S->nAtt, kl, S->nKillLat,
+        lg("ALEC RESULT mode=%s%s shots=%d hits=%d hitrate=%.0f%% kills=%d head=%d straight=%d retargets=%d early_fire=%d react_spawn_first=%.2fs react_attack_shot=%.2fs(n%d) react_kill_next=%.2fs(n%d) fight=%.1fs bondRay=%d ouruHits=%d otherShots=%d facility_alive %d->%d",
+           stock ? "stock" : "boost", "", S->shots, S->hits, hr, S->kills, S->head, S->straight, S->retargets, S->early, react0, att, S->nAtt, kl, S->nKillLat,
            fightEndT / (f32)TPS, S->bondRay, S->ouruHits, S->otherShots, alive0, aliveEnd);
         lg("ALEC LINE valid_shots=%d valid_hits=%d valid_hitrate=%.0f%% through_railing=%d blocked_wall=%d blocked_door=%d blocked_thick=%d blocked_friend=%d",
            S->valid, S->validHits, S->valid ? 100.0f * S->validHits / S->valid : 0, S->rail, S->blockedWall, S->blockedDoor, S->blockedThick, S->blockedFriend);
+        lg("ALEC ARREST near=%d squad=%d (r %.0f, stock minimum %d) squad_kills=%d topups=%d topup_in_view=%d topup_no_pad=%d held_rounds=%d", nearArr, squadArr, ALEC_ARREST_R, ALEC_ARREST_MIN, S->squadKills, S->topups, S->topupInView, S->topupFail, S->spared);
         lg("alec: after the capture list 0x%03x flags2 %02x speedrating %d (stock %d) accuracyrating %d dead %d", L, a->flags2, a->speedrating, S->stockSpeed, a->accuracyrating, chrIsDead(a));
         { char p[700]; snprintf(p, sizeof p, "%salec.json", K.dir); FILE *f = fopen(p, "w");
-          if (f) { fprintf(f, "{\"mode\":\"%s\",\"shots\":%d,\"hits\":%d,\"kills\":%d,\"head\":%d,\"straight\":%d,\"retargets\":%d,\"early\":%d,\"react_spawn_first_s\":%.2f,\"react_attack_shot_s\":%.2f,\"react_kill_next_s\":%.2f,\"fight_s\":%.1f,\"bondRay\":%d,\"ouruHits\":%d,\"alive0\":%d,\"aliveEnd\":%d,\"captured\":%d,\"valid\":%d,\"validHits\":%d,\"rail\":%d,\"blockedWall\":%d,\"blockedDoor\":%d,\"blockedThick\":%d,\"blockedFriend\":%d}\n",
-                   stock ? "stock" : "boost", S->shots, S->hits, S->kills, S->head, S->straight, S->retargets, S->early, react0, att, kl, fightEndT / (f32)TPS, S->bondRay, S->ouruHits, alive0, aliveEnd, sawCapture, S->valid, S->validHits, S->rail, S->blockedWall, S->blockedDoor, S->blockedThick, S->blockedFriend); fclose(f); } }
+          if (f) { fprintf(f, "{\"mode\":\"%s\",\"shots\":%d,\"hits\":%d,\"kills\":%d,\"head\":%d,\"straight\":%d,\"retargets\":%d,\"early\":%d,\"react_spawn_first_s\":%.2f,\"react_attack_shot_s\":%.2f,\"react_kill_next_s\":%.2f,\"fight_s\":%.1f,\"bondRay\":%d,\"ouruHits\":%d,\"alive0\":%d,\"aliveEnd\":%d,\"captured\":%d,\"valid\":%d,\"validHits\":%d,\"rail\":%d,\"blockedWall\":%d,\"blockedDoor\":%d,\"blockedThick\":%d,\"blockedFriend\":%d,\"arrestNear\":%d,\"arrestSquad\":%d,\"spared\":%d}\n",
+                   stock ? "stock" : "boost", S->shots, S->hits, S->kills, S->head, S->straight, S->retargets, S->early, react0, att, kl, fightEndT / (f32)TPS, S->bondRay, S->ouruHits, alive0, aliveEnd, sawCapture, S->valid, S->validHits, S->rail, S->blockedWall, S->blockedDoor, S->blockedThick, S->blockedFriend, nearArr, squadArr, S->spared); fclose(f); } }
         if (!sawFight) issue("alec: no fight");
         if (!sawCapture) issue("alec: no capture (story beat)");
         if (L != 0x429 && L != 0x42a) issue("alec: not in his capture list after the capture (list 0x%03x)", L);
@@ -1066,9 +1088,11 @@ static void alecTick(void)
              * hits by design - the measure is the hit rate of rounds at a hittable target, plus kills */
             (void)hr;
             if (S->valid < 3) issue("alec (boost): only %d round(s) with an open line of fire (< 3) - hit rate not measurable", S->valid);
+            if (S->valid >= 1 && S->validHits * 100 < 95 * S->valid) issue("alec (boost): %d of %d rounds with an open line of fire connected (< 95%%)", S->validHits, S->valid);
             if (S->rail < 1) issue("alec (boost): no round through a railing (railing case not exercised)");
-            if (S->valid >= 3 && S->validHits * 100 < 95 * S->valid) issue("alec (boost): %d of %d rounds with an open line of fire connected (< 95%%)", S->validHits, S->valid);
-            if (S->kills < 2) issue("alec (boost): %d kill(s) < %d", S->kills, 2);
+            if (S->kills < 2) issue("alec (boost): %d kill(s) < 2", S->kills);
+            if (nearArr < ALEC_ARREST_MIN) issue("alec (boost): %d soldier(s) around Alec at the arrest < stock %d (Rudi 21.11.: he is not arrested alone)", nearArr, ALEC_ARREST_MIN);
+            if (S->topupInView) issue("alec (boost): %d arrest top-up soldier(s) spawned in Bond's view", S->topupInView);
         }
         finish("alec test complete"); return; }
     }
