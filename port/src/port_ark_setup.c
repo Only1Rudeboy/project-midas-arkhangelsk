@@ -287,6 +287,13 @@ void portArkLangLoad(void) { if (!s_full) return; langLoadToAddr(LARK); langLoad
 void portArkLangClear(void) { if (!s_banks) return; langClearBank(LARK); langClearBank(LRUN); s_banks = 0; }
 /* 1 = the level runs the v0.3 full setup (valid from LevelBegin on) */
 s32 portArkFull(void) { return s_full; }
+/* Extra chr slots on top of the stock "setup guard count + 10" when the full
+ * setup is in. The ending spawns Ourumov, 20 new guards and 2 gallery soldiers
+ * in addition to Facility's own runtime spawns. The same count is added to the
+ * spare body-model and prop-model pools (initunk_005520.c) so a spawn can still
+ * allocate a model after the level has finished loading. 64 is headroom, not a
+ * cap on the level: the arrays that walk guards use g_NumChrSlots. */
+s32 portArkChrPoolExtra(void) { return s_full ? 64 : 0; }
 u8 *portArkSetupFile(s32 stage)
 {
     if (stage != LEVELID_DAM || !s_ready || !portArkSelected()) return NULL;

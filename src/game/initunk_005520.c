@@ -32,8 +32,15 @@ void modelmgrSetLevelResetting(bool resetting)
 void modelmgrAllocateModelSlots(s32 numobjs)
 {
     s32 i;
+    s32 spare = MODEL_SPARE_SLOTS;
+#ifndef TARGET_N64
+    {   /* same extra as the chr pool: runtime weapon models for spawned guards */
+        extern s32 portArkChrPoolExtra(void);
+        spare += portArkChrPoolExtra();
+    }
+#endif
 
-    g_MaxModelSlots = numobjs + MODEL_SPARE_SLOTS;
+    g_MaxModelSlots = numobjs + spare;
     
     g_ModelSlots = mempAllocBytesInBank(g_MaxModelSlots * sizeof(struct ModelSlot), MEMPOOL_STAGE);
 
@@ -61,8 +68,15 @@ void modelmgrAllocateAnimModelSlots(s32 numanimated)
 {
     s32 temp_t6;
     s32 i;
+    s32 spare = ANIM_MODEL_SPARE_SLOTS;
+#ifndef TARGET_N64
+    {   /* same extra as the chr pool: body models for guards spawned after load */
+        extern s32 portArkChrPoolExtra(void);
+        spare += portArkChrPoolExtra();
+    }
+#endif
 
-    g_MaxAnimModelSlots = numanimated + ANIM_MODEL_SPARE_SLOTS;
+    g_MaxAnimModelSlots = numanimated + spare;
 
     // mips2c says: g_AnimModelSlots = mempAllocBytesInBank(temp_t6 * 0xC0, 4);
     // however, the pointer is incremented by 0xbc in the loop below.

@@ -56,9 +56,11 @@ Model *modelmgrInstantiateModel(ModelFileHeader *header)
     {
         s32 i;
 
-        for (i = 0; i < (g_MaxModelSlots - 30); i++)
+        /* Slots with a preallocated rw buffer are the runtime spares. Level load
+         * uses the ones left empty (unk10 == NULL), however many spares were added. */
+        for (i = 0; i < g_MaxModelSlots; i++)
         {
-            if (g_ModelSlots[i].unk08 == 0)
+            if (g_ModelSlots[i].unk08 == 0 && g_ModelSlots[i].unk10 == NULL)
             {
                 model = (Model *)&g_ModelSlots[i];
                 break;
@@ -126,9 +128,10 @@ Model *modelmgrInstantiateModelWithAnim(ModelFileHeader *modelFileHeader)
 
     if (g_ModelIsLvResetting)
     {
-        for (i = 0; i < (g_MaxAnimModelSlots - 10); i++)
+        /* Same rule as the static models: do not hand a runtime spare to level load. */
+        for (i = 0; i < g_MaxAnimModelSlots; i++)
         {
-            if (g_AnimModelSlots[i].unk08 == 0)
+            if (g_AnimModelSlots[i].unk08 == 0 && g_AnimModelSlots[i].unk10 == NULL)
             {
                 newModel = (Model *)&g_AnimModelSlots[i];
                 break;

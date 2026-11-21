@@ -28,6 +28,15 @@ void alloc_init_GUARDdata_entries(s32 count)
     s32 i;
     
     g_NumChrSlots = count + 10; //special guards?
+#ifndef TARGET_N64
+    {   /* Arkhangelsk full setup: room for the ending's new guards (port_ark_setup.c) */
+        extern s32 portArkChrPoolExtra(void);
+        extern int printf(const char *, ...);
+        s32 extra = portArkChrPoolExtra();
+        g_NumChrSlots += extra;
+        if (extra) printf("ark: chr slots %d (setup %d + 10 + %d)\n", g_NumChrSlots, count, extra);
+    }
+#endif
 
     g_ChrSlots = mempAllocBytesInBank(align_addr_zero(g_NumChrSlots * sizeof(ChrRecord)), MEMPOOL_STAGE);
     for(i = 0; g_NumChrSlots > i; i++)

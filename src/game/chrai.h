@@ -175,7 +175,11 @@ Rotate Image:
 #define PTR_LIST_OBJECT_LOOKUP_INDICES_LEN (MAX_PROPS + 1)
 #define BSS_8007161C_LEN 512
 #define BSS_8007161C_DATA_LEN 16
+#ifndef TARGET_N64
+#define MAX_WEAPON_SLOTS 64   /* Arkhangelsk's ending arms 23 new guards without recycling a slot */
+#else
 #define MAX_WEAPON_SLOTS 30
+#endif
 #define MAX_HAT_SLOTS 10
 #define MAX_AMMO_CRATES 20
 #define PROJECTILES_ARR_MAX 20
