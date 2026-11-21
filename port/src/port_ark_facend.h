@@ -83,5 +83,8 @@ s32 portArkFacendFireTicks(void);    /* ticks since the squad was ordered to fir
 s32 portArkFacendBreakTicks(void);   /* fire-ticks when the glass broke, or -1 */
 s32 portArkFacendTestOpenDoor(void); /* arkcheck: the decoder's door_open, so Bond can walk in */
 s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz);
+/* Auth spot on the corridor side of the decoder door (the side away from Alec),
+ * and a yaw in radians facing the door. 0 = no floor there. */
+s32 portArkFacendOutsideAuth(f32 *x, f32 *feet, f32 *z, f32 *yaw);
 
 #endif

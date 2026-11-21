@@ -40,6 +40,8 @@
 #include <math.h>
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
+extern float fabsf(float);
+extern float atan2f(float, float);
 extern int snprintf(char *str, size_t size, const char *format, ...);
 #include "bondtypes.h"
 #include "bondconstants.h"
@@ -140,6 +142,7 @@ static struct {
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
     coord3d glassPos[PORT_ARK_FE_N_GLASS];
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
+    s32 absT;
     ObjectRecord *pane[3];
 } S;
 
@@ -233,7 +236,7 @@ static void seal(DoorRecord *d)
         S.msg = 1;
         hudmsgBottomShow("Sealing Bottling Room");
     }
-    printf(FE ": door sealed (tag %d, lock 0x%02x)\n", FE_TAG(PORT_ARK_FE_TAG_DOOR), PORT_ARK_FE_LOCK_BIT);
+    printf(FE ": tick %d seal: door sealed (tag %d, lock 0x%02x)\n", S.absT, FE_TAG(PORT_ARK_FE_TAG_DOOR), PORT_ARK_FE_LOCK_BIT);
 }
 
 static StandTile *floorAt(f32 xAuth, f32 yAuth, f32 zAuth, f32 *fyWorld)
@@ -244,6 +247,100 @@ static StandTile *floorAt(f32 xAuth, f32 yAuth, f32 zAuth, f32 *fyWorld)
     q.y = (yAuth + 80.0f) * s;
     q.z = zAuth * s;
     return stanFindTileBelowPos(&q, NULL, fyWorld ? fyWorld : &out);
+}
+
+/* Same storey as the door: a tile whose floor is within 80 auth of the pad. */
+static s32 floorNear(f32 x, f32 z, f32 yAuth, f32 *feet, s32 *room)
+{
+    f32 fy = 0, s = sc();
+    StandTile *t = floorAt(x, yAuth, z, &fy);
+    if (!t || !(fy == fy)) return 0;
+    if (fabsf(fy / s - yAuth) > 80.0f) return 0;
+    if (feet) *feet = fy / s;
+    if (room) *room = (s32)t->room;
+    return 1;
+}
+
+/* Bond's collision circle is ~7 auth. The old bottling search used spotClear,
+ * which treats the 30-world-unit radius as auth/scale (~130 auth) and rejects
+ * every corridor tile. Four points at 5 auth is the circle that has to fit. */
+static s32 circleOk(f32 x, f32 z, f32 feet)
+{
+    static const f32 k[4][2] = { { 5, 0 }, { -5, 0 }, { 0, 5 }, { 0, -5 } };
+    s32 i;
+    for (i = 0; i < 4; i++) {
+        f32 f2 = 0;
+        if (!floorNear(x + k[i][0], z + k[i][1], feet, &f2, NULL)) return 0;
+        if (fabsf(f2 - feet) > 4.0f) return 0;
+    }
+    return 1;
+}
+
+s32 portArkFacendOutsideAuth(f32 *ox, f32 *oy, f32 *oz, f32 *yaw)
+{
+    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
+    PadRecord *al = padAt(PORT_ARK_FE_PAD_ALEC);
+    f32 s, lx, lz, len, into, doorX, doorY, doorZ;
+    f32 bestX = 0, bestZ = 0, bestF = 0;
+    s32 pass, di, si, sideHit = 0, clear = 0, room = -1;
+    /* 36 auth is past watchDoor's 20-auth threshold; 96 is inside its 220-auth near test. */
+    static const f32 kDist[] = { 36, 48, 64, 28, 80, 20, 96, 14 };
+    static const f32 kSide[] = { 0, 12, -12, 24, -24, 36, -36 };
+    if (!door) return 0;
+    s = sc();
+    if (s < 0.01f) return 0;
+    doorX = door->pos.x / s;
+    doorY = door->pos.y / s;
+    doorZ = door->pos.z / s;
+    lx = door->look.x;
+    lz = door->look.z;
+    len = sqrtf(lx * lx + lz * lz);
+    if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
+    lx /= len;
+    lz /= len;
+    /* Alec's pad is in the bottling room. The corridor is the other way, whichever
+     * way the door look actually points. */
+    if (al) {
+        f32 dx = al->pos.x / s - doorX, dz = al->pos.z / s - doorZ;
+        into = dx * lx + dz * lz;
+    } else into = 1.0f;
+    for (pass = 0; pass < 2 && !sideHit; pass++) {
+        /* pass 0 is away from Alec (the corridor). pass 1 only if that side has no floor. */
+        f32 sgn = (pass == 0 ? -1.0f : 1.0f) * (into >= 0.0f ? 1.0f : -1.0f);
+        for (di = 0; di < 8 && !clear; di++)
+        for (si = 0; si < 7 && !clear; si++) {
+            f32 x = doorX + lx * sgn * kDist[di] + lz * kSide[si];
+            f32 z = doorZ + lz * sgn * kDist[di] - lx * kSide[si];
+            f32 feet;
+            s32 rm;
+            if (!floorNear(x, z, doorY, &feet, &rm)) continue;
+            if (!sideHit) { bestX = x; bestZ = z; bestF = feet; room = rm; sideHit = 1; }
+            if (circleOk(x, z, feet)) {
+                bestX = x; bestZ = z; bestF = feet; room = rm;
+                clear = 1;
+            }
+        }
+    }
+    if (!sideHit) {
+        printf(FE ": no corridor floor by door pad %d (auth %.1f %.1f %.1f, look %.2f %.2f, Alec is %s the look)\n",
+               FE_PAD(PORT_ARK_FE_PAD_DOOR), doorX, doorY, doorZ, lx, lz, into >= 0.0f ? "along" : "against");
+        return 0;
+    }
+    if (ox) *ox = bestX;
+    if (oy) *oy = bestF;
+    if (oz) *oz = bestZ;
+    if (yaw) {
+        f32 fx = into >= 0.0f ? lx : -lx, fz = into >= 0.0f ? lz : -lz;
+        f32 yw = 6.28318530718f - atan2f(fx, fz);
+        if (yw >= 6.28318530718f) yw -= 6.28318530718f;
+        *yaw = yw;
+    }
+    printf(FE ": corridor spot %.1f %.1f %.1f room %d (%s), %.0f auth %s the door, Alec %s the look\n",
+           bestX, bestF, bestZ, room, clear ? "clear" : "floor only",
+           fabsf((bestX - doorX) * lx + (bestZ - doorZ) * lz),
+           ((bestX - doorX) * lx + (bestZ - doorZ) * lz) * (into >= 0.0f ? 1.0f : -1.0f) < 0.0f ? "outside" : "inside",
+           into >= 0.0f ? "along" : "against");
+    return 1;
 }
 
 static s32 moveChrAuth(ChrRecord *c, f32 x, f32 y, f32 z)
@@ -324,8 +421,8 @@ static void alecKill(ChrRecord *a, ChrRecord *sol, s32 which)
     chrSetFiring(a, GUNRIGHT, TRUE);
     S.galKilled[which] = 1;
     S.galByAlec++;
-    printf(FE ": fallback: Alec (0x%02x) shot did not land, killing gallery soldier %d (chr 0x%02x)\n",
-           (s32)a->chrnum, which, (s32)sol->chrnum);
+    printf(FE ": tick %d gallery kill fallback: Alec (0x%02x) shot did not land, soldier %d (chr 0x%02x)\n",
+           S.absT, (s32)a->chrnum, which, (s32)sol->chrnum);
 }
 
 static void beginGallery(void)
@@ -335,7 +432,7 @@ static void beginGallery(void)
     S.phase = PORT_ARK_FE_GALLERY;
     S.galT = 0;
     alarmActivate();
-    printf(FE ": \"Fate.\" bit 0x%08x set, alarm on\n", PORT_ARK_FE_FATE_BIT);
+    printf(FE ": tick %d alarm: \"Fate.\" bit 0x%08x set\n", S.absT, PORT_ARK_FE_FATE_BIT);
     if (!a) printf(FE ": Alec chr 0x%02x missing\n", FE_CHR(PORT_ARK_FE_CHR_ALEC));
     else {
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
@@ -361,7 +458,7 @@ static void beginGallery(void)
         /* walk in along -Z (the door faces +Z, the tanks are the other way) */
         chrGoToPad(c, FE_PAD(102), SPEED_RUN);
     }
-    printf(FE ": gallery wave %d/%d\n", S.galN, PORT_ARK_FE_N_GALLERY);
+    printf(FE ": tick %d gallery spawn: %d/%d soldiers\n", S.absT, S.galN, PORT_ARK_FE_N_GALLERY);
 }
 
 static void slotPut(ChrRecord *c, s32 i)
@@ -402,8 +499,8 @@ static void fillGlass(void)
         }
         S.nGlass++;
     }
-    printf(FE ": glass room %d/%d new (Ourumov %s, free chr slots %d)\n",
-           S.nGlass, PORT_ARK_FE_N_GLASS,
+    printf(FE ": tick %d glass squad: %d/%d new (Ourumov %s, free chr slots %d)\n",
+           S.absT, S.nGlass, PORT_ARK_FE_N_GLASS,
            (S.nGlass > 0 && S.glass[0] && S.glass[0]->bodynum == BODY_Ourumov) ? "yes" : "no",
            chrGetNumFree());
 }
@@ -441,8 +538,8 @@ static void breakPanes(void)
     S.broken = 1;
     S.breakTicks = S.fireTicks;
     S.phase = PORT_ARK_FE_BROKEN;
-    printf(FE ": glass broken at %d ticks (%.2f s), %d panes, phase %s (package 3)\n",
-           S.breakTicks, S.breakTicks / 60.0f, n, phaseName(S.phase));
+    printf(FE ": tick %d glass break: fire tick %d (%.2f s), %d panes, phase %s (package 3)\n",
+           S.absT, S.breakTicks, S.breakTicks / 60.0f, n, phaseName(S.phase));
 }
 
 static void watchDoor(void)
@@ -514,7 +611,7 @@ static void tickGallery(s32 dt)
             S.galKilled[i] = 1;
             S.galReal[i] = 1;
             S.galByAlec++;
-            printf(FE ": Alec's shot dropped gallery soldier %d (chr 0x%02x)\n", i, (s32)c->chrnum);
+            printf(FE ": tick %d gallery kill real: Alec's shot dropped soldier %d (chr 0x%02x)\n", S.absT, i, (s32)c->chrnum);
         }
         if (!S.galKilled[i] && S.galT >= FE_GAL_FALLBACK) alecKill(a, c, i);
         if (chrIsDead(c) || S.galKilled[i]) dead++;
@@ -531,8 +628,8 @@ static void tickGallery(s32 dt)
         }
         S.fireOn = 1;
         S.fireTicks = 0;
-        printf(FE ": squad firing, Alec to pad %d, glass in %d ticks\n",
-               PORT_ARK_FE_PAD_ALEC, PORT_ARK_FE_GLASS_TICKS);
+        printf(FE ": tick %d firing start (fire tick 0), Alec to pad %d, glass in %d ticks\n",
+               S.absT, PORT_ARK_FE_PAD_ALEC, PORT_ARK_FE_GLASS_TICKS);
     }
 }
 
@@ -581,6 +678,7 @@ void portArkFacendTick(s32 dt)
     ChrRecord *a;
     if (!portArkLive() || !portArkFull() || getPlayerCount() != 1) return;
     if (dt < 0) dt = 0;
+    S.absT += dt;
     snapLevel();
     d = decoderDoor();
     if (S.holdDoor && S.phase >= PORT_ARK_FE_SEALED) forceShut(d);

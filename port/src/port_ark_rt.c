@@ -1465,32 +1465,19 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
     StandTile *t = NULL;
     s32 d;
     if (gas == 2) {
-        /* Facility pad 121, merged + ARKS_NP_D. Bond stands opposite the door look
-         * (the look points into the bottling room, toward the tanks). */
-        s32 idx = 367 + 121;
-        f32 doorX, doorZ;
-        if (!g_CurrentSetup.pads) return;
-        pd = &g_CurrentSetup.pads[idx];
-        sc = get_room_data_float2();
-        if (sc < 0.01f) return;
-        lx = pd->look.x; lz = pd->look.z;
-        len = sqrtf(lx * lx + lz * lz);
-        if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
-        lx /= len; lz /= len;
-        doorX = pd->pos.x / sc; doorZ = pd->pos.z / sc;
-        for (d = 40; d <= 140 && !t; d += 20)
-        for (s32 sI = 0; sI < 3 && !t; sI++) {
-            static const f32 kSide[3] = { 0, 18, -18 };
-            f32 x = doorX - lx * (f32)d + lz * kSide[sI];
-            f32 z = doorZ - lz * (f32)d - lx * kSide[sI];
-            f32 y = pd->pos.y / sc + 40.0f;
-            StandTile *c = tileBelow(x, y, z, NULL);
-            if (!c || !spotClear(c, x, z)) continue;
-            t = c; ax = x; az = z;
-            feet = bondviewYPositionRelated(c, x * sc, z * sc) / sc;
+        /* Corridor side of Facility pad 121. The side is whichever way is away
+         * from Alec, and the spot only has to hold a ~7 auth circle (spotClear's
+         * radius is ~130 auth and rejects the whole corridor). */
+        extern s32 portArkFacendOutsideAuth(f32 *x, f32 *feet, f32 *z, f32 *yaw);
+        f32 yaw = 0;
+        if (!portArkFacendOutsideAuth(&ax, &feet, &az, &yaw)) {
+            printf(ARK ": bottling spawn: no floor outside pad %d; keeping the normal start\n", 367 + 121);
+            return;
         }
+        sc = get_room_data_float2();
+        t = tileBelow(ax, feet + 40.0f, az, NULL);
         if (!t) {
-            printf(ARK ": bottling spawn: no floor outside pad %d; keeping the normal start\n", idx);
+            printf(ARK ": bottling spawn: corridor spot %.1f %.1f %.1f lost its floor; keeping the normal start\n", ax, feet, az);
             return;
         }
         pos->x = ax * sc; pos->z = az * sc;
@@ -1498,8 +1485,7 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
         *stanh = feet * sc;
         pos->y = g_CurrentPlayer->eyeheight + *stanh;
         g_CurrentPlayer->field_70 = *stanh;
-        *look = M_TAU_F - atan2f(lx, lz);
-        if (*look >= M_TAU_F) *look -= M_TAU_F;
+        *look = yaw;
         g_CurrentPlayer->vv_verta = 0.0f;
         printf(ARK ": bottling spawn: Bond at %.1f %.1f %.1f (room %d), facing the door-decoder door\n",
                ax, feet, az, (s32)t->room);
