@@ -5131,7 +5131,12 @@ bool chrGoToPad(ChrRecord *self, s32 padid, SPEED speed)
     coord3d region;
     StandTile *stan; //sp28 - wow, deliberate duplicate...
 
+#ifndef TARGET_N64
+    extern s32 portArkFacendDriven(ChrRecord *chr);
+    if ((padid >= 0) && chrIsNotDeadOrShot(self) && (g_SeenBondRecentlyGuardCount < 10 || portArkFacendDriven(self)))
+#else
     if ((padid >= 0) && chrIsNotDeadOrShot(self) && (g_SeenBondRecentlyGuardCount < 10))
+#endif
     {
         padid = chrResolvePadId(self, padid);
         if (isNotBoundPad(padid))
@@ -9556,6 +9561,7 @@ void chrlvTravelTick(ChrRecord *self, coord3d *arg1, StandTile *arg2, struct way
 #ifndef TARGET_N64
 extern s32 portControl16Driven(ChrRecord *chr);
 extern s32 portFlood26Driven(ChrRecord *chr);   /* flood_v26: Caverns flee runs */
+extern s32 portArkFacendDriven(ChrRecord *chr); /* facend: Alec's walk to pad 124 while the glass squad sees Bond */
 #endif
 void chrlvTickGoPos(ChrRecord *self)
 {
@@ -9601,7 +9607,7 @@ void chrlvTickGoPos(ChrRecord *self)
 #ifndef TARGET_N64
     /* control_v16: the stock "10+ guards see Bond -> everybody stops" throttle never stops Natalya / Boris on
      * their air-out run (port_control16.c drives them) */
-    if (g_SeenBondRecentlyGuardCount >= 0xA && !portControl16Driven(self) && !portFlood26Driven(self))
+    if (g_SeenBondRecentlyGuardCount >= 0xA && !portControl16Driven(self) && !portFlood26Driven(self) && !portArkFacendDriven(self))
 #else
     if (g_SeenBondRecentlyGuardCount >= 0xA)
 #endif

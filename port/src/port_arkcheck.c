@@ -1103,12 +1103,39 @@ static void alecTick(void)
             if (S->topupInView) issue("alec (boost): %d arrest top-up soldier(s) spawned in Bond's view", S->topupInView);
         }
         finish("alec test complete"); return; }
+/* GE_ARKCHECK camera for the ending: stand on the bottling floor and look at
+ * the gallery door, the glass squad, or the panes. One shot, then Bond stays there. */
+static void facendLook(s32 which, const char *name)
+{
+    f32 x, y, z, lx, ly, lz;
+    s32 i;
+    static const f32 kBack[] = { 1.0f, 0.65f, 1.35f };
+    if (!portArkFacendCam(which, &x, &y, &z, &lx, &ly, &lz)) {
+        lg("facend: no camera spot for %s", name);
+        return;
+    }
+    for (i = 0; i < 3; i++) {
+        f32 px = lx + (x - lx) * kBack[i];
+        f32 pz = lz + (z - lz) * kBack[i];
+        if (!placeAt(px, y + 50.0f, pz, NULL)) continue;
+        face(lx, ly, lz);
+        g_CurrentPlayer->speedtheta = 0.0f;
+        g_CurrentPlayer->speedverta = 0.0f;
+        shot(name);
+        lg("facend: camera %s at %.0f %.0f looking at %.0f %.0f %.0f", name, px, pz, lx, ly, lz);
+        return;
+    }
+    lg("facend: camera %s had no floor", name);
+}
+
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
- * cross it, then wait out Alec's stock dialog. Checks the seal, two newly
- * spawned gallery soldiers dying by Alec, 21 newly spawned glass-room actors
- * (existing Facility guards stay where they were), exactly one living Ourumov
- * (the glass-room chr, stock countdown list attached), no stock ai_41 soldiers,
- * and the glass at 15 s ± 0.5 s. */
+ * cross it, then wait out Alec's stock dialog. Checks the seal, the two original
+ * gallery soldiers (a new chr only if one of them never appears) dying by Alec's
+ * own shots, 21 newly spawned glass-room actors (existing Facility guards stay
+ * where they were), exactly one living Ourumov (the glass-room chr, stock
+ * countdown list attached), no extra stock ai_41 soldiers, the glass at
+ * 15 s ± 0.5 s, and Alec back at pad 124. Screenshots look at the gallery
+ * exit, the squad and the break; the run holds 2 s after the break. */
 static void facendSpec(void)
 {
     f32 x, y, z, lx, lz;
@@ -1176,10 +1203,16 @@ static void facendSpec(void)
         return;
     case 3: /* stock ai_19, then the gallery wave. Alec's list is not touched unless the test hook fires. */
         if (portArkFacendGallerySpawned() >= PORT_ARK_FE_N_GALLERY) {
-            if (!portArkFacendGalleryAllNew()) issue("facend: a gallery soldier was a guard already in the level");
-            else lg("facend: gallery spawn: stock %d + new %d",
-                    portArkFacendGalleryStock(), portArkFacendGalleryNew());
-            K.sub = 4; K.t = 0; return;
+            s32 st = portArkFacendGalleryStock(), nw = portArkFacendGalleryNew();
+            if (st < 1)
+                issue("facend: gallery spawn stock %d + new %d, want ai_41's soldiers (a new chr only if just one appears)", st, nw);
+            else if (st + nw != PORT_ARK_FE_N_GALLERY)
+                issue("facend: gallery spawn stock %d + new %d, want 2", st, nw);
+            else if (!portArkFacendGalleryAllNew())
+                issue("facend: a gallery soldier was a guard already in the level");
+            else lg("facend: gallery spawn: stock %d + new %d", st, nw);
+            facendLook(0, "facend_gallery_exit");
+            K.sub = 4; K.t = 0; K.wp = 0; return;
         }
         if (!K.wp && K.t > 30 * TPS && portArkFacendPhase() < PORT_ARK_FE_GALLERY
             && portArkFacendSpeechCount() == 0) {
@@ -1197,8 +1230,12 @@ static void facendSpec(void)
         }
         return;
     case 4:
+        if (!K.wp && K.t >= 45) { facendLook(0, "facend_gallery_drop"); K.wp = 1; }
         if (portArkFacendGalleryDeadByAlec()) {
-            lg("facend: both gallery soldiers dead by Alec");
+            s32 real = portArkFacendGalleryRealKills();
+            if (real < PORT_ARK_FE_N_GALLERY)
+                issue("facend: %d gallery kill(s) were the scripted fallback, want both from Alec's shots", PORT_ARK_FE_N_GALLERY - real);
+            else lg("facend: both gallery soldiers dropped by Alec's shots");
             K.sub = 5; K.t = 0; return;
         }
         if (K.t > 20 * TPS) {
@@ -1210,7 +1247,8 @@ static void facendSpec(void)
         if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && portArkFacendGlassAllNew()
             && portArkFacendOurumovStockReady() && portArkFacendStockExtras() == 0) {
             lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
-            K.sub = 6; K.t = 0; return;
+            facendLook(1, "facend_glass_squad");
+            K.sub = 6; K.t = 0; K.wp = 0; return;
         }
         if (K.t > 10 * TPS) {
             if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && !portArkFacendGlassAllNew())
@@ -1229,16 +1267,25 @@ static void facendSpec(void)
     case 6: {
         s32 bt = portArkFacendBreakTicks();
         if (bt >= 0) {
-            if (bt < PORT_ARK_FE_GLASS_TICKS - 30 || bt > PORT_ARK_FE_GLASS_TICKS + 30)
-                issue("facend: glass broke at %d ticks (%.2f s), want %d ± 30", bt, bt / 60.0f, PORT_ARK_FE_GLASS_TICKS);
-            else lg("facend: glass broke at %d ticks (%.2f s)", bt, bt / 60.0f);
-            if (!portArkFacendDoorLocked()) issue("facend: decoder door was not locked after the break");
-            if (portArkFacendPhase() != PORT_ARK_FE_BROKEN) issue("facend: phase %d after the break, want broken", portArkFacendPhase());
-            if (!portArkFacendGlassBroken()) issue("facend: break flag clear");
-            if (portArkFacendOurumovAlive() != 1)
-                issue("facend: %d Ourumovs alive at the break, want exactly 1", portArkFacendOurumovAlive());
-            if (portArkFacendStockExtras() != 0)
-                issue("facend: stock ai_41 added %d gallery soldiers by the break", portArkFacendStockExtras());
+            if (!K.wp) {
+                if (bt < PORT_ARK_FE_GLASS_TICKS - 30 || bt > PORT_ARK_FE_GLASS_TICKS + 30)
+                    issue("facend: glass broke at %d ticks (%.2f s), want %d ± 30", bt, bt / 60.0f, PORT_ARK_FE_GLASS_TICKS);
+                else lg("facend: glass broke at %d ticks (%.2f s)", bt, bt / 60.0f);
+                if (!portArkFacendDoorLocked()) issue("facend: decoder door was not locked after the break");
+                if (portArkFacendPhase() != PORT_ARK_FE_BROKEN) issue("facend: phase %d after the break, want broken", portArkFacendPhase());
+                if (!portArkFacendGlassBroken()) issue("facend: break flag clear");
+                if (portArkFacendOurumovAlive() != 1)
+                    issue("facend: %d Ourumovs alive at the break, want exactly 1", portArkFacendOurumovAlive());
+                if (portArkFacendStockExtras() != 0)
+                    issue("facend: stock ai_41 added %d gallery soldiers by the break", portArkFacendStockExtras());
+                facendLook(2, "facend_glass_break");
+                lg("facend: holding 2 s on the break");
+                K.wp = 1; K.t2 = K.t; return;
+            }
+            if (K.t - K.t2 < 2 * TPS) return;
+            if (!portArkFacendAlecAtTalk())
+                issue("facend: Alec is not at his pad (124) after the break");
+            else lg("facend: Alec is at pad 124");
             finish(K.issues ? "facend failed" : "facend ok");
             return;
         }

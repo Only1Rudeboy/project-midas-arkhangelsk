@@ -127,28 +127,45 @@ static const u8 kAiSleep[] = {
     goto_first(0x00)
     ai_list_end
 };
+/* CharArrayFrom16Rev stores the low byte first and CharArrayTo16 reads the
+ * first byte as the high one. The value passed to the macro is the swap of
+ * the runtime id: 0x0004 (TARGET_CHR) is written 0x0400, chr 0x84 is 0x8400.
+ * Passing the runtime id makes him aim at chr 0x8400, which is nobody. */
+#define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
 static const u8 kAiFireBond[] = {
     label(0x00)
-    guard_try_fire_or_aim_at_target(TARGET_BOND, 0, 0x01)
+    guard_try_fire_or_aim_at_target(FE_T(TARGET_BOND), 0, 0x02)
     label(0x01)
     ai_sleep
     goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x02)
+    goto_first(0x01)
     ai_list_end
 };
 static const u8 kAiFireGal0[] = {
     label(0x00)
-    guard_try_fire_or_aim_at_target(TARGET_CHR, FE_GAL_CHR0, 0x01)
+    guard_try_fire_or_aim_at_target(FE_T(TARGET_CHR), FE_T(FE_GAL_CHR0), 0x02)
     label(0x01)
     ai_sleep
     goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x02)
+    goto_first(0x01)
     ai_list_end
 };
 static const u8 kAiFireGal1[] = {
     label(0x00)
-    guard_try_fire_or_aim_at_target(TARGET_CHR, FE_GAL_CHR1, 0x01)
+    guard_try_fire_or_aim_at_target(FE_T(TARGET_CHR), FE_T(FE_GAL_CHR1), 0x02)
     label(0x01)
     ai_sleep
     goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x02)
+    goto_first(0x01)
     ai_list_end
 };
 
@@ -165,7 +182,7 @@ static struct {
     s32 phase, holdDoor, holdStock, msg, near, hadSide;
     s32 logOuru, logSol;
     f32 prevSide;
-    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galKilled[2], galReal[2], galLand[2];
+    s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2];
     s32 alarmOff;
     ChrRecord *gal[2];
     ChrRecord *level[384];   /* chrs already in the level before we spawn any */
@@ -795,6 +812,12 @@ s32 portArkFacendExitLanded(ChrRecord *chr)
     return i >= 0 && s_exit[i].stage >= 2;
 }
 
+s32 portArkFacendExitDone(ChrRecord *chr)
+{
+    s32 i = exitFind(chr, 0);
+    return i >= 0 && s_exit[i].stage >= 4;
+}
+
 static void stampExit(s32 i)
 {
     ChrRecord *c = s_exit[i].c;
@@ -1022,6 +1045,44 @@ static void watchDoor(void)
     else S.hadSide = 0;
 }
 
+extern s32 stanTestLineUnobstructed(StandTile **pTile, f32 p_x, f32 p_z, f32 dest_x, f32 dest_z, int cdtypes, f32 unkHeight, f32 unkA, f32 unkB, f32 unkC);
+
+static s32 galLos(ChrRecord *a, ChrRecord *b)
+{
+    StandTile *st;
+    f32 h;
+    if (!a || !b || !a->prop || !b->prop || !a->prop->stan) return 0;
+    st = a->prop->stan;
+    h = a->chrheight > 20.0f ? a->chrheight - 20.0f : 40.0f;
+    return stanTestLineUnobstructed(&st, a->prop->pos.x, a->prop->pos.z,
+                                    b->prop->pos.x, b->prop->pos.z,
+                                    CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE,
+                                    h, h, 0.0f, 1.0f) ? 1 : 0;
+}
+
+/* After the stand, step him toward Alec until the shot is clear. */
+static s32 galIntoSight(ChrRecord *a, ChrRecord *c, s32 i)
+{
+    f32 s, dx, dz, len;
+    if (galLos(a, c)) {
+        if (S.galLos[i] > 0) printf(FE ": tick %d soldier %d in Alec's line of sight\n", S.absT, i);
+        S.galLos[i] = 0;
+        return 1;
+    }
+    if (!a || !c || !c->prop || S.galLos[i] > 40) return 0;
+    s = sc();
+    dx = a->prop->pos.x - c->prop->pos.x;
+    dz = a->prop->pos.z - c->prop->pos.z;
+    len = sqrtf(dx * dx + dz * dz);
+    if (len < 40.0f * s) return 0;
+    dx /= len; dz /= len;
+    moveChrAuth(c, c->prop->pos.x / s + dx * 12.0f, c->prop->pos.y / s, c->prop->pos.z / s + dz * 12.0f);
+    if (c->model) setsubroty(c->model, atan2f(dx, dz));
+    S.galLos[i]++;
+    if (S.galLos[i] == 1) printf(FE ": tick %d soldier %d has no line to Alec, stepping into the room\n", S.absT, i);
+    return galLos(a, c);
+}
+
 static void tickGallery(s32 dt)
 {
     ChrRecord *a = alec();
@@ -1036,16 +1097,21 @@ static void tickGallery(s32 dt)
     }
     for (i = 0; i < 2; i++) {
         ChrRecord *c = S.gal[i];
-        if (!c && S.galT < 150) {
+        if (!c && S.galT < 300) {
             s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
             ChrRecord *s = chrFindByLiteralId(num);
-            /* ai_41 needs a couple of sleeps after Fate before these two exist. */
+            /* ai_41 sleeps once per soldier. The spec's invincible Bond used to
+             * skip those spawns entirely; portArkFacendIgnoreInvincibleSpawn
+             * lets them through until both are claimed. */
             if (s && s->model && !wasHere(s) && !chrIsDead(s)) claimGal(s, i, 0);
-            else if (S.galT >= 120 && !(s && s->model)) {
-                ChrRecord *n = spawnBody(BODY_Russian_Soldier, num, PORT_ARK_FE_PAD_GALLERY, kAiSleep);
+            else if (!s && S.galT >= 180) {
+                ChrRecord *n;
+                printf(FE ": tick %d stock gallery chr 0x%02x never spawned, adding one\n", S.absT, num);
+                n = spawnBody(BODY_Russian_Soldier, num, PORT_ARK_FE_PAD_GALLERY, kAiSleep);
                 if (n) claimGal(n, i, 1);
                 else printf(FE ": gallery filler %d did not spawn (free slots %d)\n", i, chrGetNumFree());
-            }
+            } else if (s && !s->model && S.galT == 180)
+                printf(FE ": tick %d gallery chr 0x%02x exists but has no model yet\n", S.absT, num);
             c = S.gal[i];
         }
         if (!c) continue;
@@ -1053,8 +1119,19 @@ static void tickGallery(s32 dt)
             if (!portArkFacendExitLanded(c)) c->chrflags |= CHRFLAG_INVINCIBLE;
             else {
                 c->chrflags &= ~CHRFLAG_INVINCIBLE;
+                c->maxdamage = 1.0f; /* one PP7 chest hit on 007 */
                 if (!S.galLand[i]) S.galLand[i] = S.galT ? S.galT : 1;
-                if (S.galT - S.galLand[i] >= FE_GAL_AFTER_LAND) alecKill(a, c, i);
+                if (portArkFacendExitDone(c)) {
+                    s32 los = galIntoSight(a, c, i);
+                    if (a && !S.galAim[i] && (los || S.galLos[i] > 40)) {
+                        actor_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+                        S.galAim[i] = 1;
+                        printf(FE ": tick %d Alec aiming at soldier %d chr 0x%02x LOS %s\n",
+                               S.absT, i, (s32)c->chrnum, los ? "yes" : "no");
+                    }
+                }
+                /* 2 s for the first, 4 s for the second, so both are not scripted on the same tick. */
+                if (S.galT - S.galLand[i] >= FE_GAL_AFTER_LAND + i * (2 * 60)) alecKill(a, c, i);
             }
         } else if (!S.galKilled[i] && chrIsDead(c)) {
             S.galKilled[i] = 1;
@@ -1125,6 +1202,15 @@ void portArkFacendReleaseDoor(void)
     S.holdDoor = 0;
 }
 
+static void noteFate(const char *where)
+{
+    if (S.alarmOff || !chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) return;
+    S.alarmOff = 1;
+    alarmActivate();
+    printf(FE ": tick %d alarm hold released (%s, fate runtime 0x%08x, register 0x%08x)\n",
+           S.absT, where ? where : "", PORT_ARK_FE_FATE_BIT, (u32)objectiveregisters1);
+}
+
 void portArkFacendTick(s32 dt)
 {
     DoorRecord *d;
@@ -1141,6 +1227,9 @@ void portArkFacendTick(s32 dt)
     if (S.phase == PORT_ARK_FE_IDLE) watchDoor();
     a = alec();
     if (S.phase == PORT_ARK_FE_SEALED && chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) {
+        /* This tick sees the bit before AlarmHold does: the viewport hold
+         * runs after beginGallery has already left SEALED. Log here. */
+        noteFate("seen by the phase tick");
         if (a && !chrIsDead(a)) beginGallery();
         else printf(FE ": Fate bit set but Alec is dead; gallery wave not started\n");
     }
@@ -1153,18 +1242,11 @@ void portArkFacendAlarmHold(void)
     pinGlass();
     stampExits(); /* after the action tick, so the arc wins over root motion */
     if (!portArkLive() || !portArkFull()) return;
-    if (S.phase != PORT_ARK_FE_SEALED) return;
-    /* AI sets the fate bit during this frame. This runs after that AI and
-     * before the alarm sound, so seeing the bit here is what lets it play. */
     if (chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) {
-        if (!S.alarmOff) {
-            S.alarmOff = 1;
-            alarmActivate();
-            printf(FE ": tick %d alarm hold released (fate runtime 0x%08x, register 0x%08x)\n",
-                   S.absT, PORT_ARK_FE_FATE_BIT, (u32)objectiveregisters1);
-        }
+        noteFate(S.phase == PORT_ARK_FE_SEALED ? "while sealed" : "after the phase tick");
         return;
     }
+    if (S.phase != PORT_ARK_FE_SEALED) return;
     alarmDeactivate();
 }
 
@@ -1192,6 +1274,45 @@ s32 portArkFacendGalleryDeadByAlec(void)
 {
     return S.galN >= PORT_ARK_FE_N_GALLERY && S.galByAlec >= PORT_ARK_FE_N_GALLERY
         && S.galDead >= PORT_ARK_FE_N_GALLERY;
+}
+s32 portArkFacendGalleryRealKills(void) { return (S.galReal[0] ? 1 : 0) + (S.galReal[1] ? 1 : 0); }
+s32 portArkFacendIgnoreInvincibleSpawn(void)
+{
+    /* ai_41 skips its spawns while g_PlayerInvincible is set. The spec keeps
+     * Bond invincible the whole run, so without this both gallery slots are fillers. */
+    return portArkLive() && S.phase == PORT_ARK_FE_GALLERY
+        && S.galN < PORT_ARK_FE_N_GALLERY && S.galT < 240;
+}
+s32 portArkFacendDriven(ChrRecord *c)
+{
+    if (!c || S.phase != PORT_ARK_FE_GLASS) return 0;
+    if (c->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return 0;
+    return !portArkFacendAlecAtTalk();
+}
+s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32 *lz)
+{
+    PadRecord *gal = padAt(PORT_ARK_FE_PAD_GALLERY);
+    PadRecord *fl = padAt(PORT_ARK_FE_PAD_DOOR);
+    PadRecord *gl = padAt(PORT_ARK_FE_PAD_GLASS);
+    f32 s = sc(), dx, dz, len, sx, sz, lookY;
+    PadRecord *at = (which == 0) ? gal : gl;
+    if (!at || !fl) return 0;
+    s = sc();
+    dx = fl->pos.x - at->pos.x;
+    dz = fl->pos.z - at->pos.z;
+    len = sqrtf(dx * dx + dz * dz);
+    if (len < 1.0f) { dx = 0.0f; dz = -1.0f; len = 1.0f; }
+    dx /= len; dz /= len;
+    sx = at->pos.x / s + dx * (which == 0 ? 140.0f : 180.0f);
+    sz = at->pos.z / s + dz * (which == 0 ? 140.0f : 180.0f);
+    lookY = at->pos.y / s + (which == 0 ? 30.0f : which == 2 ? 90.0f : 20.0f);
+    if (x) *x = sx;
+    if (z) *z = sz;
+    if (feet) *feet = fl->pos.y / s;
+    if (lx) *lx = at->pos.x / s;
+    if (ly) *ly = lookY;
+    if (lz) *lz = at->pos.z / s;
+    return 1;
 }
 s32 portArkFacendGlassSpawned(void) { return S.nGlass; }
 s32 portArkFacendGlassAllNew(void)

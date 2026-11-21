@@ -4536,7 +4536,18 @@ void                   ai(PropDefHeaderRecord *Entityp, PROP_TYPE EntityType)
                 case AI_IFBondDamageAndPickupsDisabled:
                 {
                     AiIFBondDamageAndPickupsDisabledRecord *ai = AiListp + Offset;
-                    if (g_PlayerInvincible)
+                    s32 skip = g_PlayerInvincible;
+#ifndef TARGET_N64
+                    /* The facend spec leaves Bond invincible. ai_41 uses this
+                     * command to skip every spawn in that case, so the gallery
+                     * pair never appears and the spec fills both slots itself.
+                     * While it is still waiting for those two, let the spawn run. */
+                    if (skip) {
+                        extern s32 portArkFacendIgnoreInvincibleSpawn(void);
+                        if (portArkFacendIgnoreInvincibleSpawn()) skip = 0;
+                    }
+#endif
+                    if (skip)
                     {
                         Offset = chraiGoToLabel(AiListp, Offset, ai->GOTOLABEL);
                     }

@@ -83,6 +83,15 @@ void portArkFacendAlarmHold(void);   /* after AI, before the alarm sound is star
  * jump through the broken glass. Returns 0 if every slot is busy. */
 s32 portArkFacendExitBegin(struct ChrRecord *chr, f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1);
 s32 portArkFacendExitLanded(struct ChrRecord *chr); /* 1 once the roll has started */
+s32 portArkFacendExitDone(struct ChrRecord *chr);   /* 1 once the stand has finished */
+/* 1 while the facend spec's invincible Bond must not hide ai_41's spawns. */
+s32 portArkFacendIgnoreInvincibleSpawn(void);
+/* 1 for Alec while he is walking to pad 124 and the glass squad can see Bond. */
+s32 portArkFacendDriven(struct ChrRecord *chr);
+/* GE_ARKCHECK camera. which 0 gallery door, 1 glass squad, 2 panes. Auth units.
+ * x,feet,z is where to stand; lx,ly,lz is what to look at. */
+s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32 *lz);
+s32 portArkFacendGalleryRealKills(void);
 void portArkFacendReleaseDoor(void); /* package 3: stop forcing the decoder door shut */
 
 s32 portArkFacendPhase(void);
