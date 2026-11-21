@@ -1,0 +1,66 @@
+/* Facility ending, package 1 (runtime only). Driven from portArkRtTick.
+ * Package 3 starts when the phase is PORT_ARK_FE_BROKEN (the glass is down,
+ * the squad is still behind it, the decoder door is still held shut).
+ * Package 2 is not implemented: the ten stock main tanks stay the targets
+ * (Facility propdefs 106,108..124, merged index 328+n, merged tags 21..30)
+ * and the mines are timed mines (ITEM_TIMEDMINE), not the old film-scene grid. */
+#ifndef PORT_ARK_FACEND_H
+#define PORT_ARK_FACEND_H
+
+#include <ultra64.h>
+
+typedef enum PortArkFacendPhase {
+    PORT_ARK_FE_IDLE = 0,
+    PORT_ARK_FE_SEALED,       /* decoder door shut, Alec's stock dialog plays */
+    PORT_ARK_FE_GALLERY,      /* after "Fate.": alarm, two soldiers, Alec invulnerable */
+    PORT_ARK_FE_GLASS,        /* Ourumov + 20 guards firing; Alec walks to pad 124 */
+    PORT_ARK_FE_BROKEN,       /* glass down; package 3 hooks here */
+    PORT_ARK_FE_MINES,        /* package 2 reserved */
+    PORT_ARK_FE_TIMER,        /* package 2 reserved: 6-minute countdown */
+    PORT_ARK_FE_DOOR_BLAST,   /* package 3 reserved */
+    PORT_ARK_FE_SURRENDER,    /* package 3 reserved */
+    PORT_ARK_FE_LEVEL_BOOM    /* package 4 reserved */
+} PortArkFacendPhase;
+
+/* Stock Facility ids. The full v0.3 setup remaps pads +367, propdefs +328,
+ * chrs +0x40, tags +20 (port_ark_setup.h ARKS_NP_D, port_ark_setup3.h). */
+#define PORT_ARK_FE_PAD_BASE     367
+#define PORT_ARK_FE_PD_BASE      328
+#define PORT_ARK_FE_CHR_BASE     0x40
+#define PORT_ARK_FE_TAG_BASE     20
+#define PORT_ARK_FE_PAD_DOOR     121   /* decoder door, UsetuparkZ.c propdef 102 */
+#define PORT_ARK_FE_PAD_ALEC     124   /* ai_19 guard_runs_to_pad after "Fate." */
+#define PORT_ARK_FE_PAD_GALLERY  132   /* upper door, propdef 104, y 55 */
+#define PORT_ARK_FE_PAD_GLASS    159   /* glass-room floor, in front of panes 311/312 */
+#define PORT_ARK_FE_TAG_DOOR     38    /* ai_48 door_open(0x26); merged tag 58 */
+#define PORT_ARK_FE_CHR_ALEC     0x43  /* guard propdef 382; merged 0x83 */
+#define PORT_ARK_FE_FATE_BIT     0x02000000
+#define PORT_ARK_FE_LOCK_BIT     0x80  /* gas lockdown ai_46 door_set_lock */
+#define PORT_ARK_FE_GLASS_A      293
+#define PORT_ARK_FE_GLASS_B      311
+#define PORT_ARK_FE_GLASS_C      312
+#define PORT_ARK_FE_N_GALLERY    2
+#define PORT_ARK_FE_N_GLASS      21    /* Ourumov + 20 guards */
+#define PORT_ARK_FE_N_TANKS      10    /* package 2: stock main tanks, not the film grid */
+#define PORT_ARK_FE_GLASS_TICKS  (15 * 60)
+
+void portArkFacendReset(void);
+void portArkFacendTick(s32 dt);
+void portArkFacendAlarmHold(void);   /* after AI, before the alarm sound is started */
+void portArkFacendReleaseDoor(void); /* package 3: stop forcing the decoder door shut */
+
+s32 portArkFacendPhase(void);
+s32 portArkFacendStateText(char *buf, s32 cap);
+
+/* arkcheck queries. Difficulty for those specs is 007. */
+s32 portArkFacendDoorLocked(void);
+s32 portArkFacendGallerySpawned(void);
+s32 portArkFacendGalleryDeadByAlec(void);
+s32 portArkFacendGlassSpawned(void);
+s32 portArkFacendGlassBroken(void);
+s32 portArkFacendFireTicks(void);    /* ticks since the squad was ordered to fire */
+s32 portArkFacendBreakTicks(void);   /* fire-ticks when the glass broke, or -1 */
+s32 portArkFacendTestOpenDoor(void); /* arkcheck: the decoder's door_open, so Bond can walk in */
+s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz);
+
+#endif

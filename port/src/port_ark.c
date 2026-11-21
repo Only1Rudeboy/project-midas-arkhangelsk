@@ -73,26 +73,42 @@ s32 portArkLevel(void) { return N.level; }
 static s32 s_menuPicked;
 static s32 s_spawnBungee;
 static s32 s_spawnGashall;
+static s32 s_spawnBottling;
 void portArkMenuPicked(s32 on) { s_menuPicked = on; }
-s32 portArkSpawnBungee(void) { return s_spawnBungee || s_spawnGashall; }
+s32 portArkSpawnBungee(void) { return s_spawnBungee || s_spawnGashall || s_spawnBottling; }
 s32 portArkSpawnGashall(void) { return s_spawnGashall; }
+s32 portArkSpawnBottling(void) { return s_spawnBottling; }
 /* --ark-spawn-bungee (or GE_ARK_SPAWN_BUNGEE=1): start Arkhangelsk directly and
  * spawn on the dam walkway a few steps before pad 330, facing the jump. Default off.
  * --ark-spawn-gashall (or GE_ARK_SPAWN_GASHALL=1): start in the Facility gas hall
- * before mines are placed, for film-scene testing. */
+ * before mines are placed, for film-scene testing.
+ * --ark-spawn-bottling (or GE_ARK_SPAWN_BOTTLING=1): Facility loadout, just outside
+ * the bottling-room door-decoder door. Wins over the other two spawn spots. */
 void portArkSpawnInit(int argc, char **argv)
 {
     extern void b3sSetEnv(const char *name, const char *value);
     const char *e = getenv("GE_ARK_SPAWN_BUNGEE");
     const char *g = getenv("GE_ARK_SPAWN_GASHALL");
-    s32 on = (e && e[0] && e[0] != '0'), gas = (g && g[0] && g[0] != '0'), i;
+    const char *b = getenv("GE_ARK_SPAWN_BOTTLING");
+    s32 on = (e && e[0] && e[0] != '0'), gas = (g && g[0] && g[0] != '0'), bot = (b && b[0] && b[0] != '0'), i;
     for (i = 1; argv && i < argc; i++) {
         if (!strcmp(argv[i], "--ark-spawn-bungee") || !strcmp(argv[i], "--ark-spawn-test") || !strcmp(argv[i], "--ark-audit"))
             on = 1;
         if (!strcmp(argv[i], "--ark-spawn-gashall") || !strcmp(argv[i], "--ark-scene-test") || !strcmp(argv[i], "--ark-scene-fails"))
             gas = 1;
+        if (!strcmp(argv[i], "--ark-spawn-bottling"))
+            bot = 1;
         if (!strcmp(argv[i], "--ark-film-scene") || !strcmp(argv[i], "--ark-scene-test") || !strcmp(argv[i], "--ark-scene-fails"))
             b3sSetEnv("GE_ARK_FILMSCENE", "1");   /* v0.2.8: film scene is off unless asked for */
+    }
+    if (bot) {
+        s_spawnBottling = 1;
+        s_spawnBungee = 0;
+        s_spawnGashall = 0;
+        b3sSetEnv("GE_ARK", "1");
+        b3sSetEnv("GE_STAGE", "dam");
+        printf(ARK ": --ark-spawn-bottling: spawn outside the bottling door-decoder door, Facility loadout\n");
+        return;
     }
     if (!on && !gas) return;
     if (gas) {

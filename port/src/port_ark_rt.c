@@ -129,7 +129,7 @@ extern stagesetup g_CurrentSetup;
 static s32 s_arrived;   /* v0.3: bit 2 / 3 = the Facility / Runway start loadout credited */
 static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; f32 ylo, yhi; } HF;   /* ylo / yhi: model bottom / top below / above the origin (live) */   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 static s32 s_hatchSeated;
-void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; portArkMusicReset(); }
+void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; portArkMusicReset(); { extern void portArkFacendReset(void); portArkFacendReset(); } }
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
 /* v0.3 full: Bond arrives in the Facility (lv 2) / on the Runway (lv 3) -> that part's stock start loadout (its
@@ -709,7 +709,7 @@ static void gasTick(s32 room, s32 dt)
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
 static void conTeleport(s32 kind);
-static volatile s32 s_conReq;   /* console teleport request: 1 ark_bungee, 2 ark_gashall */
+static volatile s32 s_conReq;   /* console teleport: 1 ark_bungee, 2 ark_gashall, 3 ark_bottling */
 extern void portArkMusicJumpTo(s32 layer);
 static s32 s_auditOn; static f32 s_ae[3], s_al[3];
 static s32 s_auditKeepLedge;   /* hold stan on room 59 so the moss rim and plate still draw */
@@ -925,6 +925,7 @@ static void frameTrace(void)
 }
 void portArkAfterViewport(void)
 {
+    { extern void portArkFacendAlarmHold(void); portArkFacendAlarmHold(); }
     s_stockEye = !(s_auditOn || s_dbgHold || s_still >= 0);
     if (portArkLive()) nanGuard("after viewport");
     StandTile *tt;
@@ -1008,6 +1009,7 @@ void portArkRtTick(void)
     if (s_conReq) { s32 k = s_conReq; s_conReq = 0; conTeleport(k); }
     if (g_ClockTimer <= 0) return;
     dt = g_ClockTimer;
+    { extern void portArkFacendTick(s32 dt); portArkFacendTick(dt); }
     sc = get_room_data_float2();
     fx = bp->pos.x / sc; fy = g_CurrentPlayer->field_70 / sc; fz = bp->pos.z / sc;
     if (R.st != RT_WALK) fy = R.cur[1];   /* riding: the scripted feet, not the stan floor the engine re-snaps to */
@@ -1419,8 +1421,11 @@ void portArkBungeeSpawn(struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *
 {
     extern s32 portArkSpawnBungee(void);
     extern s32 portArkSpawnGashall(void);
-    if ((!portArkSpawnBungee() && !portArkSpawnGashall()) || !portArkSelected() || !pos || !stan) return;
-    spawnSpot(portArkSpawnGashall(), pos, stan, stanh, look);
+    extern s32 portArkSpawnBottling(void);
+    s32 mode;
+    if (!portArkSpawnBungee() || !portArkSelected() || !pos || !stan) return;
+    mode = portArkSpawnBottling() ? 2 : portArkSpawnGashall() ? 1 : 0;
+    spawnSpot(mode, pos, stan, stanh, look);
 }
 /* v0.2.12 (Rudi: after ark_bungee Bond "walked oddly and got stuck at first"): the bungee spot was only checked for a
  * floor tile, not for Bond's collision circle - it sat 9 live units from the walkway's back edge (radius ~ 30), an
@@ -1449,7 +1454,8 @@ static s32 spotClear(StandTile *t, f32 x, f32 z)
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || h <= 0) return 1;
     return stanTestVolume(&tt, x * sc, z * sc, r + 4.0f * sc, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER, h, a) < 0;
 }
-/* the spot of --ark-spawn-bungee / --ark-spawn-gashall (also the console teleports ark_bungee / ark_gashall) */
+/* the spot of --ark-spawn-bungee / --ark-spawn-gashall / --ark-spawn-bottling
+ * (also the console teleports). mode 0 bungee, 1 gas hall, 2 bottling door. */
 static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look)
 {
     extern stagesetup g_CurrentSetup;
@@ -1458,6 +1464,47 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
     f32 sc, lx, lz, len, ax, az, feet;
     StandTile *t = NULL;
     s32 d;
+    if (gas == 2) {
+        /* Facility pad 121, merged + ARKS_NP_D. Bond stands opposite the door look
+         * (the look points into the bottling room, toward the tanks). */
+        s32 idx = 367 + 121;
+        f32 doorX, doorZ;
+        if (!g_CurrentSetup.pads) return;
+        pd = &g_CurrentSetup.pads[idx];
+        sc = get_room_data_float2();
+        if (sc < 0.01f) return;
+        lx = pd->look.x; lz = pd->look.z;
+        len = sqrtf(lx * lx + lz * lz);
+        if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
+        lx /= len; lz /= len;
+        doorX = pd->pos.x / sc; doorZ = pd->pos.z / sc;
+        for (d = 40; d <= 140 && !t; d += 20)
+        for (s32 sI = 0; sI < 3 && !t; sI++) {
+            static const f32 kSide[3] = { 0, 18, -18 };
+            f32 x = doorX - lx * (f32)d + lz * kSide[sI];
+            f32 z = doorZ - lz * (f32)d - lx * kSide[sI];
+            f32 y = pd->pos.y / sc + 40.0f;
+            StandTile *c = tileBelow(x, y, z, NULL);
+            if (!c || !spotClear(c, x, z)) continue;
+            t = c; ax = x; az = z;
+            feet = bondviewYPositionRelated(c, x * sc, z * sc) / sc;
+        }
+        if (!t) {
+            printf(ARK ": bottling spawn: no floor outside pad %d; keeping the normal start\n", idx);
+            return;
+        }
+        pos->x = ax * sc; pos->z = az * sc;
+        *stan = t;
+        *stanh = feet * sc;
+        pos->y = g_CurrentPlayer->eyeheight + *stanh;
+        g_CurrentPlayer->field_70 = *stanh;
+        *look = M_TAU_F - atan2f(lx, lz);
+        if (*look >= M_TAU_F) *look -= M_TAU_F;
+        g_CurrentPlayer->vv_verta = 0.0f;
+        printf(ARK ": bottling spawn: Bond at %.1f %.1f %.1f (room %d), facing the door-decoder door\n",
+               ax, feet, az, (s32)t->room);
+        return;
+    }
     if (gas) {
         /* Hall south of the tanks, facing north, before mines are placed. */
         f32 x = 1920.0f, y = ((f32)ARK_DY) + 40.0f, z = -1220.0f, fl;
@@ -1544,8 +1591,12 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
 s32 portArkConCmd(const char *cmd)
 {
     if (!portArkLive()) return 0;
-    s_conReq = !strcmp(cmd, "ark_gashall") ? 2 : 1;
+    s_conReq = !strcmp(cmd, "ark_bottling") ? 3 : !strcmp(cmd, "ark_gashall") ? 2 : 1;
     return 1;
+}
+static const char *conKindName(s32 kind)
+{
+    return kind == 3 ? "ark_bottling" : kind == 2 ? "ark_gashall" : "ark_bungee";
 }
 static void conTeleport(s32 kind)
 {
@@ -1553,8 +1604,8 @@ static void conTeleport(s32 kind)
     s32 L;
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return;
     pos = g_CurrentPlayer->prop->pos;
-    spawnSpot(kind == 2, &pos, &t, &h, &look);
-    if (!t) { printf(ARK ": console %s: no spawn floor found - Bond not moved\n", kind == 2 ? "ark_gashall" : "ark_bungee"); return; }
+    spawnSpot(kind == 3 ? 2 : kind == 2, &pos, &t, &h, &look);
+    if (!t) { printf(ARK ": console %s: no spawn floor found - Bond not moved\n", conKindName(kind)); return; }
     s_dbgHold = 0; s_auditOn = 0; s_auditKeepLedge = 0; s_still = -1;
     /* v0.2.12: no music reset here any more - a running fallback crossfade (R.musT) finishes normally; only the
      * Runway door bleed (Track 2) is faded out because Bond leaves the door */
@@ -1566,11 +1617,11 @@ static void conTeleport(s32 kind)
     g_CurrentPlayer->field_2A6C = 0; g_CurrentPlayer->field_2A70 = NULL;
     g_CurrentPlayer->field_8C = 0; g_CurrentPlayer->vertical_bounce_adjust = 0.0f;
     g_CurrentPlayer->speedstrafe = g_CurrentPlayer->speedboost = 0.0f;
-    if (kind == 2) { R.done[1] = 1; R.done[2] = 1; } else { R.done[1] = 0; R.done[2] = 0; R.musDropLogged = 0; }
+    if (kind == 2 || kind == 3) { R.done[1] = 1; R.done[2] = 1; } else { R.done[1] = 0; R.done[2] = 0; R.musDropLogged = 0; }
     R.done[3] = 0;
     hold(pos.x / sc, h / sc, pos.z / sc, t);
     snapEye(t);
-    if (kind == 2) arkArrive(2);   /* v0.3: the console jump into the gas hall credits the Facility arrival loadout */
+    if (kind == 2 || kind == 3) arkArrive(2);   /* Facility arrival loadout (gas hall, or the bottling door) */
     g_CurrentPlayer->vv_theta = look * (360.0f / M_TAU_F);
     g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
     g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = 0.0f;
@@ -1582,7 +1633,7 @@ static void conTeleport(s32 kind)
     R.envT = 0; envApplyLerp(R.envL, R.envL, 1.0f);
     portArkMusicJumpTo(L == 2 ? 2 : 1);
     if (kind == 2) portArkSceneConsoleReset();
-    printf(ARK ": console %s: Bond at %.1f %.1f %.1f (room %d, layer %d, yaw %.0f)\n", kind == 2 ? "ark_gashall" : "ark_bungee",
+    printf(ARK ": console %s: Bond at %.1f %.1f %.1f (room %d, layer %d, yaw %.0f)\n", conKindName(kind),
            pos.x / sc, h / sc, pos.z / sc, (s32)t->room, R.layer, g_CurrentPlayer->vv_theta);
 }
 

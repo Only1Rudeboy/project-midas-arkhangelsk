@@ -425,6 +425,8 @@ static void conCmdHelp(void)
     conPrintLn(0, "arkhangelsk test commands (Arkhangelsk only):");
     conPrintLn(0, "  ark_bungee            Bond to the dam walkway before the jump platform (pad 330), facing the jump");
     conPrintLn(0, "  ark_gashall           Bond to the Facility gas hall before the mines (teleport; film scene reset only if it is on)");
+    conPrintLn(0, "  ark_bottling          Bond outside the bottling door-decoder door, Facility loadout");
+    conPrintLn(0, "  ark_facend_state      Facility ending phase and timers");
     conPrintLn(0, "keys: PgUp/PgDn/Home/End scroll, Up/Down recall");
 }
 
@@ -873,10 +875,10 @@ static void conExecute(char *line)
             portConPrintf(0, "caverns_flut: only in the Caverns level (load Caverns on 007, then try again)\n");
         }
     }
-    else if (conStrEqI(cmd, "ark_bungee") || conStrEqI(cmd, "ark_gashall"))
-    {   /* Arkhangelsk v0.2.8: queued for the game thread (port_ark_rt.c portArkRtTick) */
+    else if (conStrEqI(cmd, "ark_bungee") || conStrEqI(cmd, "ark_gashall") || conStrEqI(cmd, "ark_bottling"))
+    {   /* Arkhangelsk: queued for the game thread (port_ark_rt.c portArkRtTick) */
         extern s32 portArkConCmd(const char *cmd);
-        const char *c = conStrEqI(cmd, "ark_gashall") ? "ark_gashall" : "ark_bungee";
+        const char *c = conStrEqI(cmd, "ark_bottling") ? "ark_bottling" : conStrEqI(cmd, "ark_gashall") ? "ark_gashall" : "ark_bungee";
 
         if (!portArkConCmd(c))
         {
@@ -887,6 +889,14 @@ static void conExecute(char *line)
         {
             portConPrintf(0, "%s: teleporting Bond\n", c);
         }
+    }
+    else if (conStrEqI(cmd, "ark_facend_state"))
+    {
+        extern s32 portArkFacendStateText(char *buf, s32 cap);
+        char b[400];
+        if (!portArkFacendStateText(b, (s32)sizeof b)) b[0] = 0;
+        portConPrintf(0, "%s\n", b[0] ? b : "facend: no state");
+        printf("ge: console: %s\n", b[0] ? b : "facend: no state");
     }
     else if (conStrEqI(cmd, "clear"))
     {
