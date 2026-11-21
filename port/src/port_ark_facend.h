@@ -113,6 +113,9 @@ s32 portArkFacendGalleryNew(void);      /* fillers added because a stock soldier
 s32 portArkFacendGalleryAllNew(void);   /* neither was a guard already in the level */
 s32 portArkFacendGalleryDeadByAlec(void);
 s32 portArkFacendGlassSpawned(void);
+/* 1 when the squad is nudged, two slots are under 20 auth apart, or a slot
+ * stands in a prop. why always describes spacing, side, pull and rotation. */
+s32 portArkFacendGlassAudit(char *why, s32 cap);
 s32 portArkFacendGlassAllNew(void);     /* all 13 were spawned, none were already in the level */
 s32 portArkFacendGlassBroken(void);
 s32 portArkFacendOurumovAlive(void);    /* living Ourumov bodies; the event wants 1 */

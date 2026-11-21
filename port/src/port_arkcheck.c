@@ -1242,23 +1242,29 @@ static void facendSpec(void)
         if (!K.wp && K.t >= 45) { facendLook(0, "facend_gallery_drop"); K.wp = 1; }
         if (portArkFacendGalleryDown()) {
             s32 i, bad = 0;
-            if (portArkFacendGalleryPreempted()) {
-                lg("facend: both gallery soldiers killed before the upper door, fight skipped");
-                K.sub = 5; K.t = 0; return;
+            if (!K.wp) {
+                if (portArkFacendGalleryPreempted()) {
+                    lg("facend: both gallery soldiers killed before the upper door, fight skipped");
+                } else {
+                    for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++) {
+                        s32 k = portArkFacendGalleryKiller(i);
+                        /* Alec is meant to shoot first. Whether the soldier got a shot
+                         * off is recorded, and it does not fail the run. */
+                        if (!portArkFacendGalleryFired(i)) lg("facend: gallery soldier %d did not fire", i);
+                        else lg("facend: gallery soldier %d fired", i);
+                        if (k == 1) lg("facend: gallery soldier %d killed by Alec", i);
+                        else if (k == 2) lg("facend: gallery soldier %d killed by the player", i);
+                        else { issue("facend: gallery soldier %d died with no recorded shot", i); bad = 1; }
+                    }
+                    if (!bad) lg("facend: both gallery soldiers down (Alec %d, player %d)",
+                                 portArkFacendGalleryRealKills(), portArkFacendGalleryPlayerKills());
+                }
+                facendLook(0, "facend_railing_fall");
+                lg("facend: holding 1.5 s on the railing fall");
+                K.wp = 1; K.t2 = K.t; return;
             }
-            for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++) {
-                s32 k = portArkFacendGalleryKiller(i);
-                /* Alec is meant to shoot first. Whether the soldier got a shot
-                 * off is recorded, and it does not fail the run. */
-                if (!portArkFacendGalleryFired(i)) lg("facend: gallery soldier %d did not fire", i);
-                else lg("facend: gallery soldier %d fired", i);
-                if (k == 1) lg("facend: gallery soldier %d killed by Alec", i);
-                else if (k == 2) lg("facend: gallery soldier %d killed by the player", i);
-                else { issue("facend: gallery soldier %d died with no recorded shot", i); bad = 1; }
-            }
-            if (!bad) lg("facend: both gallery soldiers down (Alec %d, player %d)",
-                         portArkFacendGalleryRealKills(), portArkFacendGalleryPlayerKills());
-            K.sub = 5; K.t = 0; return;
+            if (K.t - K.t2 < 90) return;
+            K.sub = 5; K.t = 0; K.wp = 0; return;
         }
         if (K.t > 45 * TPS) {
             issue("facend: a gallery soldier is still alive after 45 s (spawned %d)", portArkFacendGallerySpawned());
@@ -1269,6 +1275,12 @@ static void facendSpec(void)
         if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && portArkFacendGlassAllNew()
             && portArkFacendOurumovStockReady() && portArkFacendStockExtras() == 0) {
             lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
+            {
+                char why[200];
+                if (portArkFacendGlassAudit(why, (s32)sizeof why))
+                    issue("facend: glass formation: %s", why);
+                else lg("facend: glass formation %s", why);
+            }
             facendLook(1, "facend_glass_squad");
             K.sub = 6; K.t = 0; K.wp = 0; return;
         }

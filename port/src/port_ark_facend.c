@@ -47,6 +47,8 @@ extern void *memset(void *, int, size_t);
 extern char *getenv(const char *);
 extern float fabsf(float);
 extern float atan2f(float, float);
+extern float cosf(float);
+extern float sinf(float);
 extern int snprintf(char *str, size_t size, const char *format, ...);
 #include "bondtypes.h"
 #include "bondconstants.h"
@@ -179,9 +181,11 @@ static const u8 kAiFight[] = {
     ai_list_end
 };
 
-/* Two ranks of 6 around pad 159, not a long offset from the wall. +along is
- * into the room (away from the glass). The back rank is half a spacing
- * across. Ourumov (slot 0) stands one gap behind the back rank. */
+/* Two ranks of 6. +along is into the room (away from the glass), so a positive
+ * pull stands the rank toward the panes. The back rank is shifted half a
+ * spacing toward the wider side of the floor (s_layStag is +0.5 or -0.5).
+ * Ourumov (slot 0) stands one gap behind the back rank. */
+static f32 s_layStag;
 static void glassSlot(s32 i, f32 spacing, f32 gap, f32 pull, f32 *across, f32 *along)
 {
     if (i <= 0) { *across = 0.0f; *along = -pull + gap + gap; return; }
@@ -190,7 +194,7 @@ static void glassSlot(s32 i, f32 spacing, f32 gap, f32 pull, f32 *across, f32 *a
         *along = -pull;
         return;
     }
-    *across = ((f32)(i - 7) - 2.0f) * spacing;
+    *across = ((f32)(i - 7) - 2.5f) * spacing + s_layStag * spacing;
     *along = -pull + gap;
 }
 
@@ -211,6 +215,7 @@ static struct {
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
     coord3d glassPos[PORT_ARK_FE_N_GLASS];
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
+    s32 fallHold, fallHoldT; /* GE_ARKCHECK: keep the gallery camera through the railing fall */
     s32 absT, sawDialog, nSpeech;
     ObjectRecord *pane[3];
 } S;
@@ -1524,10 +1529,11 @@ static s32 furnitureType(u8 type)
     }
 }
 
-static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld)
+static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld, f32 rad)
 {
     s32 i;
     f32 s = sc();
+    if (rad < 1.0f) rad = 1.0f;
     for (i = 0; i < 900; i++) {
         PropDefHeaderRecord *h = (PropDefHeaderRecord *)setupGetPtrToCommandByIndex(i);
         ObjectRecord *o;
@@ -1539,29 +1545,83 @@ static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld)
         if (!propInPool(p)) continue;
         dx = p->pos.x / s - xAuth;
         dz = p->pos.z / s - zAuth;
-        if (dx * dx + dz * dz < 80.0f * 80.0f && fabsf(p->pos.y - floorWorld) < 180.0f) return 1;
+        if (dx * dx + dz * dz < rad * rad && fabsf(p->pos.y - floorWorld) < 180.0f) return 1;
     }
     return 0;
 }
 
-/* The block used to stay centred on pad 159. The negative end of the front
- * rank (slot 1) then sat off the room-198 floor and the whole squad was
- * dropped, including Ourumov. s_laySide slides every slot along `across`.
- * s_nudgeAcross is the last resort, one slot at a time, toward the centre. */
+/* Room 198's floor edge is rotated from the pane-to-pad axis, and it is only
+ * about 150 auth wide. s_layRot turns `across` onto that edge. s_laySide
+ * slides the whole block. A nudge is per slot and must not stack two slots. */
 static s32 s_layReady, s_layOk, s_layDesk, s_layNudge;
-static f32 s_laySp, s_layGap, s_layPull, s_laySide;
+static f32 s_laySp, s_layGap, s_layPull, s_laySide, s_layRot;
 static f32 s_layWx, s_layWz, s_layIx, s_layIz, s_layRx, s_layRz, s_layY, s_layFloor;
 static f32 s_layPx, s_layPz;
 static f32 s_nudgeAcross[PORT_ARK_FE_N_GLASS];
+static f32 s_nudgeAlong[PORT_ARK_FE_N_GLASS];
+static s32 s_laySkip[PORT_ARK_FE_N_GLASS];
 static s32 s_layRoom;
+#define FE_GLASS_MIN 20.0f
 
 static void slotAt(s32 i, f32 *x, f32 *z)
 {
     f32 across = 0, along = 0;
     glassSlot(i, s_laySp, s_layGap, s_layPull, &across, &along);
     across += s_laySide + s_nudgeAcross[i];
+    along += s_nudgeAlong[i];
     *x = s_layPx + s_layRx * across + s_layIx * along;
     *z = s_layPz + s_layRz * across + s_layIz * along;
+}
+
+static f32 roomRun(f32 dx, f32 dz)
+{
+    s32 step;
+    f32 best = 0.0f;
+    for (step = 1; step <= 45; step++) {
+        f32 d = (f32)step * 4.0f;
+        if (!onGlassFloor(s_layPx + dx * d, s_layPz + dz * d, s_layY, s_layRoom, s_layFloor, NULL))
+            break;
+        best = d;
+    }
+    return best;
+}
+
+/* Turn `across` onto the floor's long edge. The angle whose two side runs
+ * are the most even is the one a straight rank can actually stand on. */
+static void alignFloorAxis(void)
+{
+    f32 oix = s_layIx, oiz = s_layIz, orx = s_layRx, orz = s_layRz;
+    f32 best = -1.0f, plus = 0.0f, minus = 0.0f;
+    f32 bix = oix, biz = oiz, brx = orx, brz = orz;
+    s32 deg;
+    s_layRot = 0.0f;
+    s_layStag = 0.5f;
+    for (deg = -40; deg <= 40; deg++) {
+        f32 rad = (f32)deg * 0.01745329252f;
+        f32 c = cosf(rad), sn = sinf(rad);
+        f32 ix = oix * c + orx * sn;
+        f32 iz = oiz * c + orz * sn;
+        f32 rx = orx * c - oix * sn;
+        f32 rz = orz * c - oiz * sn;
+        f32 p = roomRun(rx, rz), m = roomRun(-rx, -rz), score = p < m ? p : m;
+        if (score > best) {
+            best = score;
+            plus = p;
+            minus = m;
+            s_layRot = (f32)deg;
+            bix = ix;
+            biz = iz;
+            brx = rx;
+            brz = rz;
+            s_layStag = (p >= m) ? 0.5f : -0.5f;
+        }
+    }
+    s_layIx = bix;
+    s_layIz = biz;
+    s_layRx = brx;
+    s_layRz = brz;
+    printf(FE ": glass floor axis rot %.0f deg across +%.0f/-%.0f stagger %+.1f\n",
+           s_layRot, plus, minus, s_layStag);
 }
 
 static s32 layoutFits(s32 desk)
@@ -1571,7 +1631,7 @@ static s32 layoutFits(s32 desk)
         f32 x, z;
         slotAt(i, &x, &z);
         if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) return 0;
-        if (desk && furnitureAt(x, z, s_layFloor)) return 0;
+        if (desk && furnitureAt(x, z, s_layFloor, 45.0f)) return 0;
     }
     return 1;
 }
@@ -1589,6 +1649,21 @@ static void logGlassSlot(s32 i)
            onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL) ? "ok" : "miss");
 }
 
+static s32 nearOtherSlot(s32 i, f32 x, f32 z)
+{
+    s32 j;
+    for (j = 0; j < PORT_ARK_FE_N_GLASS; j++) {
+        f32 ox, oz, dx, dz;
+        if (j == i || s_laySkip[j]) continue;
+        slotAt(j, &ox, &oz);
+        if (!onGlassFloor(ox, oz, s_layY, s_layRoom, s_layFloor, NULL)) continue;
+        dx = x - ox;
+        dz = z - oz;
+        if (dx * dx + dz * dz < FE_GLASS_MIN * FE_GLASS_MIN) return 1;
+    }
+    return 0;
+}
+
 static s32 tryLayout(f32 sp, f32 gap, f32 pull, f32 side, s32 desk)
 {
     s32 i;
@@ -1598,53 +1673,76 @@ static s32 tryLayout(f32 sp, f32 gap, f32 pull, f32 side, s32 desk)
     s_laySide = side;
     s_layDesk = desk;
     s_layNudge = 0;
-    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) s_nudgeAcross[i] = 0.0f;
-    if (!layoutFits(desk)) {
-        printf(FE ": glass try spacing %.0f gap %.0f pull %.0f side %.0f desk %d miss\n",
-               sp, gap, pull, side, desk);
-        return 0;
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+        s_nudgeAcross[i] = 0.0f;
+        s_nudgeAlong[i] = 0.0f;
+        s_laySkip[i] = 0;
     }
-    printf(FE ": glass try spacing %.0f gap %.0f pull %.0f side %.0f desk %d fit\n",
-           sp, gap, pull, side, desk);
+    if (!layoutFits(desk)) return 0;
+    printf(FE ": glass try spacing %.0f gap %.0f pull %.0f side %.0f rot %.0f desk %d fit\n",
+           sp, gap, pull, side, s_layRot, desk);
     return 1;
 }
 
-/* Last resort. Each soldier who is off the floor steps along `across`
- * toward the centre of his rank, so the two rows stay on one depth. */
+/* Last resort. A slot that would land within 20 auth of another is skipped
+ * rather than stacked on the pad. */
 static void nudgeTowardCentre(void)
 {
     s32 i, step;
     s_layNudge = 1;
-    s_laySp = 28.0f;
-    s_layGap = 20.0f;
-    s_layPull = 0.0f;
+    s_laySp = 26.0f;
+    s_layGap = 24.0f;
+    s_layPull = 60.0f;
     s_laySide = 0.0f;
-    s_layDesk = 0;
-    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) s_nudgeAcross[i] = 0.0f;
-    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+    s_layDesk = 1;
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+        s_nudgeAcross[i] = 0.0f;
+        s_nudgeAlong[i] = 0.0f;
+        s_laySkip[i] = 0;
+    }
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         f32 base = 0, along = 0;
+        s32 ok = 0;
         glassSlot(i, s_laySp, s_layGap, s_layPull, &base, &along);
         for (step = 0; step < 12; step++) {
             f32 x, z, at;
             slotAt(i, &x, &z);
             if (onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)
-                && !furnitureAt(x, z, s_layFloor))
+                && !furnitureAt(x, z, s_layFloor, 45.0f) && !nearOtherSlot(i, x, z)) {
+                ok = 1;
                 break;
+            }
+            if (i == 0) {
+                s_nudgeAlong[i] -= 10.0f; /* Ourumov steps toward the glass */
+                continue;
+            }
             at = base + s_laySide + s_nudgeAcross[i];
             if (at > 1.0f) s_nudgeAcross[i] -= 10.0f;
             else if (at < -1.0f) s_nudgeAcross[i] += 10.0f;
             else break;
         }
-        printf(FE ": glass slot %d nudged toward centre by %.0f auth\n", i, s_nudgeAcross[i]);
+        if (!ok) {
+            s_laySkip[i] = 1;
+            s_nudgeAcross[i] = 0.0f;
+            s_nudgeAlong[i] = 0.0f;
+            printf(FE ": glass slot %d skipped (off the floor or within %.0f auth of another)\n",
+                   i, FE_GLASS_MIN);
+        } else if (s_nudgeAcross[i] != 0.0f || s_nudgeAlong[i] != 0.0f) {
+            printf(FE ": glass slot %d nudged across %.0f along %.0f\n",
+                   i, s_nudgeAcross[i], s_nudgeAlong[i]);
+        }
     }
 }
 
 static void chooseGlassLayout(void)
 {
-    static const f32 kSp[] = { 70.0f, 50.0f, 36.0f, 28.0f };
-    static const f32 kGap[] = { 45.0f, 30.0f, 20.0f };
-    static const f32 kPull[] = { 0.0f, 20.0f, -20.0f, 40.0f };
-    static const f32 kSide[] = { 0.0f, 15.0f, 30.0f, 45.0f, 60.0f, -15.0f, -30.0f, -45.0f, -60.0f };
+    static const f32 kSp[] = { 36.0f, 32.0f, 28.0f, 26.0f, 24.0f };
+    static const f32 kGap[] = { 30.0f, 24.0f, 20.0f };
+    static const f32 kPull[] = { 100.0f, 80.0f, 60.0f, 40.0f, 20.0f, 0.0f };
+    static const f32 kSide[] = {
+        0.0f, 5.0f, -5.0f, 10.0f, -10.0f, 15.0f, -15.0f,
+        20.0f, -20.0f, 25.0f, -25.0f, 30.0f, -30.0f
+    };
     s32 pass, si, gi, pi, sd, n;
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
     StandTile *ref;
@@ -1661,13 +1759,14 @@ static void chooseGlassLayout(void)
     printf(FE ": glass basis auth wall %.1f %.1f dir %.3f %.3f across %.3f %.3f pad 159 world %.1f %.1f %.1f auth %.1f %.1f room %d floor %.1f\n",
            s_layWx, s_layWz, s_layIx, s_layIz, s_layRx, s_layRz,
            pd->pos.x, pd->pos.y, pd->pos.z, s_layPx, s_layPz, s_layRoom, s_layFloor);
-    /* Widest spacing first. A desk-clear layout wins over a wider one that
-     * stands in furniture; within one desk pass the first hit is the widest. */
+    alignFloorAxis();
+    /* Widest spacing, then the pull closest to the glass, then a desk-clear
+     * layout before one that stands in a prop. */
     for (pass = 1; pass >= 0 && !s_layOk; pass--) {
-        for (si = 0; si < 4 && !s_layOk; si++) {
-            for (gi = 0; gi < 3 && !s_layOk; gi++) {
-                for (pi = 0; pi < 4 && !s_layOk; pi++) {
-                    for (sd = 0; sd < 9 && !s_layOk; sd++) {
+        for (si = 0; si < 5 && !s_layOk; si++) {
+            for (pi = 0; pi < 6 && !s_layOk; pi++) {
+                for (gi = 0; gi < 3 && !s_layOk; gi++) {
+                    for (sd = 0; sd < 13 && !s_layOk; sd++) {
                         if (tryLayout(kSp[si], kGap[gi], kPull[pi], kSide[sd], pass))
                             s_layOk = 1;
                     }
@@ -1679,8 +1778,8 @@ static void chooseGlassLayout(void)
         printf(FE ": glass layout no rigid fit, nudging slots toward centre\n");
         nudgeTowardCentre();
     }
-    printf(FE ": glass layout %s spacing %.0f gap %.0f pull %.0f side %.0f desk %s%s\n",
-           s_layOk ? "fits" : "nudged", s_laySp, s_layGap, s_layPull, s_laySide,
+    printf(FE ": glass layout %s spacing %.0f gap %.0f pull %.0f side %.0f rot %.0f desk %s%s\n",
+           s_layOk ? "fits" : "nudged", s_laySp, s_layGap, s_layPull, s_laySide, s_layRot,
            s_layDesk ? "clear" : "ignored", s_layNudge ? " per-slot" : "");
     for (n = 0; n < PORT_ARK_FE_N_GLASS; n++) logGlassSlot(n);
 }
@@ -1693,15 +1792,12 @@ static void slotPut(ChrRecord *c, s32 i)
     if (!pd || !c || i < 0 || i >= PORT_ARK_FE_N_GLASS) return;
     s = sc();
     chooseGlassLayout();
+    if (s_laySkip[i]) {
+        printf(FE ": tick %d glass slot %d skipped\n", S.absT, i);
+        return;
+    }
     slotAt(i, &x, &z);
-    /* Ourumov is placed even when the ranks miss. The pad itself is on the
-     * room-198 floor. A soldier who is still off that floor after the nudge
-     * is left where he spawned and logged. */
-    if (i == 0 && !onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) {
-        x = s_layPx;
-        z = s_layPz;
-        printf(FE ": tick %d Ourumov has no rank slot, placed on pad 159\n", S.absT);
-    } else if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL)) {
+    if (!onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL) || nearOtherSlot(i, x, z)) {
         printf(FE ": tick %d glass slot %d has no floor in room %d (not moved)\n", S.absT, i, s_layRoom);
         return;
     }
@@ -1728,6 +1824,43 @@ static void slotPut(ChrRecord *c, s32 i)
     else
         printf(FE ": tick %d glass soldier %d world %.1f %.1f %.1f room %d\n",
                S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
+}
+
+s32 portArkFacendGlassAudit(char *why, s32 cap)
+{
+    s32 i, j;
+    f32 s = sc();
+    if (!why || cap < 8) return 1;
+    snprintf(why, (size_t)cap,
+             "spacing %.0f gap %.0f pull %.0f side %.0f rot %.0f %s desk %s",
+             s_laySp, s_layGap, s_layPull, s_laySide, s_layRot,
+             s_layNudge ? "nudge" : (s_layOk ? "rigid" : "none"),
+             s_layDesk ? "clear" : "ignored");
+    if (s_layNudge) return 1;
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+        f32 ax, az;
+        if (!S.glass[i] || !S.glass[i]->prop) continue;
+        ax = S.glass[i]->prop->pos.x / s;
+        az = S.glass[i]->prop->pos.z / s;
+        if (furnitureAt(ax, az, s_layFloor, 45.0f)) {
+            snprintf(why, (size_t)cap, "slot %d overlaps a prop (spacing %.0f pull %.0f side %.0f rot %.0f)",
+                     i, s_laySp, s_layPull, s_laySide, s_layRot);
+            return 1;
+        }
+        for (j = i + 1; j < PORT_ARK_FE_N_GLASS; j++) {
+            f32 dx, dz, d;
+            if (!S.glass[j] || !S.glass[j]->prop) continue;
+            dx = ax - S.glass[j]->prop->pos.x / s;
+            dz = az - S.glass[j]->prop->pos.z / s;
+            d = sqrtf(dx * dx + dz * dz);
+            if (d < FE_GLASS_MIN) {
+                snprintf(why, (size_t)cap, "slots %d and %d are %.0f auth apart (min %.0f)",
+                         i, j, d, FE_GLASS_MIN);
+                return 1;
+            }
+        }
+    }
+    return 0;
 }
 
 static void fillGlass(void)
@@ -1904,6 +2037,13 @@ static void noteGalleryCase(void)
     S.galCase = 1;
 }
 
+static s32 facendCheck(void)
+{
+    const char *c = getenv("GE_ARKCHECK");
+    const char *f = getenv("GE_ARK_FACEND");
+    return c && c[0] && c[0] != '0' && f && f[0] && f[0] != '0';
+}
+
 static void tickGallery(s32 dt)
 {
     ChrRecord *a = alec();
@@ -2002,6 +2142,12 @@ static void tickGallery(s32 dt)
     }
     S.galDead = dead;
     if (S.galN >= PORT_ARK_FE_N_GALLERY && dead >= PORT_ARK_FE_N_GALLERY && S.phase == PORT_ARK_FE_GALLERY) {
+        /* The harness camera was cutting to the glass room on this same tick,
+         * before the railing fall could be shot. Hold the gallery 1.5 s. */
+        if (facendCheck()) {
+            if (!S.fallHold) S.fallHold = 1;
+            if (S.fallHoldT < 90) { S.fallHoldT += dt; return; }
+        }
         S.phase = PORT_ARK_FE_GLASS;
         if (a) a->chrflags &= ~CHRFLAG_INVINCIBLE;
         fillGlass();
