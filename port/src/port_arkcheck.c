@@ -1104,8 +1104,9 @@ static void alecTick(void)
         }
         finish("alec test complete"); return; }
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
- * cross it, then wait out Alec's stock dialog. Checks the seal, the two gallery
- * soldiers dying by Alec, 21 glass-room actors, and the glass at 15 s ± 0.5 s. */
+ * cross it, then wait out Alec's stock dialog. Checks the seal, two newly
+ * spawned gallery soldiers dying by Alec, 21 newly spawned glass-room actors
+ * (existing Facility guards stay where they were), and the glass at 15 s ± 0.5 s. */
 static void facendSpec(void)
 {
     f32 x, y, z, lx, lz;
@@ -1153,7 +1154,8 @@ static void facendSpec(void)
         return;
     case 3: /* stock ai_19, then the gallery wave */
         if (portArkFacendGallerySpawned() >= PORT_ARK_FE_N_GALLERY) {
-            lg("facend: %d gallery soldiers spawned", portArkFacendGallerySpawned());
+            if (!portArkFacendGalleryAllNew()) issue("facend: a gallery soldier was already in the level");
+            else lg("facend: %d new gallery soldiers", portArkFacendGallerySpawned());
             K.sub = 4; K.t = 0; return;
         }
         if (K.t > 240 * TPS) {
@@ -1172,12 +1174,14 @@ static void facendSpec(void)
         }
         return;
     case 5:
-        if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS) {
-            lg("facend: %d glass-room actors", portArkFacendGlassSpawned());
+        if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && portArkFacendGlassAllNew()) {
+            lg("facend: %d newly spawned glass-room actors, existing guards left in place", portArkFacendGlassSpawned());
             K.sub = 6; K.t = 0; return;
         }
         if (K.t > 10 * TPS) {
-            issue("facend: glass room has %d actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
+            if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && !portArkFacendGlassAllNew())
+                issue("facend: glass squad reused a guard who was already in the level");
+            else issue("facend: glass room has %d new actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
             finish("facend glass count");
         }
         return;
