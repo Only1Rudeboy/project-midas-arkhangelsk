@@ -72,6 +72,7 @@ extern EnvironmentRecord *g_EnvironmentFoundp;
 extern f32 bgGetLevelVisibilityScale(void);
 extern s32 portArkLive(void);
 #include "port_ark_scene.h"
+#include "port_ark_facend.h"
 extern s32 portArkPart(s32 room);
 extern s32 portArkRtState(s32 *layer, s32 *done);
 extern s32 g_PortArkQuads;
@@ -86,7 +87,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -104,6 +105,7 @@ static struct {
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
     s32 wsw, t2, skipLogged, wsRound, wsIdx, wsN, wsList[64], wsFail0, wsChecked; f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
     s32 demoFirst, demoDone, titleIdle;   /* v0.3.1.2 GE_ARK_DEMOFIRST */
+    s32 facend;   /* GE_ARK_FACEND: package 1 spec (007) */
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -185,7 +187,13 @@ void portArkCheckInit(int argc, char **argv)
     if (K.audit) { K.film = 1; K.spawnTest = 0; }
     { char p[700]; snprintf(p, sizeof p, "%sdroptrace.txt", K.dir); b3sSetEnv("GE_ARK_DROPTRACE", p); }
     if (K.stills || K.flick) b3sSetEnv("GE_ARK_SPAWN_BUNGEE", "1");   /* stills: bungee spawn + the real jump onto the ledge first */
-    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail || K.stills || K.flick) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
+    { const char *s = getenv("GE_ARK_FACEND"); K.facend = (s && s[0] && s[0] != '0'); }
+    if (K.facend) {
+        b3sSetEnv("GE_DIFF", "3");                 /* 007 */
+        b3sSetEnv("GE_ARK_SPAWN_BOTTLING", "1");
+        lg("facend spec: difficulty 007, spawn outside the bottling door-decoder door");
+    }
+    if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail || K.stills || K.flick || K.facend) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
     lg("Arkhangelsk walkthrough check ON, build %s%s%s%s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
        K.spawnTest ? " (bungee spawn test)" : "", K.audit ? " (shaft audit + drop film)" : "",
        K.sceneTest ? " (film scene test)" : "", K.sceneFail ? " (film scene fail states)" : "");
@@ -1095,6 +1103,104 @@ static void alecTick(void)
             if (S->topupInView) issue("alec (boost): %d arrest top-up soldier(s) spawned in Bond's view", S->topupInView);
         }
         finish("alec test complete"); return; }
+/* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
+ * cross it, then wait out Alec's stock dialog. Checks the seal, the two gallery
+ * soldiers dying by Alec, 21 glass-room actors, and the glass at 15 s ± 0.5 s. */
+static void facendSpec(void)
+{
+    f32 x, y, z, lx, lz;
+    char st[400];
+    g_PlayerInvincible = 1;
+    if (K.sub == 0 && K.t < 8 && lvlGetSelectedDifficulty() != DIFFICULTY_007)
+        issue("facend: difficulty %d, want 007 (d3)", (s32)lvlGetSelectedDifficulty());
+    if (K.t > 0 && (K.t % (10 * TPS)) < (g_ClockTimer > 0 ? g_ClockTimer : 1) && portArkFacendStateText(st, (s32)sizeof st))
+        lg("%s", st);
+    switch (K.sub) {
+    case 0: /* stand outside while the door opens (ai_48's door_open) */
+        portArkFacendTestOpenDoor();
+        if (K.t < 45) return;
+        K.sub = 1; K.t = 0; K.wp = 0;
+        return;
+    case 1: /* one step through the doorway, on the bottling side of the look */
+        if (!K.wp) {
+            s32 ok = 0;
+            if (portArkFacendDoorAuth(&x, &y, &z, &lx, &lz)) {
+                if (placeAt(x + lx * 70.0f, y + 40.0f, z + lz * 70.0f, NULL)) ok = 1;
+                else if (placeAt(x + lx * 130.0f, y + 40.0f, z + lz * 130.0f, NULL)) ok = 1;
+            }
+            if (!ok) issue("facend: no floor inside the decoder door");
+            K.wp = 1;
+        }
+        if (portArkFacendPhase() >= PORT_ARK_FE_SEALED) {
+            lg("facend: sealed, door_locked %d", portArkFacendDoorLocked());
+            K.sub = 2; K.t = 0; K.wp = 0; return;
+        }
+        if (K.t > 5 * TPS) {
+            issue("facend: crossing the decoder door did not seal it");
+            finish("facend seal");
+        }
+        return;
+    case 2: /* Alec's dialog needs Bond in the bottling room (his pad 124) */
+        if (!K.wp) {
+            PadRecord *pd = g_CurrentSetup.pads ? &g_CurrentSetup.pads[PORT_ARK_FE_PAD_BASE + PORT_ARK_FE_PAD_ALEC] : NULL;
+            f32 s = SC();
+            if (!pd || !placeAt(pd->pos.x / s, pd->pos.y / s + 40.0f, pd->pos.z / s, NULL))
+                issue("facend: no floor at Alec's pad %d", PORT_ARK_FE_PAD_ALEC);
+            else lg("facend: Bond at Alec's pad %d for the stock dialog", PORT_ARK_FE_PAD_ALEC);
+            K.wp = 1;
+        }
+        K.sub = 3; K.t = 0;
+        return;
+    case 3: /* stock ai_19, then the gallery wave */
+        if (portArkFacendGallerySpawned() >= PORT_ARK_FE_N_GALLERY) {
+            lg("facend: %d gallery soldiers spawned", portArkFacendGallerySpawned());
+            K.sub = 4; K.t = 0; return;
+        }
+        if (K.t > 240 * TPS) {
+            issue("facend: gallery wave did not spawn (phase %d) — Alec's dialog may not have reached Fate", portArkFacendPhase());
+            finish("facend gallery");
+        }
+        return;
+    case 4:
+        if (portArkFacendGalleryDeadByAlec()) {
+            lg("facend: both gallery soldiers dead by Alec");
+            K.sub = 5; K.t = 0; return;
+        }
+        if (K.t > 20 * TPS) {
+            issue("facend: gallery soldiers not killed by Alec (spawned %d)", portArkFacendGallerySpawned());
+            finish("facend gallery kill");
+        }
+        return;
+    case 5:
+        if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS) {
+            lg("facend: %d glass-room actors", portArkFacendGlassSpawned());
+            K.sub = 6; K.t = 0; return;
+        }
+        if (K.t > 10 * TPS) {
+            issue("facend: glass room has %d actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
+            finish("facend glass count");
+        }
+        return;
+    case 6: {
+        s32 bt = portArkFacendBreakTicks();
+        if (bt >= 0) {
+            if (bt < PORT_ARK_FE_GLASS_TICKS - 30 || bt > PORT_ARK_FE_GLASS_TICKS + 30)
+                issue("facend: glass broke at %d ticks (%.2f s), want %d ± 30", bt, bt / 60.0f, PORT_ARK_FE_GLASS_TICKS);
+            else lg("facend: glass broke at %d ticks (%.2f s)", bt, bt / 60.0f);
+            if (!portArkFacendDoorLocked()) issue("facend: decoder door was not locked after the break");
+            if (portArkFacendPhase() != PORT_ARK_FE_BROKEN) issue("facend: phase %d after the break, want broken", portArkFacendPhase());
+            if (!portArkFacendGlassBroken()) issue("facend: break flag clear");
+            finish(K.issues ? "facend failed" : "facend ok");
+            return;
+        }
+        if (K.t > 20 * TPS) {
+            issue("facend: glass did not break (fire ticks %d)", portArkFacendFireTicks());
+            finish("facend glass time");
+        }
+        return;
+    }
+    default:
+        return;
     }
 }
 
@@ -1223,6 +1329,7 @@ void portArkCheckTick(void)
         }
         if (getenv("GE_ARK_SKIPINTRO") && K.skipLogged) { extern s32 g_PortTrainUse; g_PortTrainUse = 0; if (g_CameraMode != CAMERAMODE_FP) K.t = 0; }
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
+        if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
@@ -1255,6 +1362,9 @@ void portArkCheckTick(void)
             lg("alec test: Bond beside Alec (006) in the Facility, talk -> alarm -> fight -> capture, boost %s", getenv("GE_ARK_ALECSTOCK") ? "OFF (stock)" : "ON"); next(P_ALEC); return; }
         if (portArkFull() && getenv("GE_ARK_GUARDSHOTS")) { g_PlayerInvincible = 1; lg("guard shots: 2 stock guards per section, Bond put in front of each"); next(P_GSHOT); return; }
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
+    case P_FACEND:
+        facendSpec();
+        return;
     case P_GUNSHOW:
         gunShowTick();
         return;
