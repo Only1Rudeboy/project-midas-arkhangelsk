@@ -103,7 +103,9 @@ static struct {
     FILE *stLog;
     s32 smooth, cwN, cwT, cwStuck, cwMt0, cwPh0; f32 walkVerta, cwP[3], cwD[4];   /* v0.2.12 */
     s32 wsw, t2, skipLogged, wsRound, wsIdx, wsN, wsList[64], wsFail0, wsChecked; f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
+    s32 demoFirst, demoDone, titleIdle;   /* v0.3.1.2 GE_ARK_DEMOFIRST */
 } K;
+extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
 static const s32 kLayerLv[4] = { 0, LEVELID_DAM, LEVELID_FACILITY, LEVELID_RUNWAY };
@@ -137,6 +139,11 @@ void portArkCheckInit(int argc, char **argv)
     /* GE_ARK_STOCKVIEW="name:x,feetY,z,lookX,lookY,lookZ;..." (+ GE_ARK_STOCKSTAGE, default facility): comparison
      * renders in the STOCK level (Arkhangelsk off), same camera as a v0.2 shot mapped back to the level's own units */
     if (getenv("GE_ARK_STOCKVIEW")) { const char *st = getenv("GE_ARK_STOCKSTAGE"); b3sSetEnv("GE_STAGE", st ? st : "facility"); }
+    else if (getenv("GE_ARK_DEMOFIRST") && getenv("GE_ARK_DEMOFIRST")[0]) {
+        /* v0.3.1.2 regression (Rudi 21.11. 12:49): attract demo first (loads the stock Facility / Runway bg as a real
+         * stage), back at the title, idle, then Arkhangelsk from its Mission Select entry. No GE_ARK env: menu pick only. */
+        b3sSetEnv("GE_DEMO", getenv("GE_ARK_DEMOFIRST")); K.demoFirst = 1;
+    }
     else { b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); }
     if (!getenv("GE_WINDOW")) b3sSetEnv("GE_WINDOW", "1280x720");
     b3sSetEnv("GE_NOINISAVE", "1"); b3sSetEnv("GE_NOMSGBOX", "1");
@@ -145,7 +152,9 @@ void portArkCheckInit(int argc, char **argv)
     snprintf(sub, sizeof sub, "Data/Logs/arkcheck/%s", ts); b3sMkdir(portRootPath(sub));
     snprintf(K.dir, sizeof K.dir, "%s/", portRootPath(sub));
     { char p[700]; snprintf(p, sizeof p, "%sarkcheck.log", K.dir); K.log = fopen(p, "w"); }
-    K.phase = P_WAIT;
+    K.phase = K.demoFirst ? P_RSTWAIT : P_WAIT;
+    { const char *ti = getenv("GE_ARK_TITLEIDLE"); K.titleIdle = ti ? atoi(ti) : 600; }
+    if (K.demoFirst) lg("demo first: attract demo %s, then %d title ticks idle, then Arkhangelsk from Mission Select", getenv("GE_ARK_DEMOFIRST"), K.titleIdle);
     { const char *p3 = getenv("GE_ARK_POINT3"); K.point3 = p3 && p3[0] == '1'; }
     { const char *g = getenv("GE_ARK_WEAPONSWITCH"); K.wsw = (g && g[0] && g[0] != '0'); }   /* v0.3.1: weapon switch test */
     { const char *g = getenv("GE_ARK_PLATEWALK"); K.plateWalk = (g && g[0] && g[0] != '0'); }   /* v0.3.1: walk over the bolted plate */
@@ -183,6 +192,7 @@ void portArkCheckInit(int argc, char **argv)
     b3sStartWatchdog(900, 30, wdSoft, wdHard);
 }
 s32 portArkCheckEnabled(void) { return K.enabled; }
+s32 portArkCheckDemoFirst(void) { return K.enabled && K.demoFirst; }
 s32 portArkCheckStage(void)
 {
     const char *st = getenv("GE_ARK_STOCKSTAGE");
@@ -960,7 +970,12 @@ static s32 rstTick(void)
 s32 portArkCheckNextLeg(s32 *diff)
 {
     if (!K.enabled || K.phase != P_RSTWAIT || lvlGetCurrentStageToLoad() != LEVELID_TITLE) return 0;
-    if (++K.rstCalls < 120) return 0;
+    if (K.demoFirst && !K.demoDone) {   /* v0.3.1.2: wait until the attract demo has played and faded back */
+        extern s32 g_portDemoExits;
+        if (!g_portDemoExits) return 0;
+        K.demoDone = 1; K.rstCalls = 0; lg("demo first: demo ended, back at the title; idling %d ticks", K.titleIdle);
+    }
+    if (++K.rstCalls < (K.demoFirst && K.rstLeg == 0 ? K.titleIdle : 120)) return 0;
     *diff = (K.rstDiff0 + K.rstLeg) & 3;
     lg("restart test: leg %d: starting Arkhangelsk again (difficulty %d)", K.rstLeg + 1, *diff);
     next(P_WAIT);
@@ -971,6 +986,7 @@ void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
     if (!K.enabled || K.phase == P_OFF || K.phase == P_DONE) return;
+    if (K.demoFirst && (!K.demoDone || get_is_ramrom_flag())) return;   /* v0.3.1.2: the attract demo is not checked */
     if (g_ClockTimer > 0) { K.t += g_ClockTimer; K.total += g_ClockTimer; }
     shotPoll();
     /* Film only the jump and the shaft drop. Laser/hatch named shots must own the

@@ -166,6 +166,7 @@ static void port_swap_ramrom_header(ramromfilestructure *h)
 static s32 port_demo_ticks;
 static s32 port_demo_exit_logged;
 static s32 port_demo_desync_noted;
+s32 g_portDemoExits; /* v0.3.1.2: arkcheck GE_ARK_DEMOFIRST waits for an attract demo to end */
 s32 g_portRandDrawCount;
 s32 g_portRandTraceArmed;
 static s32 port_demo_lastdraws;
@@ -177,6 +178,7 @@ static void port_demo_exit_log(const char *reason, u32 detail_a, u32 detail_b)
     if (port_demo_exit_logged == 0)
     {
         port_demo_exit_logged = 1;
+        g_portDemoExits++;
         printf("ge: demo exit: %s at tick %d, gametime %d vsyncs (~%ds), detail %x/%x\n",
                reason, port_demo_ticks, g_GlobalTimer, g_GlobalTimer / 60, detail_a, detail_b);
     }
