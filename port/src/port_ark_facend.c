@@ -17,11 +17,12 @@
  *     311 and 312 sit at z=-2535, y=207. The floor in front of them (the
  *     glass room, opposite the tanks) is around pad 159.
  *
- * Alec killing the two soldiers: they are invulnerable until he is ordered
- * to shoot, so the stock wave and Bond cannot drop them. handles_shot_actors
- * then applies his PP7 from his position. His AI is also aimed at them, but
- * the gallery is ~15 m above the bottling floor, so line of sight is not
- * relied on. That is the uncertain part of package 1.
+ * Alec killing the two soldiers: his list aims and fires at them. They can be
+ * hit once they have stepped in (1 s). If one is still up 2 s after that,
+ * handles_shot_actors applies his PP7 from his position. The gallery is well
+ * above the bottling floor, so that fallback covers a shot with no line of sight.
+ * The glass-room squad and these two soldiers are new spawns. Guards who were
+ * already in the level are not moved.
  *
  * The glass breaks on a 15 s tick count (g_ClockTimer, 60 Hz), not on damage.
  * The three panes are marked invincible until that count so Bond cannot pop
@@ -64,12 +65,14 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_CHR(n) ((n) + PORT_ARK_FE_CHR_BASE)
 #define FE_TAG(n) ((n) + PORT_ARK_FE_TAG_BASE)
 
-/* 0xD0/0xD1 sit above the merged runway chrs (0x90..0xB6) and below the
- * special ids (0xF0+). Alec's aim list names them directly. */
-#define FE_GAL_CHR0 0xD0
-#define FE_GAL_CHR1 0xD1
-#define FE_GAL_KILL0 (3 * 60)
-#define FE_GAL_KILL1 (5 * 60)
+/* Above the merged runway chrs (0x90..0xB6) and the glass squad (0xC0..0xD4),
+ * below the special ids (0xF0+). Alec's aim list names them directly. */
+#define FE_GAL_CHR0 0xE0
+#define FE_GAL_CHR1 0xE1
+#define FE_GLASS_CHR0 0xC0
+/* 1 s to step through the gallery door, then 2 s for Alec's shots to land. */
+#define FE_GAL_OPEN (1 * 60)
+#define FE_GAL_FALLBACK (FE_GAL_OPEN + 2 * 60)
 
 static const u8 kAiSleep[] = {
     label(0x00)
@@ -114,10 +117,10 @@ static const s8 kGrid[PORT_ARK_FE_N_GLASS][2] = {
 static struct {
     s32 phase, holdDoor, msg, near, hadSide;
     f32 prevSide;
-    s32 galT, galN, galDead, galByAlec, galKilled[2];
+    s32 galT, galN, galDead, galByAlec, galKilled[2], galReal[2];
     ChrRecord *gal[2];
-    ChrRecord *base[192];
-    s32 nBase;
+    ChrRecord *level[384];   /* chrs already in the level before we spawn any */
+    s32 nLevel, snapped;
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
     coord3d glassPos[PORT_ARK_FE_N_GLASS];
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
@@ -268,31 +271,22 @@ static void arm(ChrRecord *c, s32 propId, ITEM_IDS item)
     c->accuracyrating = 80;
 }
 
-static s32 remembered(ChrRecord *c)
+/* Chrs that were already alive before this event spawned anyone. */
+static void snapLevel(void)
 {
     s32 i;
-    for (i = 0; i < S.nBase; i++) if (S.base[i] == c) return 1;
+    if (S.snapped) return;
+    S.snapped = 1;
+    S.nLevel = 0;
+    for (i = 0; i < g_NumChrSlots && S.nLevel < (s32)(sizeof S.level / sizeof S.level[0]); i++)
+        if (g_ChrSlots[i].model) S.level[S.nLevel++] = &g_ChrSlots[i];
+}
+
+static s32 wasHere(ChrRecord *c)
+{
+    s32 i;
+    for (i = 0; i < S.nLevel; i++) if (S.level[i] == c) return 1;
     return 0;
-}
-
-static void remember(ChrRecord *c)
-{
-    s32 i;
-    if (!c || remembered(c) || S.nBase >= (s32)(sizeof S.base / sizeof S.base[0])) return;
-    for (i = 0; i < g_NumChrSlots; i++) {
-        if (&g_ChrSlots[i] == c && g_ChrSlots[i].model) {
-            S.base[S.nBase++] = c;
-            return;
-        }
-    }
-}
-
-static void snapshot(void)
-{
-    s32 i;
-    S.nBase = 0;
-    for (i = 0; i < g_NumChrSlots; i++)
-        if (g_ChrSlots[i].model) remember(&g_ChrSlots[i]);
 }
 
 static void alecKill(ChrRecord *a, ChrRecord *sol, s32 which)
@@ -313,7 +307,7 @@ static void alecKill(ChrRecord *a, ChrRecord *sol, s32 which)
     chrSetFiring(a, GUNRIGHT, TRUE);
     S.galKilled[which] = 1;
     S.galByAlec++;
-    printf(FE ": Alec (0x%02x) shoots gallery soldier %d (chr 0x%02x)\n",
+    printf(FE ": fallback: Alec (0x%02x) shot did not land, killing gallery soldier %d (chr 0x%02x)\n",
            (s32)a->chrnum, which, (s32)sol->chrnum);
 }
 
@@ -323,13 +317,13 @@ static void beginGallery(void)
     s32 i;
     S.phase = PORT_ARK_FE_GALLERY;
     S.galT = 0;
-    snapshot();
     alarmActivate();
     printf(FE ": \"Fate.\" bit 0x%08x set, alarm on\n", PORT_ARK_FE_FATE_BIT);
     if (!a) printf(FE ": Alec chr 0x%02x missing\n", FE_CHR(PORT_ARK_FE_CHR_ALEC));
     else {
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
         arm(a, PROP_CHRWPPK, ITEM_WPPK);
+        a->accuracyrating = 100; /* arm() leaves this at 80; he should actually hit */
         setAi(a, kAiFireGal0);
     }
     for (i = 0; i < 2; i++) {
@@ -342,37 +336,15 @@ static void beginGallery(void)
         }
         c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
         c->speedrating = 80;
-        c->maxdamage = 1.0f;
+        c->maxdamage = 8.0f;
         arm(c, PROP_CHRKALASH, ITEM_AK47);
         setAi(c, kAiSleep); /* a fire list would replace the walk into the room */
         S.gal[i] = c;
         S.galN++;
-        remember(c);
         /* walk in along -Z (the door faces +Z, the tanks are the other way) */
         chrGoToPad(c, FE_PAD(102), SPEED_RUN);
     }
     printf(FE ": gallery wave %d/%d\n", S.galN, PORT_ARK_FE_N_GALLERY);
-}
-
-static s32 inGlass(ChrRecord *c)
-{
-    s32 i;
-    for (i = 0; i < S.nGlass; i++) if (S.glass[i] == c) return 1;
-    return 0;
-}
-
-static s32 takeable(ChrRecord *c)
-{
-    ChrRecord *a;
-    if (!alive(c) || inGlass(c)) return 0;
-    a = alec();
-    if (c == a || c == S.gal[0] || c == S.gal[1]) return 0;
-    return 1;
-}
-
-static s32 soldierBody(s32 b)
-{
-    return b == BODY_Russian_Soldier || b == BODY_Russian_Infantry || b == BODY_Janus_Special_Forces;
 }
 
 static void slotPut(ChrRecord *c, s32 i)
@@ -395,37 +367,19 @@ static void slotPut(ChrRecord *c, s32 i)
 
 static void fillGlass(void)
 {
-    s32 i, pass, haveO = 0;
-    ChrRecord *a = alec();
-    /* Ourumov first (stock ai_41 spawns him on the Fate bit; if that missed, spawn him). */
-    for (i = 0; i < g_NumChrSlots; i++)
-        if (takeable(&g_ChrSlots[i]) && g_ChrSlots[i].bodynum == BODY_Ourumov) haveO = 1;
-    if (!haveO) {
-        ChrRecord *c = spawnBody(BODY_Ourumov, FE_CHR(0x4e), PORT_ARK_FE_PAD_GLASS, kAiFireBond);
-        if (c) { slotPut(c, 0); S.nGlass = 1; }
-    }
-    /* then soldiers spawned for the stock wave, then guards already in the Facility. */
-    for (pass = 0; pass < 4 && S.nGlass < PORT_ARK_FE_N_GLASS; pass++) {
-        for (i = 0; i < g_NumChrSlots && S.nGlass < PORT_ARK_FE_N_GLASS; i++) {
-            ChrRecord *c = &g_ChrSlots[i];
-            s32 fresh;
-            if (!takeable(c)) continue;
-            fresh = !remembered(c);
-            if (pass == 0 && c->bodynum != BODY_Ourumov) continue;
-            if (pass == 1 && !(fresh && soldierBody(c->bodynum))) continue;
-            if (pass == 2 && !(soldierBody(c->bodynum) && c->chrnum >= 0x40 && c->chrnum < 0xF0)) continue;
-            if (pass == 3 && c == a) continue;
-            slotPut(c, S.nGlass);
-            S.nGlass++;
+    s32 i;
+    /* Ourumov plus 20 new soldiers. Nobody who was already in the level is moved. */
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+        s32 body = (i == 0) ? BODY_Ourumov : BODY_Russian_Soldier;
+        ChrRecord *c = spawnBody(body, FE_GLASS_CHR0 + i, PORT_ARK_FE_PAD_GLASS, kAiFireBond);
+        if (!c) {
+            printf(FE ": glass spawn %d failed (free chr slots %d)\n", i, chrGetNumFree());
+            break;
         }
-    }
-    while (S.nGlass < PORT_ARK_FE_N_GLASS && chrGetNumFree() >= 3) {
-        ChrRecord *c = spawnBody(BODY_Russian_Soldier, 0xC0 + S.nGlass, PORT_ARK_FE_PAD_GLASS, kAiFireBond);
-        if (!c) break;
-        slotPut(c, S.nGlass);
+        slotPut(c, i);
         S.nGlass++;
     }
-    printf(FE ": glass room %d/%d (Ourumov %s, free slots %d)\n",
+    printf(FE ": glass room %d/%d new (Ourumov %s, free chr slots %d)\n",
            S.nGlass, PORT_ARK_FE_N_GLASS,
            (S.nGlass > 0 && S.glass[0] && S.glass[0]->bodynum == BODY_Ourumov) ? "yes" : "no",
            chrGetNumFree());
@@ -506,6 +460,7 @@ static void tickGallery(s32 dt)
     S.galT += dt;
     if (a) {
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
+        a->accuracyrating = 100;
         aim = (S.gal[0] && !chrIsDead(S.gal[0])) ? kAiFireGal0 : kAiFireGal1;
         if (a->ailist != (AIRecord *)aim) setAi(a, aim);
     }
@@ -517,21 +472,28 @@ static void tickGallery(s32 dt)
             if (c) {
                 c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
                 c->speedrating = 80;
-                c->maxdamage = 1.0f;
-        arm(c, PROP_CHRKALASH, ITEM_AK47);
-        setAi(c, kAiSleep); /* a fire list would replace the walk in */
-        S.gal[i] = c;
+                c->maxdamage = 8.0f;
+                arm(c, PROP_CHRKALASH, ITEM_AK47);
+                setAi(c, kAiSleep);
+                S.gal[i] = c;
                 S.galN++;
-                remember(c);
             }
         }
         if (!c) continue;
         if (!S.galKilled[i] && alive(c)) {
-            c->chrflags |= CHRFLAG_INVINCIBLE;
-            if (S.galT < (i ? FE_GAL_KILL1 : FE_GAL_KILL0) && c->actiontype != ACT_GOPOS)
-                chrGoToPad(c, FE_PAD(102), SPEED_RUN);
+            if (S.galT < FE_GAL_OPEN) {
+                c->chrflags |= CHRFLAG_INVINCIBLE;
+                if (c->actiontype != ACT_GOPOS) chrGoToPad(c, FE_PAD(102), SPEED_RUN);
+            } else {
+                c->chrflags &= ~CHRFLAG_INVINCIBLE;
+            }
+        } else if (!S.galKilled[i] && chrIsDead(c)) {
+            S.galKilled[i] = 1;
+            S.galReal[i] = 1;
+            S.galByAlec++;
+            printf(FE ": Alec's shot dropped gallery soldier %d (chr 0x%02x)\n", i, (s32)c->chrnum);
         }
-        if (S.galT >= (i ? FE_GAL_KILL1 : FE_GAL_KILL0)) alecKill(a, c, i);
+        if (!S.galKilled[i] && S.galT >= FE_GAL_FALLBACK) alecKill(a, c, i);
         if (chrIsDead(c) || S.galKilled[i]) dead++;
     }
     S.galDead = dead;
@@ -596,6 +558,7 @@ void portArkFacendTick(s32 dt)
     ChrRecord *a;
     if (!portArkLive() || !portArkFull() || getPlayerCount() != 1) return;
     if (dt < 0) dt = 0;
+    snapLevel();
     d = decoderDoor();
     if (S.holdDoor && S.phase >= PORT_ARK_FE_SEALED) forceShut(d);
     if (S.phase == PORT_ARK_FE_IDLE) watchDoor();
@@ -626,12 +589,28 @@ s32 portArkFacendDoorLocked(void)
         && d->openPosition <= 0.05f;
 }
 s32 portArkFacendGallerySpawned(void) { return S.galN; }
+s32 portArkFacendGalleryAllNew(void)
+{
+    s32 i;
+    if (S.galN < PORT_ARK_FE_N_GALLERY) return 0;
+    for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++)
+        if (!S.gal[i] || wasHere(S.gal[i])) return 0;
+    return 1;
+}
 s32 portArkFacendGalleryDeadByAlec(void)
 {
     return S.galN >= PORT_ARK_FE_N_GALLERY && S.galByAlec >= PORT_ARK_FE_N_GALLERY
         && S.galDead >= PORT_ARK_FE_N_GALLERY;
 }
 s32 portArkFacendGlassSpawned(void) { return S.nGlass; }
+s32 portArkFacendGlassAllNew(void)
+{
+    s32 i;
+    if (S.nGlass < PORT_ARK_FE_N_GLASS) return 0;
+    for (i = 0; i < S.nGlass; i++)
+        if (!S.glass[i] || wasHere(S.glass[i])) return 0;
+    return 1;
+}
 s32 portArkFacendGlassBroken(void) { return S.broken; }
 s32 portArkFacendFireTicks(void) { return S.fireTicks; }
 s32 portArkFacendBreakTicks(void) { return S.broken ? S.breakTicks : -1; }

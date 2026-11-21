@@ -55,8 +55,10 @@ s32 portArkFacendStateText(char *buf, s32 cap);
 /* arkcheck queries. Difficulty for those specs is 007. */
 s32 portArkFacendDoorLocked(void);
 s32 portArkFacendGallerySpawned(void);
+s32 portArkFacendGalleryAllNew(void);   /* both soldiers were spawned, not taken from the level */
 s32 portArkFacendGalleryDeadByAlec(void);
 s32 portArkFacendGlassSpawned(void);
+s32 portArkFacendGlassAllNew(void);     /* all 21 were spawned, none were already in the level */
 s32 portArkFacendGlassBroken(void);
 s32 portArkFacendFireTicks(void);    /* ticks since the squad was ordered to fire */
 s32 portArkFacendBreakTicks(void);   /* fire-ticks when the glass broke, or -1 */
