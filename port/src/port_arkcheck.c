@@ -1140,7 +1140,7 @@ static void facendLook(s32 which, const char *name)
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
  * cross it, then wait out Alec's stock dialog. Checks the seal, the two original
  * gallery soldiers (a new chr only if one of them never appears) killed by Alec's
- * own shots or by the player, 21 newly spawned glass-room actors (existing Facility guards stay
+ * own shots or by the player, 13 newly spawned glass-room actors (Ourumov and 12 soldiers; existing Facility guards stay
  * where they were), exactly one living Ourumov (the glass-room chr, stock
  * countdown list attached), no extra stock ai_41 soldiers, the glass at
  * 15 s ± 0.5 s, and Alec back at pad 124. Screenshots look at the gallery
@@ -1242,6 +1242,10 @@ static void facendSpec(void)
         if (!K.wp && K.t >= 45) { facendLook(0, "facend_gallery_drop"); K.wp = 1; }
         if (portArkFacendGalleryDown()) {
             s32 i, bad = 0;
+            if (portArkFacendGalleryPreempted()) {
+                lg("facend: both gallery soldiers killed before the upper door, fight skipped");
+                K.sub = 5; K.t = 0; return;
+            }
             for (i = 0; i < PORT_ARK_FE_N_GALLERY; i++) {
                 s32 k = portArkFacendGalleryKiller(i);
                 if (!portArkFacendGalleryFired(i)) {

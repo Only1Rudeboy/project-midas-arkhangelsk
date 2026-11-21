@@ -16,7 +16,7 @@ typedef enum PortArkFacendPhase {
     PORT_ARK_FE_IDLE = 0,
     PORT_ARK_FE_SEALED,       /* decoder door shut, Alec's stock dialog plays */
     PORT_ARK_FE_GALLERY,      /* after "Fate.": alarm, two soldiers, Alec invulnerable */
-    PORT_ARK_FE_GLASS,        /* Ourumov + 20 guards firing; Alec walks to pad 124 */
+    PORT_ARK_FE_GLASS,        /* Ourumov behind 12 guards; Alec walks to pad 124 */
     PORT_ARK_FE_BROKEN,       /* glass down; package 3 hooks here */
     PORT_ARK_FE_MINES,        /* package 2 reserved */
     PORT_ARK_FE_TIMER,        /* package 2 reserved: 6-minute countdown */
@@ -71,7 +71,7 @@ typedef enum PortArkFacendPhase {
 #define PORT_ARK_FE_GLASS_B      311
 #define PORT_ARK_FE_GLASS_C      312
 #define PORT_ARK_FE_N_GALLERY    2
-#define PORT_ARK_FE_N_GLASS      21    /* Ourumov + 20 guards */
+#define PORT_ARK_FE_N_GLASS      13    /* Ourumov behind 12 soldiers */
 #define PORT_ARK_FE_N_TANKS      10    /* package 2: stock main tanks, not the film grid */
 #define PORT_ARK_FE_GLASS_TICKS  (15 * 60)
 
@@ -79,8 +79,8 @@ void portArkFacendReset(void);
 void portArkFacendTick(s32 dt);
 void portArkFacendAlarmHold(void);   /* after AI, before the alarm sound is started */
 /* Opening exit for a chr: sprint, arc down, roll, stand. Positions are world
- * units. The gallery pair uses it now; package 3 uses the same call for the
- * jump through the broken glass. Returns 0 if every slot is busy. */
+ * units. Package 3 uses it for the jump through the broken glass. The gallery
+ * pair walks out of the upper door instead. Returns 0 if every slot is busy. */
 s32 portArkFacendExitBegin(struct ChrRecord *chr, f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1);
 s32 portArkFacendExitLanded(struct ChrRecord *chr); /* 1 once the roll has started */
 s32 portArkFacendExitDone(struct ChrRecord *chr);   /* 1 once the stand has finished */
@@ -95,6 +95,7 @@ s32 portArkFacendGalleryRealKills(void);
 s32 portArkFacendGalleryDown(void);       /* both gallery soldiers are dead */
 s32 portArkFacendGalleryKiller(s32 i);    /* 1 Alec, 2 player, 0 none recorded */
 s32 portArkFacendGalleryFired(s32 i);     /* 1 once that soldier's gun has fired */
+s32 portArkFacendGalleryPreempted(void); /* 1 if the player killed both before they left the door */
 void portArkFacendNoteFired(struct ChrRecord *chr);
 s32 portArkFacendGalleryPlayerKills(void);
 void portArkFacendNoteHit(struct ChrRecord *chr, s32 byPlayer);
@@ -112,7 +113,7 @@ s32 portArkFacendGalleryNew(void);      /* fillers added because a stock soldier
 s32 portArkFacendGalleryAllNew(void);   /* neither was a guard already in the level */
 s32 portArkFacendGalleryDeadByAlec(void);
 s32 portArkFacendGlassSpawned(void);
-s32 portArkFacendGlassAllNew(void);     /* all 21 were spawned, none were already in the level */
+s32 portArkFacendGlassAllNew(void);     /* all 13 were spawned, none were already in the level */
 s32 portArkFacendGlassBroken(void);
 s32 portArkFacendOurumovAlive(void);    /* living Ourumov bodies; the event wants 1 */
 s32 portArkFacendOurumovStockReady(void); /* that one is glass chr 0xC0, and stock id 0x8e / list 0x42b find him */

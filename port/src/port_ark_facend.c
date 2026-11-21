@@ -18,15 +18,15 @@
  *     311 and 312 sit at z=-2535, y=207. The floor in front of them (the
  *     glass room, opposite the tanks) is around pad 159.
  *
- * Alec killing the two soldiers: each one leaves the upper door on a scripted
- * arc (sprint, drop, roll, stand). Once he can see one he kneel-fires his PP7
- * at once. There is no scripted kill. After they stand they shoot Bond like
- * any other guard. A player kill is valid and Alec says so. The same exit call
- * is what package 3 uses for the jump through the broken glass.
- * The two are ai_41's first soldiers (stock chr 0x44 and 0x45), who come through
- * the gallery door. A new chr is spawned only for a slot that soldier never
- * fills. The glass squad is Ourumov plus 20 new guards. Nobody already in the
- * level is moved.
+ * Alec killing the two soldiers: they come out of the upper room (propdef 104,
+ * pad 132, the door in the back wall of the catwalk above the bottling exit)
+ * onto that landing. Alec kneel-fires there. There is no drop to the bottling
+ * floor and no scripted kill. They can shoot back. The first to die uses a
+ * stock death on the landing. The second falls over the railing only when Alec
+ * kills him. The exit helper stays for package 3's jump through the glass.
+ * The two are ai_41's first soldiers (stock chr 0x44 and 0x45). A new chr is
+ * spawned only for a slot that soldier never fills. The glass squad is Ourumov
+ * behind 12 new soldiers. Nobody already in the level is moved.
  *
  * Stock ai_41 (merged 0x1008) also spawns an Ourumov and six soldiers when the
  * Fate bit is set. Once the door is sealed those spawns are skipped, so the
@@ -99,18 +99,22 @@ extern void modelSetAnimEndFrame(Model *model, f32 endframe);
 #define FE_TAG(n) ((n) + PORT_ARK_FE_TAG_BASE)
 
 /* ai_41's first two soldiers (stock chr 0x44 and 0x45, merged 0x84 and 0x85).
- * They spawn on the upper catwalk and their floor pads (115, 116) sit under the
- * gallery door, so they are the pair that comes through propdef 104. The other
- * four stock spawns stay suppressed. Alec's aim list names these two. */
+ * We walk them out of the upper door (propdef 104, pad 132) onto the catwalk.
+ * The other four stock spawns stay suppressed. Alec's aim list names these two. */
 #define FE_GAL_CHR0 FE_CHR(0x44)
 #define FE_GAL_CHR1 FE_CHR(0x45)
 #define FE_GLASS_CHR0 0xC0
-/* Sprint along the sill, arc down, roll, stand. Then they fight like any guard. */
+/* Package 3's jump through the glass: sprint, arc, roll, stand. */
 #define FE_EXIT_N 24
 #define FE_EXIT_SPRINT 20
 #define FE_EXIT_ARC 40
 #define FE_EXIT_ROLL 28
 #define FE_EXIT_STAND 22
+/* Runtime subtitles. English, not a text bank. Wording lives in these constants. */
+static const char FE_LINE_NICE[] = "Trevelyan: Nice shot, James.\n";
+static const char FE_LINE_QUICK[] = "Trevelyan: You are quick, James, respect!\n";
+static const char FE_LINE_SAW[] = "Trevelyan: How did you see that coming, James!?\n";
+static const char FE_LINE_FIRE[] = "Ourumov: Fire!\n";
 /* Merged ids of the stock wave ai_41 would spawn. */
 #define FE_AI_DIALOG    (PORT_ARK_FE_AI_DIALOG + PORT_ARK_FE_AI_OFS) /* merged ai_19, 0x428 */
 #define FE_AI_OURU      (PORT_ARK_FE_AI_OURU + PORT_ARK_FE_AI_OFS)
@@ -174,13 +178,20 @@ static const u8 kAiFight[] = {
     ai_list_end
 };
 
-/* Three loose rows behind the panes, seven across. Ourumov is the middle
- * of the middle row. Units are steps, not the old 70-auth knot on the table. */
-static const s8 kGrid[PORT_ARK_FE_N_GLASS][2] = {
-    { -3, 0 }, { -2, 0 }, { -1, 0 }, { 0, 0 }, { 1, 0 }, { 2, 0 }, { 3, 0 },
-    { -3, 1 }, { -2, 1 }, { -1, 1 }, { 0, 1 }, { 1, 1 }, { 2, 1 }, { 3, 1 },
-    { -3, 2 }, { -2, 2 }, { -1, 2 }, { 0, 2 }, { 1, 2 }, { 2, 2 }, { 3, 2 }
-};
+/* 12 soldiers, two ranks of 6. The back rank is shifted half a spacing.
+ * Ourumov (slot 0) stands behind them. Units are auth, along the glass. */
+static void glassSlot(s32 i, f32 *across, f32 *back)
+{
+    const f32 sp = 100.0f;
+    if (i <= 0) { *across = 0.0f; *back = 360.0f; return; }
+    if (i <= 6) {
+        *across = ((f32)(i - 1) - 2.5f) * sp;
+        *back = 110.0f;
+        return;
+    }
+    *across = ((f32)(i - 7) - 2.5f) * sp + sp * 0.5f;
+    *back = 240.0f;
+}
 
 static struct {
     s32 phase, holdDoor, holdStock, msg, near, hadSide;
@@ -189,6 +200,7 @@ static struct {
     s32 galT, galN, galStock, galNew, galLogged, galDead, galByAlec, galByPlayer, galPraised;
     s32 galKilled[2], galReal[2], galLand[2], galAim[2], galLos[2], galHit[2];
     s32 galPinOk[2], galPinLog[2], galStepStop[2], galSteps[2], galFired[2], galBoost[2];
+    s32 galSkip, galDeathN, galDoor, galCase;
     coord3d galPin[2];
     s32 alarmOff;
     ChrRecord *gal[2];
@@ -710,13 +722,14 @@ static s32 wasHere(ChrRecord *c)
     return 0;
 }
 
-/* No stock caption fits "nice shot". This is a runtime subtitle, English, not a text bank. */
-static void alecPraise(void)
+/* One line for the pair, once we know which case it was. */
+static void galleryLine(const char *line, const char *which)
 {
-    if (S.galPraised) return;
+    if (S.galPraised || !line) return;
     S.galPraised = 1;
-    hudmsgTopShow("Trevelyan: Nice shot, James.\n");
-    printf(FE ": tick %d alec text (runtime) Nice shot, James.\n", S.absT);
+    S.galCase = 1;
+    hudmsgTopShow((char *)line);
+    printf(FE ": tick %d gallery case %s — %s", S.absT, which, line);
 }
 
 void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
@@ -724,7 +737,9 @@ void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
     s32 i;
     if (!c || S.phase != PORT_ARK_FE_GALLERY) return;
     for (i = 0; i < 2; i++) {
-        if (S.gal[i] != c || S.galKilled[i]) continue;
+        s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
+        if (S.gal[i] != c && (s32)c->chrnum != num) continue;
+        if (S.galHit[i]) continue;
         S.galHit[i] = byPlayer ? 2 : 1;
     }
 }
@@ -952,178 +967,344 @@ static s32 lineClear(ChrRecord *a, f32 xWorld, f32 zWorld)
         h, h, 0.0f, 1.0f) ? 1 : 0;
 }
 
-/* Farthest bottling-floor point toward the gallery door that Alec can still see.
- * The old landing was 80 auth out of the door, behind the wall. */
-static s32 pickLanding(s32 i, f32 *ox, f32 *oz, f32 *fyWorld)
+/* Catwalk floor: the same storey as the upper door, not the bottling floor below. */
+static s32 onCatwalk(f32 xAuth, f32 zAuth, f32 *feetAuth)
 {
-    ChrRecord *a = alec();
-    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
-    PadRecord *gal = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 s, ax, az, gx, gz, y, dx, dz, len, bestX = 0, bestZ = 0, bestD = -1, fy = 0;
-    s32 step;
-    if (!a || !a->prop || !door) return 0;
-    s = sc();
-    ax = a->prop->pos.x / s;
-    az = a->prop->pos.z / s;
-    y = door->pos.y / s;
-    gx = gal ? gal->pos.x / s : ax;
-    gz = gal ? gal->pos.z / s : az;
-    dx = gx - ax;
-    dz = gz - az;
-    len = sqrtf(dx * dx + dz * dz);
-    if (len < 1.0f) { dx = 0.0f; dz = -1.0f; len = 1.0f; }
-    dx /= len; dz /= len;
-    for (step = 0; step < 36; step++) {
-        f32 dist = 80.0f + (f32)step * 30.0f;
-        f32 side = i ? 50.0f : -50.0f;
-        f32 x = ax + dx * dist - dz * side;
-        f32 z = az + dz * dist + dx * side;
-        f32 floorY = 0;
-        StandTile *t;
-        if (dist > len - 40.0f) break;
-        t = floorAt(x, y, z, &floorY);
-        if (!t || !(floorY == floorY) || fabsf(floorY / s - y) > 80.0f) continue;
-        if (!lineClear(a, x * s, z * s)) continue;
-        bestD = dist; bestX = x; bestZ = z; fy = floorY;
-    }
-    if (bestD < 0) {
-        bestX = ax + dx * 90.0f - dz * (i ? 40.0f : -40.0f);
-        bestZ = az + dz * 90.0f + dx * (i ? 40.0f : -40.0f);
-        if (!floorAt(bestX, y, bestZ, &fy) || !(fy == fy)) fy = a->prop->pos.y;
-    }
-    if (ox) *ox = bestX;
-    if (oz) *oz = bestZ;
-    if (fyWorld) *fyWorld = fy;
-    printf(FE ": landing %d auth %.0f %.0f, %.0f from Alec, LOS %s\n",
-           i, bestX, bestZ, bestD, lineClear(a, bestX * s, bestZ * s) ? "yes" : "no");
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 feet = 0;
+    if (!g) return 0;
+    if (!floorNear(xAuth, zAuth, g->pos.y / sc(), &feet, NULL)) return 0;
+    if (feetAuth) *feetAuth = feet;
     return 1;
 }
 
-/* Put a gallery soldier on the upper door and drop him into the room. isNew is 0
- * for a stock ai_41 spawn (chr 0x84 / 0x85) and 1 for a filler we had to add. */
+/* From the upper door toward Alec, in auth. That is out of the back room,
+ * across the landing, and over the railing. */
+static void towardAlec(f32 *dx, f32 *dz)
+{
+    ChrRecord *a = alec();
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 s = sc(), len;
+    if (!a || !a->prop || !g) { *dx = 0.0f; *dz = -1.0f; return; }
+    *dx = a->prop->pos.x / s - g->pos.x / s;
+    *dz = a->prop->pos.z / s - g->pos.z / s;
+    len = sqrtf((*dx) * (*dx) + (*dz) * (*dz));
+    if (len < 1.0f) { *dx = 0.0f; *dz = -1.0f; return; }
+    *dx /= len; *dz /= len;
+}
+
+static DoorRecord *galleryDoor(void)
+{
+    ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(FE_PD(104));
+    PadRecord *pd;
+    f32 best = 1.0e30f, s = sc();
+    DoorRecord *near = NULL;
+    s32 i;
+    if (o && o->type == PROPDEF_DOOR) return (DoorRecord *)o;
+    pd = padAt(PORT_ARK_FE_PAD_GALLERY);
+    if (!pd) return NULL;
+    for (i = 0; i < 1200; i++) {
+        ObjectRecord *d = (ObjectRecord *)setupGetPtrToCommandByIndex(i);
+        f32 dx, dz, dd;
+        if (!d || d->type != PROPDEF_DOOR || !d->prop) continue;
+        dx = d->prop->pos.x - pd->pos.x;
+        dz = d->prop->pos.z - pd->pos.z;
+        dd = dx * dx + dz * dz;
+        if (dd < best) { best = dd; near = (DoorRecord *)d; }
+    }
+    if (near && best < (120.0f * s) * (120.0f * s)) return near;
+    return NULL;
+}
+
+static void openGalleryDoor(void)
+{
+    DoorRecord *d = galleryDoor();
+    DoorRecord *s;
+    if (!d) {
+        if (!S.galDoor) printf(FE ": gallery door propdef 104 (pad %d) not found\n", PORT_ARK_FE_PAD_GALLERY);
+        S.galDoor = -1;
+        return;
+    }
+    s = d;
+    do {
+        s->keyflags &= ~(u32)PORT_ARK_FE_LOCK_BIT;
+        s->flags2 &= ~PROPFLAG2_20000000;
+        s = s->linkedDoor;
+    } while (s && s != d);
+    if (d->openstate != DOORSTATE_OPENING && d->openPosition < 0.85f)
+        doorActivate(d, DOORSTATE_OPENING);
+    if (!S.galDoor) {
+        S.galDoor = 1;
+        printf(FE ": tick %d gallery door open (propdef 104, pad %d, world %.0f %.0f %.0f)\n",
+               S.absT, PORT_ARK_FE_PAD_GALLERY,
+               d->prop ? d->prop->pos.x : 0.0f, d->prop ? d->prop->pos.y : 0.0f,
+               d->prop ? d->prop->pos.z : 0.0f);
+    }
+}
+
+/* Inside the upper room, on the side of the door away from Alec. */
+static s32 placeInside(ChrRecord *c, s32 i)
+{
+    PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
+    f32 dx, dz, px, pz, s, dist;
+    s32 k;
+    static const f32 kDist[4] = { 110.0f, 150.0f, 70.0f, 190.0f };
+    if (!g || !c) return 0;
+    towardAlec(&dx, &dz);
+    px = -dz; pz = dx;
+    s = sc();
+    for (k = 0; k < 4; k++) {
+        f32 side = i ? 38.0f : -38.0f;
+        dist = kDist[k];
+        if (moveChrAuth(c, g->pos.x / s - dx * dist + px * side, g->pos.y / s,
+                        g->pos.z / s - dz * dist + pz * side))
+            return 1;
+    }
+    return moveChrAuth(c, g->pos.x / s, g->pos.y / s, g->pos.z / s);
+}
+
+/* One step toward Alec, staying on the catwalk. 1 when the next step would
+ * leave the platform: he is at the railing, which is the landing. */
+static s32 stepOntoLanding(ChrRecord *c, s32 i)
+{
+    f32 s, dx, dz, x, z, feet = 0;
+    DoorRecord *d;
+    if (!c || !c->prop || S.galLand[i]) return S.galLand[i] ? 1 : 0;
+    d = galleryDoor();
+    if (d && d->openPosition < 0.2f && S.galT < 90) return 0;
+    towardAlec(&dx, &dz);
+    s = sc();
+    x = c->prop->pos.x / s + dx * 12.0f;
+    z = c->prop->pos.z / s + dz * 12.0f;
+    if (onCatwalk(x, z, &feet)) {
+        moveChrAuth(c, x, feet, z);
+        if (c->model) setsubroty(c->model, atan2f(dx, dz));
+        S.galSteps[i]++;
+        if (S.galSteps[i] > 80) {
+            S.galLand[i] = S.galT ? S.galT : 1;
+            S.galPin[i] = c->prop->pos;
+            S.galPinOk[i] = 1;
+            printf(FE ": tick %d soldier %d stepped onto the landing (walk limit) world %.1f %.1f %.1f\n",
+                   S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
+        }
+        return S.galLand[i] ? 1 : 0;
+    }
+    S.galLand[i] = S.galT ? S.galT : 1;
+    S.galPin[i] = c->prop->pos;
+    S.galPinOk[i] = 1;
+    if (c->model) setsubroty(c->model, atan2f(dx, dz));
+    printf(FE ": tick %d soldier %d stepped onto the landing world %.1f %.1f %.1f LOS %s\n",
+           S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z,
+           lineClear(alec(), c->prop->pos.x, c->prop->pos.z) ? "yes" : "no");
+    return 1;
+}
+
+/* Put a gallery soldier inside the upper room. He walks out himself.
+ * isNew is 0 for a stock ai_41 spawn and 1 for a filler. */
 static void claimGal(ChrRecord *c, s32 i, s32 isNew)
 {
-    PadRecord *pd = padAt(PORT_ARK_FE_PAD_GALLERY);
-    f32 s = sc(), ex = 0, ez = 0, fy = 0;
     if (!c || !c->prop || S.gal[i]) return;
-    if (pd) moveChrAuth(c, pd->pos.x / s + (i ? 55.0f : 0.0f), pd->pos.y / s, pd->pos.z / s);
-    c->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
+    c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
+    c->chrflags &= ~CHRFLAG_INVINCIBLE;
     c->speedrating = 80;
     c->maxdamage = 8.0f;
     c->alertness = 255;
-    /* One-handed: the crouched rifle clip's shot frames sit past the pose
-     * Alec kills them in. The pistol kneel reaches its shot. */
     arm(c, PROP_CHRWPPK, ITEM_WPPK);
-    setAi(c, kAiSleep); /* the exit owns him until he is on the floor */
+    setAi(c, kAiSleep);
+    placeInside(c, i);
     S.gal[i] = c;
     S.galN++;
     if (isNew) S.galNew++; else S.galStock++;
-    if (!pickLanding(i, &ex, &ez, &fy)) {
-        ex = c->prop->pos.x / s;
-        ez = c->prop->pos.z / s;
-        fy = c->prop->pos.y;
-    }
-    S.galPin[i].x = ex * s;
-    S.galPin[i].y = fy;
-    S.galPin[i].z = ez * s;
-    S.galPinOk[i] = 1;
-    portArkFacendExitBegin(c, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z,
-                           S.galPin[i].x, S.galPin[i].y, S.galPin[i].z);
-    printf(FE ": tick %d gallery %s soldier %d chr 0x%02x landing world %.1f %.1f %.1f\n",
+    printf(FE ": tick %d gallery %s soldier %d chr 0x%02x inside the upper room world %.1f %.1f %.1f\n",
            S.absT, isNew ? "new" : "stock", i, (s32)c->chrnum,
-           S.galPin[i].x, S.galPin[i].y, S.galPin[i].z);
+           c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
 }
 
-/* Hold him on the bottling floor at the landing. The combat list must not
- * path him back up to the gallery, and a step that probes from gallery
- * height finds the gallery floor and leaves him there. */
-static void pinSoldier(ChrRecord *c, s32 i)
+/* No stock clip is an over-railing fall. death_backward_fall_face_up1 is the
+ * fall, and the arc carries him off the catwalk onto the bottling floor. */
+static struct {
+    ChrRecord *c;
+    s32 t, done, started;
+    f32 x0, y0, z0, x1, z1, yFloor;
+} s_fall;
+
+static void startRailingFall(ChrRecord *c, s32 slot)
 {
-    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
-    f32 s, fy = 0, yAuth;
-    StandTile *t;
-    if (!c || !c->prop || !S.galPinOk[i] || !door) return;
+    PadRecord *floorDoor = padAt(PORT_ARK_FE_PAD_DOOR);
+    f32 s, dx, dz, fy = 0, yAuth;
+    if (!c || !c->prop || s_fall.c) return;
+    towardAlec(&dx, &dz);
     s = sc();
-    yAuth = door->pos.y / s;
-    t = floorAt(S.galPin[i].x / s, yAuth, S.galPin[i].z / s, &fy);
-    if (!t || !(fy == fy) || fabsf((fy - door->pos.y) / s) > 60.0f) {
-        if (!S.galPinLog[i])
-            printf(FE ": pin soldier %d rejected floor y %.1f (door y %.1f)\n",
-                   i, fy, door->pos.y);
+    s_fall.c = c;
+    s_fall.t = 0;
+    s_fall.done = 0;
+    s_fall.started = 1;
+    s_fall.x0 = c->prop->pos.x;
+    s_fall.y0 = c->prop->pos.y;
+    s_fall.z0 = c->prop->pos.z;
+    s_fall.x1 = s_fall.x0 + dx * 90.0f * s;
+    s_fall.z1 = s_fall.z0 + dz * 90.0f * s;
+    yAuth = floorDoor ? floorDoor->pos.y / s : s_fall.y0 / s - 400.0f;
+    if (!floorAt(s_fall.x1 / s, yAuth, s_fall.z1 / s, &fy) || !(fy == fy))
+        fy = floorDoor ? floorDoor->pos.y : s_fall.y0 - 400.0f * s;
+    s_fall.yFloor = fy;
+    if (c->actiontype == ACT_DIE) {
+        c->act_die.timeextra = 0.0f;
+        c->act_die.extraspeed.x = c->act_die.extraspeed.y = c->act_die.extraspeed.z = 0.0f;
+    }
+    if (c->model && ptr_animation_table) {
+        modelSetAnimation(c->model,
+            (ModelAnimation *)&ptr_animation_table->data[PTR_ANIM_death_backward_fall_face_up1],
+            0, 0.0f, 0.5f, 0.0f);
+        setsubroty(c->model, atan2f(-dx, -dz));
+    }
+    printf(FE ": tick %d gallery death 2 slot %d (alec): railing fall, anim death_backward_fall_face_up1\n",
+           S.absT, slot);
+}
+
+static void stampRailingFall(void)
+{
+    ChrRecord *c = s_fall.c;
+    f32 u, horiz, vert, x, y, z, s, fy = 0, yAuth;
+    PadRecord *floorDoor;
+    StandTile *t;
+    if (!c || !c->prop || s_fall.done) return;
+    u = s_fall.t / 70.0f;
+    if (u < 0.0f) u = 0.0f;
+    if (u > 1.0f) u = 1.0f;
+    horiz = u < 0.40f ? u / 0.40f : 1.0f;
+    vert = u < 0.28f ? 0.0f : (u - 0.28f) / 0.72f;
+    if (vert > 1.0f) vert = 1.0f;
+    x = s_fall.x0 + (s_fall.x1 - s_fall.x0) * horiz;
+    z = s_fall.z0 + (s_fall.z1 - s_fall.z0) * horiz;
+    s = sc();
+    y = s_fall.y0 + (s_fall.yFloor + 22.0f * s - s_fall.y0) * vert;
+    floorDoor = padAt(PORT_ARK_FE_PAD_DOOR);
+    yAuth = floorDoor ? floorDoor->pos.y / s : y / s;
+    /* Probe from above the sample so a high arc does not catch the catwalk
+     * underside and stop in mid air. Once he is low, the bottling floor wins. */
+    t = floorAt(x / s, (vert < 0.5f ? s_fall.y0 / s : yAuth), z / s, &fy);
+    if (t && (fy == fy) && y < fy + 22.0f * s) y = fy + 22.0f * s;
+    c->prop->pos.x = x;
+    c->prop->pos.y = y;
+    c->prop->pos.z = z;
+    if (t) c->prop->stan = t;
+    chrDetectRooms(c);
+    if (u >= 1.0f || (vert > 0.9f && t && fabsf(y - (fy + 22.0f * s)) < 2.0f
+                      && floorDoor && fabsf((fy - floorDoor->pos.y) / s) < 80.0f)) {
+        s_fall.done = 1;
+        if (t && (fy == fy)) c->prop->pos.y = fy + 22.0f * s;
+        s_fall.x0 = c->prop->pos.x;
+        s_fall.y0 = c->prop->pos.y;
+        s_fall.z0 = c->prop->pos.z;
+        printf(FE ": tick %d gallery soldier 2 floor world %.1f %.1f %.1f\n",
+               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
         return;
     }
-    c->prop->pos.x = S.galPin[i].x;
-    c->prop->pos.y = fy + 22.0f * s;
-    c->prop->pos.z = S.galPin[i].z;
-    c->prop->stan = t;
-    chrDetectRooms(c);
-    if (!S.galPinLog[i]) {
-        S.galPinLog[i] = 1;
-        printf(FE ": pinned soldier %d world %.1f %.1f %.1f (landing %.1f %.1f %.1f, room %d)\n",
-               i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z,
-               S.galPin[i].x, fy, S.galPin[i].z, (s32)t->room);
+}
+
+static void holdRailingCorpse(void)
+{
+    if (!s_fall.c || !s_fall.c->prop || !s_fall.done) return;
+    s_fall.c->prop->pos.x = s_fall.x0;
+    s_fall.c->prop->pos.y = s_fall.y0;
+    s_fall.c->prop->pos.z = s_fall.z0;
+}
+
+static ObjectRecord *paneAt(s32 stockPd);
+
+/* Wall center from the two panes that face the bottling room, and the
+ * direction from that wall into the room (toward pad 159). */
+static void glassBasis(f32 *wx, f32 *wz, f32 *ix, f32 *iz, f32 *rx, f32 *rz, f32 *yAuth)
+{
+    PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
+    ObjectRecord *b = paneAt(PORT_ARK_FE_GLASS_B);
+    ObjectRecord *c = paneAt(PORT_ARK_FE_GLASS_C);
+    f32 s = sc(), px, pz, len;
+    if (!pd) return;
+    *yAuth = pd->pos.y / s;
+    if (b && b->prop && c && c->prop) {
+        *wx = (b->prop->pos.x + c->prop->pos.x) * 0.5f / s;
+        *wz = (b->prop->pos.z + c->prop->pos.z) * 0.5f / s;
+    } else {
+        *wx = pd->pos.x / s;
+        *wz = pd->pos.z / s;
     }
+    px = pd->pos.x / s - *wx;
+    pz = pd->pos.z / s - *wz;
+    len = sqrtf(px * px + pz * pz);
+    if (len < 1.0f) { px = 0.0f; pz = 1.0f; len = 1.0f; }
+    *ix = px / len; *iz = pz / len;
+    *rx = -*iz; *rz = *ix;
 }
 
 static void slotPut(ChrRecord *c, s32 i)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_GLASS);
-    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
-    f32 x, y, z, s = sc(), ox, oz, ix, iz, len;
-    s32 k;
-    static const f32 kTry[3] = { 1.0f, 0.65f, 1.3f };
+    f32 x, z, y, s, ox, oz, wx, wz, ix, iz, rx, rz;
+    s32 n;
     if (!pd || !c || i < 0 || i >= PORT_ARK_FE_N_GLASS) return;
     s = sc();
-    y = pd->pos.y / s;
-    /* Into the room, away from the bottling door, so the rows sit behind the panes. */
-    ix = door ? pd->pos.x - door->pos.x : 0.0f;
-    iz = door ? pd->pos.z - door->pos.z : 1.0f;
-    len = sqrtf(ix * ix + iz * iz);
-    if (len < 1.0f) { ix = 0.0f; iz = 1.0f; len = 1.0f; }
-    ix /= len; iz /= len;
-    ox = (f32)kGrid[i][0] * 130.0f;
-    oz = (f32)kGrid[i][1] * 160.0f;
-    x = pd->pos.x / s + (-iz) * ox + ix * oz;
-    z = pd->pos.z / s + ix * ox + iz * oz;
-    for (k = 0; k < 3; k++) {
-        if (moveChrAuth(c, pd->pos.x / s + (x - pd->pos.x / s) * kTry[k], y,
-                        pd->pos.z / s + (z - pd->pos.z / s) * kTry[k]))
-            break;
+    glassBasis(&wx, &wz, &ix, &iz, &rx, &rz, &y);
+    glassSlot(i, &ox, &oz);
+    x = wx + rx * ox + ix * oz;
+    z = wz + rz * ox + iz * oz;
+    for (n = 0; n < 6; n++) {
+        if (moveChrAuth(c, x + ix * (40.0f * (f32)n), y, z + iz * (40.0f * (f32)n))) break;
     }
-    if (k == 3) moveChrAuth(c, pd->pos.x / s, y, pd->pos.z / s);
+    if (n == 6) moveChrAuth(c, pd->pos.x / s, y, pd->pos.z / s);
+    if (c->model) setsubroty(c->model, atan2f(-ix, -iz));
     arm(c, c->bodynum == BODY_Ourumov ? PROP_CHRWPPK : PROP_CHRKALASH,
         c->bodynum == BODY_Ourumov ? ITEM_TT33 : ITEM_AK47);
     c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
     c->chrflags &= ~CHRFLAG_INVINCIBLE;
-    setAi(c, kAiFireBond);
+    setAi(c, kAiSleep);
     S.glass[i] = c;
     S.glassPos[i] = c->prop->pos;
+    if (i == 0)
+        printf(FE ": tick %d Ourumov behind the squad world %.1f %.1f %.1f\n",
+               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
+    else
+        printf(FE ": tick %d glass soldier %d world %.1f %.1f %.1f\n",
+               S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
 }
 
 static void fillGlass(void)
 {
     s32 i;
-    /* Ourumov plus 20 new soldiers. Nobody who was already in the level is moved. */
+    /* Ourumov plus 12 new soldiers. Nobody who was already in the level is moved. */
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         s32 body = (i == 0) ? BODY_Ourumov : BODY_Russian_Soldier;
-        ChrRecord *c = spawnBody(body, FE_GLASS_CHR0 + i, PORT_ARK_FE_PAD_GLASS, kAiFireBond);
+        ChrRecord *c = spawnBody(body, FE_GLASS_CHR0 + i, PORT_ARK_FE_PAD_GLASS, kAiSleep);
         if (!c) {
             printf(FE ": glass spawn %d failed (free chr slots %d)\n", i, chrGetNumFree());
             break;
         }
         slotPut(c, i);
         if (i == 0) {
-            /* Package 3 points this chr at ai_22 (or Returns). Until then he stays on the fire list. */
+            /* Package 3 points this chr at ai_22 (or Returns). Until then he stands. */
             c->aireturnlist = FE_AI_OURU;
             printf(FE ": Ourumov chr 0x%02x is the only one (stock lookup 0x%02x, return list 0x%03x)\n",
                    (s32)c->chrnum, FE_CHR_OURU, FE_AI_OURU);
         }
         S.nGlass++;
     }
-    printf(FE ": tick %d glass squad: %d/%d new (Ourumov %s, free chr slots %d)\n",
+    printf(FE ": tick %d glass squad: %d/%d new (Ourumov %s, 12 soldiers, free chr slots %d)\n",
            S.absT, S.nGlass, PORT_ARK_FE_N_GLASS,
            (S.nGlass > 0 && S.glass[0] && S.glass[0]->bodynum == BODY_Ourumov) ? "yes" : "no",
            chrGetNumFree());
+}
+
+/* Ourumov calls it, then the twelve open fire. The 15 s break counts from here. */
+static void cueFire(void)
+{
+    s32 i;
+    hudmsgTopShow((char *)FE_LINE_FIRE);
+    printf(FE ": tick %d Fire!\n", S.absT);
+    for (i = 1; i < S.nGlass; i++) if (S.glass[i]) setAi(S.glass[i], kAiFireBond);
+    if (S.glass[0]) setAi(S.glass[0], kAiSleep);
+    S.fireOn = 1;
+    S.fireTicks = 0;
 }
 
 static ObjectRecord *paneAt(s32 stockPd)
@@ -1202,69 +1383,60 @@ static s32 galLos(ChrRecord *a, ChrRecord *b)
 /* One step toward Alec, in world units, and only onto the bottling floor.
  * Probing from the soldier's own height finds the gallery floor and leaves
  * him there. Abort instead of taking that step. */
-static s32 galIntoSight(ChrRecord *a, ChrRecord *c, s32 i)
+/* Both dead, and neither has reached the landing. The player case skips the
+ * fight and uses the "see that coming" line. */
+static void noteBothBeforeDoor(void)
 {
-    PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
-    f32 s, dx, dz, len, stepW, nx, nz, fy = 0, yAuth;
-    StandTile *t;
-    if (galLos(a, c)) {
-        if (S.galLos[i] != -1)
-            printf(FE ": tick %d soldier %d in Alec's line of sight\n", S.absT, i);
-        S.galLos[i] = -1;
-        return 1;
+    s32 i, player = 0;
+    if (S.galSkip || S.galLand[0] || S.galLand[1]) return;
+    if (!S.galKilled[0] || !S.galKilled[1]) return;
+    S.galSkip = 1;
+    for (i = 0; i < 2; i++) if (S.galHit[i] == 2 || S.galHit[i] == 0) player++;
+    if (player == 2) {
+        galleryLine(FE_LINE_SAW, "pre-event both player");
+        printf(FE ": tick %d gallery case pre-event: both dead before the upper door, fight skipped\n", S.absT);
+    } else {
+        printf(FE ": tick %d gallery case both dead before the landing (not both by the player), no railing fall\n", S.absT);
     }
-    if (S.galStepStop[i] || !a || !a->prop || !c || !c->prop || !door || !S.galPinOk[i]) return 0;
-    if (S.galSteps[i] >= 12) {
-        S.galStepStop[i] = 1;
-        printf(FE ": tick %d soldier %d step abort (12 steps, still no line)\n", S.absT, i);
-        return 0;
+}
+
+static void noteGalleryDeath(ChrRecord *c, s32 i)
+{
+    const char *who = "unrecorded";
+    s32 order;
+    if (S.galKilled[i]) return;
+    S.galKilled[i] = 1;
+    if (S.galHit[i] == 2) { S.galByPlayer++; who = "player"; }
+    else if (S.galHit[i] == 1) { S.galReal[i] = 1; S.galByAlec++; who = "alec"; }
+    else { S.galByPlayer++; S.galHit[i] = 2; who = "player"; }
+    S.galDeathN++;
+    order = S.galDeathN;
+    printf(FE ": tick %d gallery kill %s: soldier %d (chr 0x%02x) death %d\n",
+           S.absT, who, i, (s32)c->chrnum, order);
+    if (!S.galLand[0] && !S.galLand[1]) {
+        printf(FE ": tick %d gallery death %d slot %d (%s): stock death before the landing\n",
+               S.absT, order, i, who);
+        return;
     }
-    s = sc();
-    dx = a->prop->pos.x - S.galPin[i].x;
-    dz = a->prop->pos.z - S.galPin[i].z;
-    len = sqrtf(dx * dx + dz * dz);
-    stepW = 40.0f * s;
-    if (len < stepW * 1.5f) {
-        S.galStepStop[i] = 1;
-        printf(FE ": tick %d soldier %d step abort (%.0f world from Alec, no line)\n", S.absT, i, len);
-        return 0;
+    if (order == 1 || S.galHit[i] != 1 || !S.galLand[i]) {
+        printf(FE ": tick %d gallery death %d slot %d (%s): stock on the landing\n",
+               S.absT, order, i, who);
+        return;
     }
-    dx /= len; dz /= len;
-    nx = S.galPin[i].x + dx * stepW;
-    nz = S.galPin[i].z + dz * stepW;
-    /* Past Alec: the step would overshoot. */
-    if ((nx - a->prop->pos.x) * dx + (nz - a->prop->pos.z) * dz > 0.0f) {
-        S.galStepStop[i] = 1;
-        printf(FE ": tick %d soldier %d step abort (would pass Alec)\n", S.absT, i);
-        return 0;
-    }
-    yAuth = door->pos.y / s;
-    t = floorAt(nx / s, yAuth, nz / s, &fy);
-    if (!t || !(fy == fy) || fabsf((fy - door->pos.y) / s) > 60.0f) {
-        S.galStepStop[i] = 1;
-        printf(FE ": tick %d soldier %d step abort (no bottling floor at %.0f %.0f, y %.1f)\n",
-               S.absT, i, nx, nz, fy);
-        return 0;
-    }
-    if (!lineClear(a, nx, nz)) {
-        S.galSteps[i]++;
-        if (S.galSteps[i] == 1)
-            printf(FE ": tick %d soldier %d has no line to Alec, stepping on the bottling floor\n", S.absT, i);
-        S.galPin[i].x = nx;
-        S.galPin[i].z = nz;
-        S.galPin[i].y = fy;
-        pinSoldier(c, i);
-        return 0;
-    }
-    S.galPin[i].x = nx;
-    S.galPin[i].z = nz;
-    S.galPin[i].y = fy;
-    pinSoldier(c, i);
-    if (c->model) setsubroty(c->model, atan2f(dx, dz));
-    printf(FE ": tick %d soldier %d stepped to Alec's line of sight, world %.1f %.1f %.1f\n",
-           S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z);
-    S.galLos[i] = -1;
-    return 1;
+    startRailingFall(c, i);
+}
+
+static void noteGalleryCase(void)
+{
+    if (S.galCase || S.galSkip) return;
+    if (S.galDeathN < 2) return;
+    if (S.galByPlayer >= 2)
+        galleryLine(FE_LINE_QUICK, "both player");
+    else if (S.galByPlayer == 1)
+        galleryLine(FE_LINE_NICE, "single player kill");
+    else
+        printf(FE ": tick %d gallery case both alec (soldier 2 railing fall if he had reached the landing)\n", S.absT);
+    S.galCase = 1;
 }
 
 static void tickGallery(s32 dt)
@@ -1272,6 +1444,7 @@ static void tickGallery(s32 dt)
     ChrRecord *a = alec();
     s32 i, dead = 0, aimed = -1;
     S.galT += dt;
+    openGalleryDoor();
     /* The harness sets g_PlayerInvincible. That must not hide Bond: an
      * automatic weapon only shoots him if he was seen recently. */
     { extern void bondviewSetVisibleToGuardsFlag(s32); bondviewSetVisibleToGuardsFlag(1); }
@@ -1281,14 +1454,19 @@ static void tickGallery(s32 dt)
     }
     for (i = 0; i < 2; i++) {
         ChrRecord *c = S.gal[i];
-        if (!c && S.galT < 300) {
+        if (!c && S.galT < 300 && !S.galSkip) {
             s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
             ChrRecord *s = chrFindByLiteralId(num);
             /* ai_41 sleeps once per soldier. The spec's invincible Bond used to
              * skip those spawns entirely; portArkFacendIgnoreInvincibleSpawn
              * lets them through until both are claimed. */
             if (s && s->model && !wasHere(s) && !chrIsDead(s)) claimGal(s, i, 0);
-            else if (!s && S.galT >= 180) {
+            else if (s && s->model && !wasHere(s) && chrIsDead(s)) {
+                S.gal[i] = s;
+                S.galN++;
+                S.galStock++;
+                noteGalleryDeath(s, i);
+            } else if (!s && S.galT >= 180) {
                 ChrRecord *n;
                 printf(FE ": tick %d stock gallery chr 0x%02x never spawned, adding one\n", S.absT, num);
                 n = spawnBody(BODY_Russian_Soldier, num, PORT_ARK_FE_PAD_GALLERY, kAiSleep);
@@ -1299,18 +1477,11 @@ static void tickGallery(s32 dt)
             c = S.gal[i];
         }
         if (!c) continue;
-        if (!S.galKilled[i] && alive(c)) {
-            if (!portArkFacendExitLanded(c)) c->chrflags |= CHRFLAG_INVINCIBLE;
-            else {
-                s32 los;
-                c->chrflags &= ~CHRFLAG_INVINCIBLE;
-                c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
-                if (!S.galLand[i]) S.galLand[i] = S.galT ? S.galT : 1;
-                if (!portArkFacendExitDone(c)) continue;
-                pinSoldier(c, i);
-                /* seen_bond_time shares a union with lastshooter. Set it
-                 * before this frame's shots. The harness invincible flag
-                 * must not hide Bond from this check. */
+        if (!S.galKilled[i] && alive(c) && !S.galSkip) {
+            c->chrflags &= ~CHRFLAG_INVINCIBLE;
+            c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
+            if (!S.galLand[i]) stepOntoLanding(c, i);
+            if (S.galLand[i]) {
                 { extern s32 g_GlobalTimer; c->seen_bond_time = g_GlobalTimer; }
                 if (c->ailist != (AIRecord *)kAiFight) {
                     c->alertness = 255;
@@ -1321,8 +1492,7 @@ static void tickGallery(s32 dt)
                 if (c->actiontype == ACT_ATTACK && c->model && modelGetAnimFrame(c->model) < 20.0f) {
                     /* weaponIsOneHanded() does not see a PPK given at runtime,
                      * so the kneel picks the rifle clip. Swap in the pistol
-                     * kneel while the pose is still at the start, so the shot
-                     * frames the list now reaches are the pistol's. */
+                     * kneel while the pose is still at the start. */
                     extern struct weapon_firing_animation_table crouched_pistol_firing_animation_group1[];
                     struct weapon_firing_animation_table *row = &crouched_pistol_firing_animation_group1[0];
                     if (c->act_attack.animfloats != row) {
@@ -1333,42 +1503,35 @@ static void tickGallery(s32 dt)
                         if (row->end_frame >= 0.0f) modelSetAnimEndFrame(c->model, row->end_frame);
                     }
                 }
-                los = galIntoSight(a, c, i);
-                /* About 1.5 s after he lands, so his own burst can start first. */
-                if (a && aimed < 0 && los && S.galT - S.galLand[i] >= 90) {
-                    aimed = i;
-                    if (!S.galAim[i] || a->actiontype != ACT_ATTACK) {
-                        actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
-                        if (!S.galAim[i])
-                            printf(FE ": tick %d Alec firing at soldier %d chr 0x%02x LOS yes\n",
-                                   S.absT, i, (s32)c->chrnum);
-                        S.galAim[i] = 1;
+                if (galLos(a, c)) {
+                    if (S.galLos[i] != -1)
+                        printf(FE ": tick %d soldier %d in Alec's line of sight\n", S.absT, i);
+                    S.galLos[i] = -1;
+                    if (a && aimed < 0) {
+                        aimed = i;
+                        if (!S.galAim[i] || a->actiontype != ACT_ATTACK) {
+                            actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+                            if (!S.galAim[i])
+                                printf(FE ": tick %d Alec firing at soldier %d chr 0x%02x LOS yes\n",
+                                       S.absT, i, (s32)c->chrnum);
+                            S.galAim[i] = 1;
+                        }
                     }
                 }
             }
         } else if (!S.galKilled[i] && chrIsDead(c)) {
-            const char *who = "unrecorded";
-            S.galKilled[i] = 1;
-            if (S.galHit[i] == 2) {
-                S.galByPlayer++;
-                who = "player";
-                alecPraise();
-            } else if (S.galHit[i] == 1) {
-                S.galReal[i] = 1;
-                S.galByAlec++;
-                who = "alec";
-            }
-            printf(FE ": tick %d gallery kill %s: soldier %d (chr 0x%02x)\n",
-                   S.absT, who, i, (s32)c->chrnum);
+            noteGalleryDeath(c, i);
         }
         if (chrIsDead(c) || S.galKilled[i]) dead++;
     }
+    noteBothBeforeDoor();
+    noteGalleryCase();
     if (!S.galLogged && S.galN >= PORT_ARK_FE_N_GALLERY) {
         S.galLogged = 1;
         printf(FE ": tick %d gallery spawn: stock %d + new %d\n", S.absT, S.galStock, S.galNew);
     }
     S.galDead = dead;
-    if (S.galN >= PORT_ARK_FE_N_GALLERY && dead >= PORT_ARK_FE_N_GALLERY) {
+    if (S.galN >= PORT_ARK_FE_N_GALLERY && dead >= PORT_ARK_FE_N_GALLERY && S.phase == PORT_ARK_FE_GALLERY) {
         S.phase = PORT_ARK_FE_GLASS;
         if (a) a->chrflags &= ~CHRFLAG_INVINCIBLE;
         fillGlass();
@@ -1377,8 +1540,7 @@ static void tickGallery(s32 dt)
             setAi(a, kAiSleep);
             chrGoToPad(a, FE_PAD(PORT_ARK_FE_PAD_ALEC), SPEED_RUN);
         }
-        S.fireOn = 1;
-        S.fireTicks = 0;
+        cueFire();
         printf(FE ": tick %d firing start (fire tick 0), Alec to pad %d, glass in %d ticks\n",
                S.absT, PORT_ARK_FE_PAD_ALEC, PORT_ARK_FE_GLASS_TICKS);
     }
@@ -1416,6 +1578,7 @@ void portArkFacendReset(void)
 {
     memset(&S, 0, sizeof S);
     memset(s_exit, 0, sizeof s_exit);
+    memset(&s_fall, 0, sizeof s_fall);
     S.breakTicks = -1;
 }
 
@@ -1440,6 +1603,7 @@ void portArkFacendTick(s32 dt)
     if (!portArkLive() || !portArkFull() || getPlayerCount() != 1) return;
     if (dt < 0) dt = 0;
     S.absT += dt;
+    if (s_fall.c && !s_fall.done) s_fall.t += dt;
     bitCheck();
     advanceExits(dt);
     snapLevel();
@@ -1461,16 +1625,10 @@ void portArkFacendTick(s32 dt)
 
 void portArkFacendAlarmHold(void)
 {
-    s32 i;
     pinGlass();
     stampExits(); /* after the action tick, so the arc wins over root motion */
-    /* After the arc, the pin wins over pathing so they cannot climb back. */
-    if (S.phase == PORT_ARK_FE_GALLERY) {
-        for (i = 0; i < 2; i++) {
-            ChrRecord *c = S.gal[i];
-            if (c && alive(c) && portArkFacendExitDone(c)) pinSoldier(c, i);
-        }
-    }
+    stampRailingFall();
+    holdRailingCorpse();
     if (!portArkLive() || !portArkFull()) return;
     if (chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) {
         noteFate(S.phase == PORT_ARK_FE_SEALED ? "while sealed" : "after the phase tick");
@@ -1510,6 +1668,7 @@ s32 portArkFacendGalleryDown(void)
 {
     return S.galN >= PORT_ARK_FE_N_GALLERY && S.galDead >= PORT_ARK_FE_N_GALLERY;
 }
+s32 portArkFacendGalleryPreempted(void) { return S.galSkip; }
 s32 portArkFacendGalleryKiller(s32 i)
 {
     if (i < 0 || i > 1 || !S.galKilled[i]) return 0;
