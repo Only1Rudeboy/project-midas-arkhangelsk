@@ -215,7 +215,10 @@ static struct {
     ChrRecord *level[384];   /* chrs already in the level before we spawn any */
     s32 nLevel, snapped;
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
-    coord3d glassPos[PORT_ARK_FE_N_GLASS];
+    coord3d glassPos[PORT_ARK_FE_N_GLASS]; /* the slot he is walking to */
+    s32 glassArr[PORT_ARK_FE_N_GLASS];     /* 1 once he is within 25 auth of it */
+    s32 glassArrT[PORT_ARK_FE_N_GLASS];
+    s32 marchT;
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
     s32 fallHold, fallHoldT; /* GE_ARKCHECK: keep the gallery camera through the railing fall */
     s32 absT, sawDialog, nSpeech;
@@ -1599,6 +1602,7 @@ static f32 s_layPx, s_layPz;
 static f32 s_nudgeAcross[PORT_ARK_FE_N_GLASS];
 static f32 s_nudgeAlong[PORT_ARK_FE_N_GLASS];
 static s32 s_laySkip[PORT_ARK_FE_N_GLASS];
+static StandTile *s_slotStan[PORT_ARK_FE_N_GLASS];
 static s32 s_layRoom;
 #define FE_GLASS_MIN 20.0f
 
@@ -1864,28 +1868,25 @@ static void slotPut(ChrRecord *c, s32 i)
         return;
     }
     floorW = s_layFloor;
-    c->prop->pos.x = x * s;
-    c->prop->pos.y = floorW + 22.0f * s;
-    c->prop->pos.z = z * s;
-    c->prop->stan = floorAt(x, s_layY, z, &floorW);
-    chrDetectRooms(c);
-    pinModel(c);
-    room = c->prop->stan ? (s32)c->prop->stan->room : s_layRoom;
-    if (c->model) setsubroty(c->model, atan2f(-s_layIx, -s_layIz));
-    c->actiontype = ACT_STAND;
+    /* The slot is the destination. He is already standing on his stock spawn
+     * pad; do not move him here. */
+    S.glassPos[i].x = x * s;
+    S.glassPos[i].y = floorW + 22.0f * s;
+    S.glassPos[i].z = z * s;
+    s_slotStan[i] = floorAt(x, s_layY, z, &floorW);
+    room = s_slotStan[i] ? (s32)s_slotStan[i]->room : s_layRoom;
     arm(c, c->bodynum == BODY_Ourumov ? PROP_CHRWPPK : PROP_CHRKALASH,
         c->bodynum == BODY_Ourumov ? ITEM_TT33 : ITEM_AK47);
     c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
     c->chrflags &= ~CHRFLAG_INVINCIBLE;
     setAi(c, kAiSleep);
     S.glass[i] = c;
-    S.glassPos[i] = c->prop->pos;
     if (i == 0)
-        printf(FE ": tick %d Ourumov behind the squad world %.1f %.1f %.1f room %d\n",
-               S.absT, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
+        printf(FE ": tick %d Ourumov slot world %.1f %.1f %.1f room %d (he walks there)\n",
+               S.absT, S.glassPos[i].x, S.glassPos[i].y, S.glassPos[i].z, room);
     else
-        printf(FE ": tick %d glass soldier %d world %.1f %.1f %.1f room %d\n",
-               S.absT, i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, room);
+        printf(FE ": tick %d glass soldier %d slot world %.1f %.1f %.1f room %d (he walks there)\n",
+               S.absT, i, S.glassPos[i].x, S.glassPos[i].y, S.glassPos[i].z, room);
 }
 
 s32 portArkFacendGlassAudit(char *why, s32 cap)
@@ -1925,17 +1926,46 @@ s32 portArkFacendGlassAudit(char *why, s32 cap)
     return 0;
 }
 
+/* ai_41's glass-room spawns (UsetuparkZ.c). Ourumov is chr_try_spawning_at_pad
+ * pad 0x58. The six guards are pads 0x5c, 0x5a, 0x5d, 0x5f, 0x59, 0x5b
+ * (chrs 0x44..0x49, lists ai_24..ai_29). Twelve soldiers share those six
+ * pads; the second file stands 28 auth along the pad look. */
+static const s32 kGlassSpawnPad[PORT_ARK_FE_N_GLASS] = {
+    0x58,
+    0x5c, 0x5a, 0x5d, 0x5f, 0x59, 0x5b,
+    0x5c, 0x5a, 0x5d, 0x5f, 0x59, 0x5b
+};
+
+static void spreadSecondFile(ChrRecord *c, s32 stockPad)
+{
+    PadRecord *pd = padAt(stockPad);
+    f32 s, lx, lz, len;
+    if (!c || !c->prop || !pd) return;
+    s = sc();
+    lx = pd->look.x;
+    lz = pd->look.z;
+    len = sqrtf(lx * lx + lz * lz);
+    if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
+    c->prop->pos.x += (lx / len) * 28.0f * s;
+    c->prop->pos.z += (lz / len) * 28.0f * s;
+    pinModel(c);
+}
+
 static void fillGlass(void)
 {
     s32 i;
-    /* Ourumov plus 12 new soldiers. Nobody who was already in the level is moved. */
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         s32 body = (i == 0) ? BODY_Ourumov : BODY_Russian_Soldier;
-        ChrRecord *c = spawnBody(body, FE_GLASS_CHR0 + i, PORT_ARK_FE_PAD_GLASS, kAiSleep);
+        s32 pad = kGlassSpawnPad[i];
+        ChrRecord *c = spawnBody(body, FE_GLASS_CHR0 + i, pad, kAiSleep);
         if (!c) {
             printf(FE ": glass spawn %d failed (free chr slots %d)\n", i, chrGetNumFree());
             break;
         }
+        if (i >= 7) spreadSecondFile(c, pad);
+        printf(FE ": glass %s %d spawn stock pad 0x%02x%s\n",
+               i == 0 ? "Ourumov" : "soldier", i, pad,
+               i >= 7 ? " (second file, 28 auth along the pad look)" : " (ai_41)");
         slotPut(c, i);
         if (S.glass[i] != c) {
             printf(FE ": glass slot %d was not on the glass-room floor\n", i);
@@ -2218,15 +2248,70 @@ static void tickGallery(s32 dt)
             setAi(a, kAiSleep);
             chrGoToPad(a, FE_PAD(PORT_ARK_FE_PAD_ALEC), SPEED_RUN);
         }
+        printf(FE ": tick %d glass squad spawning at the ai_41 pads, Fire waits until they arrive\n",
+               S.absT);
+    }
+}
+
+extern s32 plot_course_for_actor(ChrRecord *self, coord3d *pos, StandTile *stan, SPEED speed);
+extern void sub_GAME_7F024CF8(ChrRecord *self, coord3d *pos);
+
+#define FE_MARCH_ARRIVE 25.0f
+#define FE_MARCH_LIMIT  (25 * 60)
+
+static void orderRun(ChrRecord *c, s32 i)
+{
+    coord3d *goal = &S.glassPos[i];
+    if (s_slotStan[i] && plot_course_for_actor(c, goal, s_slotStan[i], SPEED_RUN)) return;
+    sub_GAME_7F024CF8(c, goal);
+}
+
+/* Walk from the stock pads. Fire waits until they are in the slots, or 25 s. */
+static void marchGlass(s32 dt)
+{
+    s32 i, n = 0, live = 0, mx = 0;
+    f32 s = sc();
+    if (S.fireOn || S.nGlass <= 0) return;
+    S.marchT += dt;
+    for (i = 0; i < S.nGlass; i++) {
+        ChrRecord *c = S.glass[i];
+        f32 dx, dz, dist;
+        if (!alive(c)) continue;
+        live++;
+        dx = (c->prop->pos.x - S.glassPos[i].x) / s;
+        dz = (c->prop->pos.z - S.glassPos[i].z) / s;
+        dist = sqrtf(dx * dx + dz * dz);
+        if (S.glassArr[i] || dist <= FE_MARCH_ARRIVE) {
+            if (!S.glassArr[i]) {
+                S.glassArr[i] = 1;
+                S.glassArrT[i] = S.marchT;
+                c->actiontype = ACT_STAND;
+                if (c->model) setsubroty(c->model, atan2f(-s_layIx, -s_layIz));
+                pinModel(c);
+                printf(FE ": tick %d glass slot %d arrived, %.0f auth, %d ticks (%.2f s)\n",
+                       S.absT, i, dist, S.marchT, S.marchT / 60.0f);
+            }
+            if (S.glassArrT[i] > mx) mx = S.glassArrT[i];
+            n++;
+            continue;
+        }
+        if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS)
+            orderRun(c, i);
+    }
+    if (live > 0 && n >= live) {
+        printf(FE ": tick %d glass squad in position, max %d ticks (%.2f s)\n",
+               S.absT, mx, mx / 60.0f);
         cueFire();
-        printf(FE ": tick %d firing start (fire tick 0), Alec to pad %d, glass in %d ticks\n",
-               S.absT, PORT_ARK_FE_PAD_ALEC, PORT_ARK_FE_GLASS_TICKS);
+    } else if (S.marchT >= FE_MARCH_LIMIT) {
+        printf(FE ": tick %d glass march timeout, %d/%d in position\n", S.absT, n, live);
+        cueFire();
     }
 }
 
 static void tickGlass(s32 dt)
 {
     ChrRecord *a = alec();
+    marchGlass(dt);
     if (a && alive(a)) {
         if (a->ailist != (AIRecord *)kAiSleep) setAi(a, kAiSleep);
         if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS)
@@ -2240,15 +2325,13 @@ static void tickGlass(s32 dt)
 static void pinGlass(void)
 {
     s32 i;
-    if (S.phase != PORT_ARK_FE_GLASS) return;
+    if (S.phase != PORT_ARK_FE_GLASS || S.fireOn) return;
     for (i = 0; i < S.nGlass; i++) {
         ChrRecord *c = S.glass[i];
-        if (!alive(c)) continue;
-        c->prop->pos.x = S.glassPos[i].x;
-        c->prop->pos.y = S.glassPos[i].y;
-        c->prop->pos.z = S.glassPos[i].z;
+        if (!alive(c) || !S.glassArr[i]) continue;
         if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_ATTACKWALK)
             c->actiontype = ACT_STAND;
+        pinModel(c);
     }
 }
 
@@ -2488,6 +2571,23 @@ s32 portArkFacendCam(s32 which, f32 *x, f32 *feet, f32 *z, f32 *lx, f32 *ly, f32
     return 1;
 }
 s32 portArkFacendGlassSpawned(void) { return S.nGlass; }
+s32 portArkFacendGlassArrived(void)
+{
+    s32 i, n = 0;
+    for (i = 0; i < S.nGlass; i++) if (S.glassArr[i]) n++;
+    return n;
+}
+s32 portArkFacendGlassMaxArrive(void)
+{
+    s32 i, mx = 0;
+    for (i = 0; i < S.nGlass; i++) if (S.glassArr[i] && S.glassArrT[i] > mx) mx = S.glassArrT[i];
+    return mx;
+}
+s32 portArkFacendGlassStuck(s32 i)
+{
+    if (i < 0 || i >= S.nGlass || !S.glass[i]) return 0;
+    return !S.glassArr[i];
+}
 s32 portArkFacendGlassAllNew(void)
 {
     s32 i;

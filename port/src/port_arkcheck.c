@@ -1272,32 +1272,45 @@ static void facendSpec(void)
         }
         return;
     case 5:
-        if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && portArkFacendGlassAllNew()
-            && portArkFacendOurumovStockReady() && portArkFacendStockExtras() == 0) {
-            lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
-            {
-                char why[200];
-                if (portArkFacendGlassAudit(why, (s32)sizeof why))
-                    issue("facend: glass formation: %s", why);
-                else lg("facend: glass formation %s", why);
+        if (portArkFacendGlassSpawned() < PORT_ARK_FE_N_GLASS
+            || !portArkFacendGlassAllNew() || !portArkFacendOurumovStockReady()
+            || portArkFacendStockExtras() != 0) {
+            if (K.t > 10 * TPS) {
+                if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && !portArkFacendGlassAllNew())
+                    issue("facend: glass squad reused a guard who was already in the level");
+                else if (portArkFacendGlassSpawned() < PORT_ARK_FE_N_GLASS)
+                    issue("facend: glass room has %d new actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
+                if (portArkFacendOurumovAlive() != 1)
+                    issue("facend: %d Ourumovs alive, want exactly 1 (glass chr 0xC0)", portArkFacendOurumovAlive());
+                else if (!portArkFacendOurumovStockReady())
+                    issue("facend: the glass Ourumov is not the stock countdown chr");
+                if (portArkFacendStockExtras() != 0)
+                    issue("facend: stock ai_41 added %d gallery soldiers", portArkFacendStockExtras());
+                finish("facend glass count");
             }
+            return;
+        }
+        if (!K.wp) {
+            lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
+            K.wp = 1;
+        }
+        /* They walk from the ai_41 pads. 25 s is the same limit the game uses
+         * before Fire is called anyway. */
+        if (portArkFacendGlassArrived() < PORT_ARK_FE_N_GLASS && K.t < 25 * TPS) return;
+        {
+            s32 i, n = portArkFacendGlassArrived(), mx = portArkFacendGlassMaxArrive();
+            char why[200];
+            lg("facend: glass march arrived %d/%d, max %d ticks (%.2f s)",
+               n, PORT_ARK_FE_N_GLASS, mx, mx / 60.0f);
+            for (i = 0; i < PORT_ARK_FE_N_GLASS; i++)
+                if (portArkFacendGlassStuck(i))
+                    issue("facend: glass slot %d did not reach his slot", i);
+            if (portArkFacendGlassAudit(why, (s32)sizeof why))
+                issue("facend: glass formation: %s", why);
+            else lg("facend: glass formation %s", why);
             facendLook(1, "facend_glass_squad");
             K.sub = 6; K.t = 0; K.wp = 0; return;
         }
-        if (K.t > 10 * TPS) {
-            if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && !portArkFacendGlassAllNew())
-                issue("facend: glass squad reused a guard who was already in the level");
-            else if (portArkFacendGlassSpawned() < PORT_ARK_FE_N_GLASS)
-                issue("facend: glass room has %d new actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
-            if (portArkFacendOurumovAlive() != 1)
-                issue("facend: %d Ourumovs alive, want exactly 1 (glass chr 0xC0)", portArkFacendOurumovAlive());
-            else if (!portArkFacendOurumovStockReady())
-                issue("facend: the glass Ourumov is not the stock countdown chr");
-            if (portArkFacendStockExtras() != 0)
-                issue("facend: stock ai_41 added %d gallery soldiers", portArkFacendStockExtras());
-            finish("facend glass count");
-        }
-        return;
     case 6: {
         s32 bt = portArkFacendBreakTicks();
         if (bt >= 0) {

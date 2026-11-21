@@ -113,6 +113,9 @@ s32 portArkFacendGalleryNew(void);      /* fillers added because a stock soldier
 s32 portArkFacendGalleryAllNew(void);   /* neither was a guard already in the level */
 s32 portArkFacendGalleryDeadByAlec(void);
 s32 portArkFacendGlassSpawned(void);
+s32 portArkFacendGlassArrived(void);    /* how many have reached their slot */
+s32 portArkFacendGlassMaxArrive(void);  /* ticks from the spawn to the slowest arrival */
+s32 portArkFacendGlassStuck(s32 i);     /* 1 if that slot was spawned and has not arrived */
 /* 1 when the squad is nudged, two slots are under 20 auth apart, or a slot
  * stands in a prop. why always describes spacing, side, pull and rotation. */
 s32 portArkFacendGlassAudit(char *why, s32 cap);
