@@ -2306,6 +2306,10 @@ void generate_player_thrown_object(s32 hand)
             break;
 
             case ITEM_TIMEDMINE:
+#ifndef TARGET_N64
+            /* 6:00, then B steps it to 3:00 and 0:10. port/src/port_timedmine.c */
+            { extern void portTimedMineOnThrown(struct WeaponObjRecord *w); portTimedMineOnThrown(wor); }
+#else
             if (getPlayerCount() == 1)
             {
                 wor->timer = THROWN_ITEM_TIMER_SOLO;
@@ -2314,6 +2318,7 @@ void generate_player_thrown_object(s32 hand)
             {
                 wor->timer = THROWN_ITEM_TIMER_MULTI;
             }
+#endif
             break;
 
             case ITEM_BOMBCASE:

@@ -1823,6 +1823,10 @@ bool bond_interact_object(void)
         extern s32 portSurbunkIntroUse(void);
         if (portSurbunkIntroUse()) return FALSE;
     }
+    {   /* Timed mine: B in use range steps 6:00 -> 3:00 -> 0:10. */
+        extern s32 portTimedMineTryUse(void);
+        if (portTimedMineTryUse()) return FALSE;
+    }
 #endif
     prop = propFindForInteract();
     tickop = TICKOP_NONE;

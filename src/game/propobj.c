@@ -3551,6 +3551,15 @@ void chrobjWeaponTick(struct PropRecord* prop)
         }
         else if (((weapon->weaponnum == ITEM_TIMEDMINE) || (weapon->weaponnum == ITEM_BOMBCASE)) && (weapon->timer >= 0))
         {
+#ifndef TARGET_N64
+            if (weapon->weaponnum == ITEM_TIMEDMINE)
+            {
+                extern s32 portTimedMineAdvance(PropRecord *prop, struct WeaponObjRecord *w);
+                /* 1: the port fuse still has time. 0: timer is 0, stock explodes below. */
+                if (portTimedMineAdvance(prop, weapon))
+                    return;
+            }
+#endif
             weapon->timer -= g_ClockTimer;
 
             if (weapon->timer < 0)

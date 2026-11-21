@@ -1098,6 +1098,43 @@ static void alecTick(void)
     }
 }
 
+/* GE_ARK_MINE=1 (with --arkcheck, and not GE_ARK_FACEND): drop a timed mine at
+ * Bond, then press B's shorten twice and once more. Logs remain after each
+ * press. The 0:10 fuse then runs to the stock explosion. */
+static void mineHarness(void)
+{
+    static s32 on = -1, t, phase;
+    const char *e;
+    extern void portTimedMineHarnessDrop(void);
+    extern void portTimedMineHarnessPress(void);
+    extern s32 portTimedMineHarnessRemain(void);
+    extern s32 portTimedMineHarnessStep(void);
+    extern s32 portTimedMineHarnessExploded(void);
+    if (on < 0) { e = getenv("GE_ARK_MINE"); on = (e && e[0] && e[0] != '0') ? 1 : 0; }
+    if (!on || K.facend) return;
+    if (g_ClockTimer > 0) t += g_ClockTimer;
+    if (phase == 0 && t > 2 * 60) {
+        portTimedMineHarnessDrop();
+        lg("mine harness drop remain %d step %d (want 6:00, step 0)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
+        phase = 1; t = 0;
+    } else if (phase == 1 && t > 30) {
+        portTimedMineHarnessPress();
+        lg("mine harness press 1 remain %d step %d (want 3:00, step 1)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
+        phase = 2; t = 0;
+    } else if (phase == 2 && t > 30) {
+        portTimedMineHarnessPress();
+        lg("mine harness press 2 remain %d step %d (want 0:10, step 2)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
+        phase = 3; t = 0;
+    } else if (phase == 3 && t > 30) {
+        portTimedMineHarnessPress();
+        lg("mine harness press 3 remain %d step %d (want still 0:10)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
+        phase = 4; t = 0;
+    } else if (phase == 4 && portTimedMineHarnessExploded()) {
+        lg("mine harness exploded");
+        phase = 5;
+    }
+}
+
 void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
@@ -1111,6 +1148,7 @@ void portArkCheckTick(void)
         s32 f = K.film; K.film = 1; filmTick(K.phase == P_DROP || K.phase == P_HOLE ? (K.lookV < 0 ? 2 : 4) : 6); K.film = f; }
     if (K.wdSoft) { issue("watchdog: timed out in phase %d", K.phase); finish("timeout"); return; }
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
+    mineHarness();
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     st = portArkRtState(&L, done);
     if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);
