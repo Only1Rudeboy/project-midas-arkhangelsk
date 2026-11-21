@@ -257,6 +257,14 @@ static void setAi(ChrRecord *c, const u8 *ai)
     c->chrflags |= CHRFLAG_00040000; /* port AI governor: run the list every tick */
 }
 
+/* Setup commands share a type byte. Only an object record has a PropRecord
+ * at offset 0x10, and only one that lives in g_Props. Objective, link and
+ * rename commands leave garbage there. */
+static s32 propInPool(PropRecord *p)
+{
+    return p >= g_Props && p < g_Props + MAX_PROPS;
+}
+
 static DoorRecord *decoderDoor(void)
 {
     ObjectRecord *o = objFindByTagId(FE_TAG(PORT_ARK_FE_TAG_DOOR));
@@ -264,13 +272,13 @@ static DoorRecord *decoderDoor(void)
     f32 best = 1.0e30f, s = sc();
     DoorRecord *near = NULL;
     s32 i;
-    if (o && o->type == PROPDEF_DOOR && o->prop) return (DoorRecord *)o;
+    if (o && o->type == PROPDEF_DOOR && propInPool(o->prop)) return (DoorRecord *)o;
     pd = padAt(PORT_ARK_FE_PAD_DOOR);
     if (!pd) return NULL;
     for (i = 0; i < 1200; i++) {
         ObjectRecord *d = (ObjectRecord *)setupGetPtrToCommandByIndex(i);
         f32 dx, dz, dd;
-        if (!d || d->type != PROPDEF_DOOR || !d->prop) continue;
+        if (!d || d->type != PROPDEF_DOOR || !propInPool(d->prop)) continue;
         dx = d->prop->pos.x - pd->pos.x;
         dz = d->prop->pos.z - pd->pos.z;
         dd = dx * dx + dz * dz;
@@ -1084,13 +1092,13 @@ static DoorRecord *galleryDoor(void)
     f32 best = 1.0e30f, s = sc();
     DoorRecord *near = NULL;
     s32 i;
-    if (o && o->type == PROPDEF_DOOR) return (DoorRecord *)o;
+    if (o && o->type == PROPDEF_DOOR && propInPool(o->prop)) return (DoorRecord *)o;
     pd = padAt(PORT_ARK_FE_PAD_GALLERY);
     if (!pd) return NULL;
     for (i = 0; i < 1200; i++) {
         ObjectRecord *d = (ObjectRecord *)setupGetPtrToCommandByIndex(i);
         f32 dx, dz, dd;
-        if (!d || d->type != PROPDEF_DOOR || !d->prop) continue;
+        if (!d || d->type != PROPDEF_DOOR || !propInPool(d->prop)) continue;
         dx = d->prop->pos.x - pd->pos.x;
         dz = d->prop->pos.z - pd->pos.z;
         dd = dx * dx + dz * dz;
@@ -1350,11 +1358,19 @@ static void startRailingFall(ChrRecord *c, s32 slot)
         c->act_die.timeextra = 0.0f;
         c->act_die.extraspeed.x = c->act_die.extraspeed.y = c->act_die.extraspeed.z = 0.0f;
     }
-    if (c->model && ptr_animation_table) {
-        modelSetAnimation(c->model,
-            (ModelAnimation *)&ptr_animation_table->data[PTR_ANIM_death_backward_fall_face_up1],
-            0, 0.0f, 0.5f, 0.0f);
-        setsubroty(c->model, atan2f(-dx, -dz));
+    /* This path does not walk setup commands. The clip has to be the relocated
+     * pointer (animation_table_ptrs1), not a byte offset into the raw table:
+     * modelSetAnimation faults on that offset. No clip still runs the arc. */
+    if (c->model) {
+        s32 id = ANIM_death_backward_fall_face_up1;
+        ModelAnimation *anim = NULL;
+        if (id >= 0 && id < ANIM_MAX
+            && animation_table_ptrs1[id] != 0 && animation_table_ptrs1[id] != 1)
+            anim = (ModelAnimation *)animation_table_ptrs1[id];
+        if (anim) {
+            modelSetAnimation(c->model, anim, 0, 0.0f, 0.5f, 0.0f);
+            setsubroty(c->model, atan2f(-dx, -dz));
+        }
     }
     printf(FE ": tick %d gallery death 2 slot %d (alec): railing fall, anim death_backward_fall_face_up1\n",
            S.absT, slot);
@@ -1479,19 +1495,48 @@ static s32 onGlassFloor(f32 xAuth, f32 zAuth, f32 yAuth, s32 wantRoom, f32 wantF
     return 1;
 }
 
-/* A desk or console under the slot. Doors and the panes are not furniture. */
+/* Type first, then the prop. These are the records that actually embed an
+ * ObjectRecord (prop at 0x10): desks, consoles, monitors, the tank. Link,
+ * switch, objective and rename do not, and their bytes at that offset are
+ * not a pointer. */
+static s32 furnitureType(u8 type)
+{
+    switch (type) {
+    case PROPDEF_PROP:
+    case PROPDEF_ALARM:
+    case PROPDEF_CCTV:
+    case PROPDEF_MAGAZINE:
+    case PROPDEF_COLLECTABLE:
+    case PROPDEF_MONITOR:
+    case PROPDEF_MULTI_MONITOR:
+    case PROPDEF_RACK:
+    case PROPDEF_AUTOGUN:
+    case PROPDEF_AMMO:
+    case PROPDEF_ARMOUR:
+    case PROPDEF_VEHICHLE:
+    case PROPDEF_AIRCRAFT:
+    case PROPDEF_GLASS:
+    case PROPDEF_SAFE:
+    case PROPDEF_TANK:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static s32 furnitureAt(f32 xAuth, f32 zAuth, f32 floorWorld)
 {
     s32 i;
     f32 s = sc();
     for (i = 0; i < 900; i++) {
-        ObjectRecord *o = (ObjectRecord *)setupGetPtrToCommandByIndex(i);
+        PropDefHeaderRecord *h = (PropDefHeaderRecord *)setupGetPtrToCommandByIndex(i);
+        ObjectRecord *o;
         PropRecord *p;
         f32 dx, dz;
-        if (!o || !o->prop) continue;
-        if (o->type == PROPDEF_DOOR || o->type == PROPDEF_TINTED_GLASS || o->type == PROPDEF_GUARD
-            || o->type == PROPDEF_TAG || o->type == PROPDEF_KEY) continue;
+        if (!h || !furnitureType(h->type)) continue;
+        o = (ObjectRecord *)h;
         p = o->prop;
+        if (!propInPool(p)) continue;
         dx = p->pos.x / s - xAuth;
         dz = p->pos.z / s - zAuth;
         if (dx * dx + dz * dz < 80.0f * 80.0f && fabsf(p->pos.y - floorWorld) < 180.0f) return 1;
