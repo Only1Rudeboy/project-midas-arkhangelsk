@@ -1106,7 +1106,9 @@ static void alecTick(void)
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
  * cross it, then wait out Alec's stock dialog. Checks the seal, two newly
  * spawned gallery soldiers dying by Alec, 21 newly spawned glass-room actors
- * (existing Facility guards stay where they were), and the glass at 15 s ± 0.5 s. */
+ * (existing Facility guards stay where they were), exactly one living Ourumov
+ * (the glass-room chr, stock countdown list attached), no stock ai_41 soldiers,
+ * and the glass at 15 s ± 0.5 s. */
 static void facendSpec(void)
 {
     f32 x, y, z, lx, lz;
@@ -1174,14 +1176,22 @@ static void facendSpec(void)
         }
         return;
     case 5:
-        if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && portArkFacendGlassAllNew()) {
-            lg("facend: %d newly spawned glass-room actors, existing guards left in place", portArkFacendGlassSpawned());
+        if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && portArkFacendGlassAllNew()
+            && portArkFacendOurumovStockReady() && portArkFacendStockExtras() == 0) {
+            lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
             K.sub = 6; K.t = 0; return;
         }
         if (K.t > 10 * TPS) {
             if (portArkFacendGlassSpawned() >= PORT_ARK_FE_N_GLASS && !portArkFacendGlassAllNew())
                 issue("facend: glass squad reused a guard who was already in the level");
-            else issue("facend: glass room has %d new actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
+            else if (portArkFacendGlassSpawned() < PORT_ARK_FE_N_GLASS)
+                issue("facend: glass room has %d new actors, want %d", portArkFacendGlassSpawned(), PORT_ARK_FE_N_GLASS);
+            if (portArkFacendOurumovAlive() != 1)
+                issue("facend: %d Ourumovs alive, want exactly 1 (glass chr 0xC0)", portArkFacendOurumovAlive());
+            else if (!portArkFacendOurumovStockReady())
+                issue("facend: the glass Ourumov is not the stock countdown chr");
+            if (portArkFacendStockExtras() != 0)
+                issue("facend: stock ai_41 added %d gallery soldiers", portArkFacendStockExtras());
             finish("facend glass count");
         }
         return;
@@ -1194,6 +1204,10 @@ static void facendSpec(void)
             if (!portArkFacendDoorLocked()) issue("facend: decoder door was not locked after the break");
             if (portArkFacendPhase() != PORT_ARK_FE_BROKEN) issue("facend: phase %d after the break, want broken", portArkFacendPhase());
             if (!portArkFacendGlassBroken()) issue("facend: break flag clear");
+            if (portArkFacendOurumovAlive() != 1)
+                issue("facend: %d Ourumovs alive at the break, want exactly 1", portArkFacendOurumovAlive());
+            if (portArkFacendStockExtras() != 0)
+                issue("facend: stock ai_41 added %d gallery soldiers by the break", portArkFacendStockExtras());
             finish(K.issues ? "facend failed" : "facend ok");
             return;
         }
