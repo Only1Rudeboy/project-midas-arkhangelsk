@@ -2295,8 +2295,8 @@ static void releaseGlass(void)
     S.glassBest[slot] = 1.0e30f;
     S.glassStuck[slot] = 0;
     if (slot == 0) S.slotOwner[0] = 0;
-    printf(FE ": glass release %d of %d chr %d pad %d\n",
-           nOut + 1, PORT_ARK_FE_N_GLASS, slot, pad);
+    printf(FE ": tick %d glass release %d of %d chr %d pad %d (march %d)\n",
+           S.absT, nOut + 1, PORT_ARK_FE_N_GLASS, slot, pad, S.marchT);
 }
 
 static void fillGlass(void)
@@ -2307,6 +2307,11 @@ static void fillGlass(void)
            "(chrs 60-65, body 35, rooms 192/193). Pads 293 and 294 are room 198 "
            "and are not used. Slots are claimed on the way in, deepest first.\n");
     s_entrySign = 0;
+    for (i = 0; i < FE_N_LAB; i++) {
+        PadRecord *pd = padAt(kLabPad[i]);
+        if (pd) printf(FE ": glass lab pad %d auth %.0f %.0f room %d, layout centre %.0f %.0f\n", kLabPad[i],
+                       pd->pos.x / sc(), pd->pos.z / sc(), stockPadRoom(kLabPad[i]), s_layPx, s_layPz);
+    }
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         S.glassPad[i] = kLabPad[i % FE_N_LAB];
         S.glassGoal[i] = -1;
@@ -2771,6 +2776,20 @@ static void marchGlass(s32 dt)
     S.marchT += dt;
     releaseGlass();
     assignSlots();
+    {   /* GE_ARK_FE_TRACE=1: once a second, where every glass man is (diagnostics only) */
+        static s32 tr = -1, lastT = -1000;
+        if (tr < 0) { const char *e = getenv("GE_ARK_FE_TRACE"); tr = e && e[0] == '1'; }
+        if (tr && S.marchT - lastT >= 60) {
+            lastT = S.marchT;
+            for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+                ChrRecord *c = S.glass[i];
+                if (!alive(c)) continue;
+                printf(FE ": trace t %d chr %d auth %.0f %.0f room %d act %d goal %d arr %d\n", S.marchT, i,
+                       c->prop->pos.x / s, c->prop->pos.z / s, c->prop->stan ? (s32)c->prop->stan->room : -1,
+                       (s32)c->actiontype, S.glassGoal[i], S.glassArr[i]);
+            }
+        }
+    }
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         ChrRecord *c = S.glass[i];
         s32 goal;
