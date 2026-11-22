@@ -1010,7 +1010,9 @@ void portArkRtTick(void)
     {   /* v0.3.3 --ark-spawn-finale: the finale state once, on the first live tick after the bottling-door spawn */
         extern s32 portArkSpawnFinale(void);
         static s32 finaleDone;
-        if (portArkSpawnFinale() && !finaleDone) {
+        static s32 finaleWait;
+        /* after the intro (first-person view, 30 ticks): the level start's own weapon draw is over by then */
+        if (portArkSpawnFinale() && !finaleDone && g_CameraMode == CAMERAMODE_FP && ++finaleWait >= 30) {
             extern s32 portArkFacendFinaleState(const char *why);
             finaleDone = 1;
             arkArrive(2);
