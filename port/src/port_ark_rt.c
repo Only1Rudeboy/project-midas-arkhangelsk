@@ -1013,10 +1013,8 @@ void portArkRtTick(void)
         static s32 finaleWait;
         /* after the intro (first-person view, 30 ticks): the level start's own weapon draw is over by then */
         if (portArkSpawnFinale() && !finaleDone && g_CameraMode == CAMERAMODE_FP && ++finaleWait >= 30) {
-            extern s32 portArkFacendFinaleState(const char *why);
             finaleDone = 1;
-            arkArrive(2);
-            portArkFacendFinaleState("--ark-spawn-finale");
+            conTeleport(4);   /* the same as typing ark_finale: spot, loadout, layer, music, the finale state */
         }
     }
     if (g_ClockTimer <= 0) return;

@@ -2403,6 +2403,12 @@ static void cueFire(void)
         setAi(c, s_aiGlass[i]);
     }
     if (S.glass[0]) setAi(S.glass[0], kAiSleep);
+    for (i = 0; i < 3; i++) if (S.pane[i] && S.pane[i]->prop)
+        printf(FE ": tick %d pane %d at %.1f %.1f %.1f room %d\n", S.absT, i, S.pane[i]->runtime_pos.x / sc(), S.pane[i]->runtime_pos.y / sc(),
+               S.pane[i]->runtime_pos.z / sc(), S.pane[i]->prop->stan ? (s32)S.pane[i]->prop->stan->room : -1);
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) if (S.glass[i] && S.glass[i]->prop && S.glass[i]->model)
+        printf(FE ": tick %d volley soldier %d at %.1f %.1f yaw %.2f pane %d\n", S.absT, i, S.glass[i]->prop->pos.x / sc(), S.glass[i]->prop->pos.z / sc(),
+               getsubroty(S.glass[i]->model), S.paneTurn[i]);
     /* the panes take real rounds from here: mortal, but no round breaks them before the 15 s mark */
     for (i = 0; i < 3; i++) {
         ObjectRecord *o = S.pane[i];
