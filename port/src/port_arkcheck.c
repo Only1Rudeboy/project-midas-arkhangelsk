@@ -110,7 +110,7 @@ static struct {
     s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
-    f32 frLast[3]; s32 frSeal, frGal, frGlass;
+    f32 frLast[3], frErr; s32 frSeal, frGal, frGlass;
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -1251,6 +1251,24 @@ static void finaleStart(void)
     }
 }
 
+/* finreal: pad steering like a player, lv.c portGotoTick convention. Returns the remaining distance. */
+static f32 frSteer(f32 tx, f32 tz, s32 walk)
+{
+    f32 b[3], t[3], want, err, d;
+    bondAuth(b); b[1] = 0; t[0] = tx; t[1] = 0; t[2] = tz;
+    d = sqrtf((tx - b[0]) * (tx - b[0]) + (tz - b[2]) * (tz - b[2]));
+    want = b3cYawTo(b, t);
+    err = want - g_CurrentPlayer->vv_theta;
+    while (err > 180.0f) err -= 360.0f;
+    while (err < -180.0f) err += 360.0f;
+    g_PortGotoStickX = (s32)(err * 2.0f);
+    if (g_PortGotoStickX > 60) g_PortGotoStickX = 60;
+    if (g_PortGotoStickX < -60) g_PortGotoStickX = -60;
+    g_PortGotoStickY = (walk && err < 30.0f && err > -30.0f) ? (d < 15.0f ? 25 : 60) : 0;
+    g_PortGotoActive = 1;
+    K.frErr = err;
+    return d;
+}
 /* v0.3.3c GE_ARK_FINALREAL=1: what Rudi does. Dam start at 007, the console
  * command ark_finale, then only pad input: Z fires the decoder, the stick
  * walks Bond through the door. No GE_ARK_FACEND, no placeAt, no test door
@@ -1289,37 +1307,29 @@ static void finRealSpec(void)
         if (ph != PORT_ARK_FE_IDLE) issue("finreal: facend phase %d before the door, want idle", ph);
         shot("finreal_start");
         K.sub = 2; K.t = 0; return;
-    case 2:   /* Z at the door, as the player does */
+    case 2:   /* Z at the door, as the player does: first back on the door axis and facing it */
         if (shotBusy()) return;
+        {   f32 cx, cy, cz, nx, nz, hw, fi, fo; s32 ri, ro;
+            extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+            if (!K.wp && portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
+                f32 d = frSteer(cx - nx * 36.0f, cz - nz * 36.0f, 1);
+                if (d < 5.0f) { g_PortGotoStickY = 0; frSteer(cx, cz, 0); if (K.frErr < 2.0f && K.frErr > -2.0f) { g_PortGotoActive = 0; g_PortGotoStickX = 0; K.wp = 1; K.t = 0; bondAuth(p); lg("finreal: in front of the door at %.1f %.1f, facing it", p[0], p[2]); } }
+                if (K.t > 10 * TPS) { issue("finreal: could not walk back in front of the door"); finish("finreal door"); }
+                return;
+            }
+        }
         g_PortTrainFire = (K.t >= 10 && K.t < 22) || (K.t >= 400 && K.t < 412);
         if (portArkFacendDoorOpenPos() > 0.05f) {
             g_PortTrainFire = 0;
             lg("finreal: the decoder door opened after %.2f s", K.t / 60.0f);
-            K.sub = 3; K.t = 0; return;
+            K.sub = 3; K.t = 0; K.wp = 0; return;
         }
         if (K.t > 25 * TPS) { g_PortTrainFire = 0; issue("finreal: the decoder door did not open within 25 s"); finish("finreal door"); }
         return;
     case 3:   /* stick forward through the doorway */
-        {   /* steer like a player: first onto the door axis outside, then straight in */
-            f32 cx, cy, cz, nx, nz, b[3], t[3], want, err, side, hw, fi, fo; s32 ri, ro;
+        {   f32 cx, cy, cz, nx, nz, hw, fi, fo; s32 ri, ro;
             extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
-            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
-                bondAuth(b); b[1] = 0;
-                side = (b[0] - cx) * nx + (b[2] - cz) * nz;
-                if (!K.wp && fabsf(-(b[0] - cx) * nz + (b[2] - cz) * nx) < 4.0f) K.wp = 1;
-                (void)side;
-                t[0] = cx + nx * (K.wp ? 160.0f : -30.0f); t[1] = 0; t[2] = cz + nz * (K.wp ? 160.0f : -30.0f);
-                if (!K.wp && sqrtf((t[0] - b[0]) * (t[0] - b[0]) + (t[2] - b[2]) * (t[2] - b[2])) < 4.0f) K.wp = 1;
-                want = b3cYawTo(b, t);
-                err = want - g_CurrentPlayer->vv_theta;
-                while (err > 180.0f) err -= 360.0f;
-                while (err < -180.0f) err += 360.0f;
-                g_PortGotoStickX = (s32)(err * 2.0f);
-                if (g_PortGotoStickX > 60) g_PortGotoStickX = 60;
-                if (g_PortGotoStickX < -60) g_PortGotoStickX = -60;
-                g_PortGotoStickY = (err < 30.0f && err > -30.0f) ? (K.wp ? 70 : 40) : 0;
-                g_PortGotoActive = 1;
-            }
+            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx + nx * 200.0f, cz + nz * 200.0f, 1);
         }
         if (K.t % 15 == 0) { bondAuth(p); lg("finreal: walk t %d Bond %.1f %.1f %.1f room %d door open %.2f phase %d", K.t, p[0], p[1], p[2], bondRoom(), portArkFacendDoorOpenPos(), ph); }
         bondAuth(p);
