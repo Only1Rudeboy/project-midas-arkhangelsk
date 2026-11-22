@@ -467,11 +467,13 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
     } else if (DM.st == DM_BEAT || DM.st == DM_BEATOUT) {
         s32 t3 = musicTrack3GetTicks();
         DM.beatT += dt;
-        if (t3 >= 0 && t3 + 200 < DM.beatLast) {   /* the sequence jumped back to its loop start */
-            DM.beatLoops++;
-            printf(ARK ": music: finale beat loop %d (Track 3 ticks %d -> %d, %.2f s since the start)\n", DM.beatLoops, DM.beatLast, t3, DM.beatT / 60.0f);
+        /* the cseq tick counter keeps counting through the loop event: a loop pass = 6144 ticks played */
+        if (t3 >= 0 && DM.beatLast >= 0 && (t3 - DM.beatLast) / DM_BEAT_LOOP > DM.beatLoops) {
+            DM.beatLoops = (t3 - DM.beatLast) / DM_BEAT_LOOP;
+            printf(ARK ": music: finale beat loop %d (Track 3 ticks %d since the start tick %d, %.2f s)\n", DM.beatLoops, t3 - DM.beatLast, DM.beatLast, DM.beatT / 60.0f);
         }
-        if (t3 >= 0) DM.beatLast = t3;
+        if ((DM.beatT % 300) < (dt > 0 ? dt : 1))
+            printf(ARK ": music: finale beat running %.1f s, Track 3 ticks %d, loops %d, vol3=%u\n", DM.beatT / 60.0f, t3, DM.beatLoops, (unsigned)musicTrack3GetVolume());
         if (DM.st == DM_BEATOUT) {
             DM.waitLeft -= dt;
             if ((t3 >= 0 && DM.beatNext >= 0 && t3 / DM_BAR_TICKS != DM.beatNext) || DM.waitLeft <= 0) beatToX();
