@@ -1185,6 +1185,13 @@ static void finaleStart(void)
         for (i = 3; i <= 5; i++) if (get_status_of_objective(i) != OBJECTIVESTATUS_COMPLETE) { bad++; issue("finale: objective %d not complete after ark_finale", i); }
         if (!bad) lg("finale: objectives 3 (bungee), 4 (lab area), 5 (Dr. Doak) complete");
         if (get_status_of_objective(6) == OBJECTIVESTATUS_COMPLETE) issue("finale: objective 6 (006) already complete before the meeting");
+        {   f32 dx, dy, dz, lx, lz, a[3], b[3], want;
+            if (portArkFacendDoorAuth(&dx, &dy, &dz, &lx, &lz)) {
+                bondAuth(a); b[0] = dx; b[1] = 0; b[2] = dz; a[1] = 0;
+                want = b3cYawTo(a, b);
+                lg("finale: door pad %.1f %.1f %.1f, %.1f auth away, bearing %.1f, Bond theta %.1f",
+                   dx, dy, dz, sqrtf((dx - a[0]) * (dx - a[0]) + (dz - a[2]) * (dz - a[2])), want, g_CurrentPlayer->vv_theta);
+            } }
         shot("finale_start");
         K.wp = 2; K.t = 0; return;
     }
