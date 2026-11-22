@@ -74,6 +74,7 @@ typedef enum PortArkFacendPhase {
 #define PORT_ARK_FE_N_GLASS      13    /* Ourumov behind 12 soldiers */
 #define PORT_ARK_FE_N_TANKS      10    /* package 2: stock main tanks, not the film grid */
 #define PORT_ARK_FE_GLASS_TICKS  (15 * 60)
+#define PORT_ARK_FE_GLASS_SAFETY 60    /* v0.3.3: a pane no round hit by 1 s after the mark breaks anyway */
 
 void portArkFacendReset(void);
 void portArkFacendTick(s32 dt);

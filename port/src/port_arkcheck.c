@@ -1331,6 +1331,24 @@ static void facendSpec(void)
                 if (bt < PORT_ARK_FE_GLASS_TICKS - 30 || bt > PORT_ARK_FE_GLASS_TICKS + 30)
                     issue("facend: glass broke at %d ticks (%.2f s), want %d ± 30", bt, bt / 60.0f, PORT_ARK_FE_GLASS_TICKS);
                 else lg("facend: glass broke at %d ticks (%.2f s)", bt, bt / 60.0f);
+                {   /* v0.3.3: the volley - real rounds on the glass, one decal each */
+                    extern s32 portArkFacendVolley(s32 *shots, s32 *hits, s32 *paneHit, s32 *paneBrk, s32 *paneByShot, s32 *decals, s32 *missBg, s32 *safety);
+                    s32 sh[PORT_ARK_FE_N_GLASS], hi[PORT_ARK_FE_N_GLASS], ph[3], pb[3], ps[3], dec = 0, mb = 0, sf = 0, tot = 0, th = 0, low = 0, i;
+                    char b[256]; s32 k = 0;
+                    portArkFacendVolley(sh, hi, ph, pb, ps, &dec, &mb, &sf);
+                    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+                        tot += sh[i]; th += hi[i];
+                        if (hi[i] < 3) low++;
+                        k += snprintf(b + k, sizeof b - (size_t)k, " %d:%d/%d", i, hi[i], sh[i]);
+                    }
+                    lg("facend volley: shots fired %d, glass hits %d, decals %d, wall stops %d; per soldier hits/shots%s", tot, th, dec, mb, b);
+                    lg("facend volley: pane hits %d %d %d, broke at fire ticks %d %d %d (by a round %d %d %d), safety breaks %d",
+                       ph[0], ph[1], ph[2], pb[0], pb[1], pb[2], ps[0], ps[1], ps[2], sf);
+                    if (low) issue("facend volley: %d soldier(s) with under 3 glass hits", low);
+                    if (dec < 60) issue("facend volley: only %d bullet-hole decals", dec);
+                    for (i = 0; i < 3; i++) if (ph[i] < 5) issue("facend volley: pane %d took only %d hits", i, ph[i]);
+                    if (sf) issue("facend volley: %d pane(s) needed the safety break", sf);
+                }
                 if (!portArkFacendDoorLocked()) issue("facend: decoder door was not locked after the break");
                 if (portArkFacendPhase() != PORT_ARK_FE_BROKEN) issue("facend: phase %d after the break, want broken", portArkFacendPhase());
                 if (!portArkFacendGlassBroken()) issue("facend: break flag clear");
@@ -1348,6 +1366,10 @@ static void facendSpec(void)
             else lg("facend: Alec is at pad 124");
             finish(K.issues ? "facend failed" : "facend ok");
             return;
+        }
+        if (portArkFacendFireTicks() >= 10 * TPS && !K.wp) {   /* v0.3.3: the holes 10 s into the volley */
+            facendLook(2, "facend_glass_holes");
+            K.wp = 2;
         }
         if (K.t > 20 * TPS) {
             issue("facend: glass did not break (fire ticks %d)", portArkFacendFireTicks());

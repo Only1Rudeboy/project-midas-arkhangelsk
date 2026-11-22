@@ -538,6 +538,11 @@ static s32 c15SegObb(const coord3d *a, const coord3d *d, f32 len, ObjectRecord *
     return c15SegBox(a, d, len, &bb->Bounds, &m, tin);
 }
 
+/* v0.3.3 Arkhangelsk facility finale (port_ark_facend.c): the glass squad's rounds use the same
+ * object-box ray and BG ray as the Caverns player-rules bullets */
+s32 portCav15ObjRay(const coord3d *a, const coord3d *d, f32 len, ObjectRecord *obj, f32 *tin) { return obj ? c15SegObb(a, d, len, obj, tin) : -1; }
+s32 portCav15BgRay(const coord3d *from, const coord3d *dir, f32 len, f32 *dist, s32 *room) { return c15Bg(from, dir, len, dist, room, NULL); }
+
 /* The door window (Bond: propobj.c sub_GAME_7F04E720, a hit on node
  * Switches[3] of a skeleton_door model passes; objHit counts it, three hits
  * break it: sub_GAME_7F04DD68 hides switch Switches[1]). The window's region is

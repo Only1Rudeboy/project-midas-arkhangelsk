@@ -7023,7 +7023,11 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                          * player's bullet rules along the stock aim (port_caverns15.c);
                          * 0 = any other chr / not traceable: stock kept */
                         extern s32 portCav15ShotEnd(ChrRecord *self, coord3d *from, coord3d *dir, coord3d *end, StandTile **endstan, s32 item);
-                        portCav15ShotEnd(self, &sp240, &sp220, &sp258, &sp254, prop_selfchr->act_attack.attack_item);
+                        extern s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d *end, StandTile **endstan, s32 item);
+                        /* Arkhangelsk v0.3.3: the facility finale's glass squad - every round of the volley hits
+                         * the glass like a player round (port_ark_facend.c); everyone else: no-op */
+                        if (!portArkFacendSquadShot(self, &sp240, &sp220, &sp258, &sp254, prop_selfchr->act_attack.attack_item))
+                            portCav15ShotEnd(self, &sp240, &sp220, &sp258, &sp254, prop_selfchr->act_attack.attack_item);
                     }
                     if (port_alecprop != NULL && port_alecprop->stan != NULL)
                     {   /* v0.3.1.3: Alec's round connects with his soldier (line of fire checked in port_ark_alec.c,

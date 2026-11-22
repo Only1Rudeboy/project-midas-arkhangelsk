@@ -158,6 +158,39 @@ static const u8 kAiFireBond[] = {
     goto_first(0x02)
     ai_list_end
 };
+/* v0.3.3 (Rudeboy: "die soldaten sollen auf die scheibe schiessen ... jede kugel zaehlt"): the volley at the
+ * glass. TARGET_PAD (attacktype bit 0 clear) fires without seeing Bond and never runs the Bond-hit roll;
+ * every round's line is set in portArkFacendSquadShot. The pad (bytes 5-6) is patched per soldier in
+ * cueFire to his pane's pad. Front rank kneels, back rank stands. */
+static const u8 kAiFireGlassK[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_PAD), 0, 0x02)
+    label(0x01)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
+    ai_list_end
+};
+static const u8 kAiFireGlassS[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target(FE_T(TARGET_PAD), 0, 0x02)
+    label(0x01)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
+    ai_list_end
+};
+static u8 s_aiGlass[PORT_ARK_FE_N_GLASS][sizeof kAiFireGlassK > sizeof kAiFireGlassS ? sizeof kAiFireGlassK : sizeof kAiFireGlassS];
 /* Kneel-fire is the command that actually calls chrlvFireWeaponRelated.
  * Bond, then Alec, then Bond again. The standing aim command never fires. */
 static const u8 kAiFight[] = {
@@ -229,6 +262,9 @@ static struct {
     s32 fallHold, fallHoldT; /* GE_ARKCHECK: keep the gallery camera through the railing fall */
     s32 absT, sawDialog, nSpeech;
     ObjectRecord *pane[3];
+    /* v0.3.3 volley: real rounds at the panes */
+    s32 shotN[PORT_ARK_FE_N_GLASS], hitN[PORT_ARK_FE_N_GLASS], paneHit[3], decals, missBg, missNone;
+    s32 paneBrkT[3], paneByShot[3], safetyN, armBreak, paneTurn[PORT_ARK_FE_N_GLASS];
 } S;
 
 static const char *phaseName(s32 p)
@@ -1466,6 +1502,21 @@ static void holdRailingCorpse(void)
     pinModel(s_fall.c);
 }
 
+/* the pane closest to his line of sight along the room's glass direction */
+static s32 glassPaneFor(ChrRecord *c)
+{
+    s32 k, best = -1; f32 bd = 1e30f;
+    if (!c || !c->prop) return -1;
+    for (k = 0; k < 3; k++) {
+        ObjectRecord *o = S.pane[k]; f32 dx, dz, d;
+        if (!o || !o->prop || (o->state & PROPSTATE_DESTROYED)) continue;
+        dx = o->runtime_pos.x - c->prop->pos.x; dz = o->runtime_pos.z - c->prop->pos.z;
+        d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = k; }
+    }
+    return best;
+}
+
 static ObjectRecord *paneAt(s32 stockPd);
 
 /* Wall center from the two panes that face the bottling room, and the
@@ -2335,8 +2386,28 @@ static void cueFire(void)
     s32 i;
     hudmsgTopShow((char *)FE_LINE_FIRE);
     printf(FE ": tick %d Fire!\n", S.absT);
-    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) if (S.glass[i]) setAi(S.glass[i], kAiFireBond);
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+        ChrRecord *c = S.glass[i];
+        s32 slot = S.glassGoal[i] > 0 ? S.glassGoal[i] : i, k = glassPaneFor(c), pad;
+        const u8 *t = slot <= 6 ? kAiFireGlassK : kAiFireGlassS;
+        size_t n = slot <= 6 ? sizeof kAiFireGlassK : sizeof kAiFireGlassS;
+        if (!c) continue;
+        pad = (k >= 0 && S.pane[k]) ? (s32)S.pane[k]->pad : -1;
+        if (pad < 0) { setAi(c, kAiFireBond); continue; }
+        memcpy(s_aiGlass[i], t, n);
+        s_aiGlass[i][5] = (u8)((pad >> 8) & 0xff);   /* FE_T order: high byte first */
+        s_aiGlass[i][6] = (u8)(pad & 0xff);
+        S.paneTurn[i] = k;
+        setAi(c, s_aiGlass[i]);
+    }
     if (S.glass[0]) setAi(S.glass[0], kAiSleep);
+    /* the panes take real rounds from here: mortal, but no round breaks them before the 15 s mark */
+    for (i = 0; i < 3; i++) {
+        ObjectRecord *o = S.pane[i];
+        if (!o || !o->prop || (o->state & PROPSTATE_DESTROYED)) continue;
+        o->flags &= ~PROPFLAG_INVINCIBLE;
+        o->damage = o->maxdamage + 1.0e12f;
+    }
     S.fireOn = 1;
     S.fireTicks = 0;
 }
@@ -2360,6 +2431,13 @@ static void armPanes(void)
     }
 }
 
+/* after the glass: the squad goes back to the stock fire at Bond */
+static void afterBreak(void)
+{
+    s32 i;
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) if (alive(S.glass[i])) setAi(S.glass[i], kAiFireBond);
+}
+
 static void breakPanes(void)
 {
     s32 i, n = 0;
@@ -2374,6 +2452,7 @@ static void breakPanes(void)
     S.broken = 1;
     S.breakTicks = S.fireTicks;
     S.phase = PORT_ARK_FE_BROKEN;
+    afterBreak();
     printf(FE ": tick %d glass break: fire tick %d (%.2f s), %d panes, phase %s (package 3)\n",
            S.absT, S.breakTicks, S.breakTicks / 60.0f, n, phaseName(S.phase));
 }
@@ -2965,9 +3044,37 @@ static void tickGlass(s32 dt)
         if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS)
             chrGoToPad(a, FE_PAD(PORT_ARK_FE_PAD_ALEC), SPEED_RUN);
     }
-    if (S.fireOn) {
+    if (S.fireOn && !S.broken) {
+        s32 k, left = 0;
         S.fireTicks += dt;
-        if (S.fireTicks >= PORT_ARK_FE_GLASS_TICKS) breakPanes();
+        /* 15 s: the next round on each pane breaks it (stock objApplyDamage: damage <= maxdamage) */
+        if (S.fireTicks >= PORT_ARK_FE_GLASS_TICKS && !S.armBreak) {
+            S.armBreak = 1;
+            for (k = 0; k < 3; k++) {
+                ObjectRecord *o = S.pane[k];
+                if (o && o->prop && !(o->state & PROPSTATE_DESTROYED)) o->damage = o->maxdamage + 1.0f;
+            }
+            printf(FE ": tick %d fire tick %d: panes armed, the next round on each breaks it\n", S.absT, S.fireTicks);
+        }
+        for (k = 0; k < 3; k++) {
+            ObjectRecord *o = S.pane[k];
+            if (!o || !o->prop) continue;
+            if (o->state & PROPSTATE_DESTROYED) {
+                if (S.paneBrkT[k] <= 0) {
+                    S.paneBrkT[k] = S.fireTicks;
+                    printf(FE ": tick %d pane %d broke at fire tick %d (%.2f s) by %s, %d hits on it\n", S.absT, k,
+                           S.fireTicks, S.fireTicks / 60.0f, S.paneByShot[k] ? "a squad round" : "other damage", S.paneHit[k]);
+                }
+                continue;
+            }
+            left++;
+        }
+        if (!left) breakPanes();
+        else if (S.fireTicks >= PORT_ARK_FE_GLASS_TICKS + PORT_ARK_FE_GLASS_SAFETY) {
+            S.safetyN = left;
+            printf(FE ": tick %d safety break: %d pane(s) not hit within %d ticks of the mark\n", S.absT, left, PORT_ARK_FE_GLASS_SAFETY);
+            breakPanes();
+        }
     }
     facePanes();
 }
@@ -3366,4 +3473,139 @@ s32 portArkFacendStateText(char *buf, s32 cap)
              portArkFacendOurumovAlive(), portArkFacendStockExtras(), S.holdStock,
              S.phase == PORT_ARK_FE_SEALED && !chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT));
     return 1;
+}
+
+/* ------------------------------------------------------------------ v0.3.3 the volley at the glass
+ * chraction.c chrlvFireWeaponRelated, after the stock line test: a round of a glass-squad soldier while the
+ * volley runs. Every round is the soldier's own (stock fire anim, flash, sound, firing rate): its line goes to
+ * a jittered point on one of the three panes (rotating per round), the nearest pane box on that line is the hit
+ * (walls in between keep the stock end), and the hit does what a player round does on bulletproof glass
+ * (propobj.c objHit): the glass-hit sound and a glass bullet-hole decal on the pane (explosionCreateBulletImpact
+ * in the pane's model space), the spark, and the stock damage (chrobjMaybeDetonateObjectIfFlags via
+ * stanSavedColl_posData). The line ignores chrs: the squad shoots past each other; Bond and Alec are behind
+ * the glass (TARGET_PAD never runs the Bond-hit roll). 1 = the round was set here. */
+extern s32 portCav15ObjRay(const coord3d *a, const coord3d *d, f32 len, ObjectRecord *obj, f32 *tin);
+extern s32 portCav15BgRay(const coord3d *from, const coord3d *dir, f32 len, f32 *dist, s32 *room);
+extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
+extern void explosionCreateBulletImpact(struct coord3d *pos, struct coord3d *arg1, s16 impact_type, s16 room, PropRecord *prop, s8 model_render_pos_index, s8 room_clear_flag);
+extern void sub_GAME_7F064720(coord3d *pos);
+extern PropRecord *stanSavedColl_posData;
+#include "random.h"
+
+/* pane matrix: world_r = sum_c m[c][r] * local_c + pos_r; inverse rows I / det */
+static s32 paneBasis(ObjectRecord *o, f32 A[3][3], f32 I[3][3], f32 *det, f32 mn[3], f32 mx[3])
+{
+    struct ModelRoData_BoundingBoxRecord *bb;
+    s32 r, c;
+    if (!o || !o->model || !(bb = chrobjGetBboxFromObjectRecord(o))) return 0;
+    for (r = 0; r < 3; r++) for (c = 0; c < 3; c++) A[r][c] = o->mtx.m[c][r];
+    I[0][0] = A[1][1] * A[2][2] - A[1][2] * A[2][1]; I[0][1] = A[0][2] * A[2][1] - A[0][1] * A[2][2]; I[0][2] = A[0][1] * A[1][2] - A[0][2] * A[1][1];
+    I[1][0] = A[1][2] * A[2][0] - A[1][0] * A[2][2]; I[1][1] = A[0][0] * A[2][2] - A[0][2] * A[2][0]; I[1][2] = A[0][2] * A[1][0] - A[0][0] * A[1][2];
+    I[2][0] = A[1][0] * A[2][1] - A[1][1] * A[2][0]; I[2][1] = A[0][1] * A[2][0] - A[0][0] * A[2][1]; I[2][2] = A[0][0] * A[1][1] - A[0][1] * A[1][0];
+    *det = A[0][0] * I[0][0] + A[0][1] * I[1][0] + A[0][2] * I[2][0];
+    if (!(*det > 1e-12f || *det < -1e-12f)) return 0;
+    mn[0] = bb->Bounds.xmin; mx[0] = bb->Bounds.xmax; mn[1] = bb->Bounds.ymin; mx[1] = bb->Bounds.ymax;
+    mn[2] = bb->Bounds.zmin; mx[2] = bb->Bounds.zmax;
+    for (r = 0; r < 3; r++) if (mn[r] > mx[r]) { f32 t = mn[r]; mn[r] = mx[r]; mx[r] = t; }
+    return 1;
+}
+static s32 thinAxis(const f32 A[3][3], const f32 mn[3], const f32 mx[3])
+{   /* the axis with the smallest world extent */
+    s32 r, best = 0; f32 bw = 1e30f;
+    for (r = 0; r < 3; r++) {
+        f32 l = sqrtf(A[0][r] * A[0][r] + A[1][r] * A[1][r] + A[2][r] * A[2][r]) * (mx[r] - mn[r]);
+        if (l < bw) { bw = l; best = r; }
+    }
+    return best;
+}
+static f32 frand(void) { return (f32)(randomGetNext() % 10001u) / 10000.0f; }   /* 0..1 */
+
+s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d *end, StandTile **endstan, s32 item)
+{
+    s32 i, k, n, best = -1, thin, a0, a1, bgRoom = 0;
+    f32 A[3][3], I[3][3], det, mn[3], mx[3], loc[3], tin, bt = 1e30f, len, bgd;
+    coord3d aim, d, hit, lp, ln;
+    ObjectRecord *o;
+    (void)item;
+    if (!self || !from || !dir || !end || !S.fireOn || S.broken) return 0;
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) if (S.glass[i] == self) break;
+    if (i >= PORT_ARK_FE_N_GLASS) return 0;
+    S.shotN[i]++;
+    /* the pane for this round: his own pane two rounds in three, the others in turn */
+    k = -1;
+    for (n = 0; n < 3; n++) {
+        s32 c = (S.shotN[i] % 3) ? S.paneTurn[i] : (S.paneTurn[i] + 1 + (S.shotN[i] / 3) % 2) % 3;
+        c = (c + n) % 3;
+        if (S.pane[c] && S.pane[c]->prop && !(S.pane[c]->state & PROPSTATE_DESTROYED)) { k = c; break; }
+    }
+    if (k < 0 || !paneBasis(S.pane[k], A, I, &det, mn, mx)) { S.missNone++; return 0; }
+    o = S.pane[k];
+    thin = thinAxis(A, mn, mx);
+    a0 = (thin + 1) % 3; a1 = (thin + 2) % 3;
+    loc[thin] = 0.5f * (mn[thin] + mx[thin]);
+    loc[a0] = mn[a0] + (mx[a0] - mn[a0]) * (0.075f + 0.85f * frand());
+    loc[a1] = mn[a1] + (mx[a1] - mn[a1]) * (0.075f + 0.85f * frand());
+    aim.x = A[0][0] * loc[0] + A[0][1] * loc[1] + A[0][2] * loc[2] + o->runtime_pos.x;
+    aim.y = A[1][0] * loc[0] + A[1][1] * loc[1] + A[1][2] * loc[2] + o->runtime_pos.y;
+    aim.z = A[2][0] * loc[0] + A[2][1] * loc[1] + A[2][2] * loc[2] + o->runtime_pos.z;
+    d.x = aim.x - from->x; d.y = aim.y - from->y; d.z = aim.z - from->z;
+    len = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (len < 1.0f) { S.missNone++; return 0; }
+    d.x /= len; d.y /= len; d.z /= len;
+    *dir = d;
+    /* nearest intact pane on the line (a round for pane 2 can meet pane 1 first) */
+    for (n = 0; n < 3; n++) {
+        ObjectRecord *q = S.pane[n];
+        if (!q || !q->prop || (q->state & PROPSTATE_DESTROYED)) continue;
+        if (portCav15ObjRay(from, &d, len * 1.5f + 100.0f, q, &tin) == 1 && tin < bt) { bt = tin; best = n; }
+    }
+    if (best < 0) {   /* the box test missed (edge): the stock end along the new line */
+        S.missNone++;
+        end->x = from->x + d.x * len; end->y = from->y + d.y * len; end->z = from->z + d.z * len;
+        return 1;
+    }
+    if (portCav15BgRay(from, &d, bt, &bgd, &bgRoom) && bgRoom > 0 && bgd < bt - 1.0f) {
+        /* a wall / bench edge first: the round ends there like any other */
+        S.missBg++;
+        end->x = from->x + d.x * (bgd - 26.0f); end->y = from->y + d.y * (bgd - 26.0f); end->z = from->z + d.z * (bgd - 26.0f);
+        stanSavedColl_posData = NULL;
+        return 1;
+    }
+    o = S.pane[best];
+    if (!paneBasis(o, A, I, &det, mn, mx)) return 0;
+    thin = thinAxis(A, mn, mx);
+    hit.x = from->x + d.x * bt; hit.y = from->y + d.y * bt; hit.z = from->z + d.z * bt;
+    {   /* hit and normal in the pane's model space (node 0, as objHit's render_pos index) */
+        f32 w[3] = { hit.x - o->runtime_pos.x, hit.y - o->runtime_pos.y, hit.z - o->runtime_pos.z };
+        f32 v[3] = { d.x, d.y, d.z }, l[3], ld[3]; s32 r;
+        for (r = 0; r < 3; r++) {
+            l[r] = (I[r][0] * w[0] + I[r][1] * w[1] + I[r][2] * w[2]) / det;
+            ld[r] = (I[r][0] * v[0] + I[r][1] * v[1] + I[r][2] * v[2]) / det;
+        }
+        lp.x = l[0]; lp.y = l[1]; lp.z = l[2];
+        ln.x = ln.y = ln.z = 0.0f;
+        ln.f[thin] = ld[thin] > 0 ? -1.0f : 1.0f;   /* the face toward the shooter */
+    }
+    explosionCreateBulletImpact(&lp, &ln, (s16)(0x11 + randomGetNext() % 3), 1, o->prop, 0, 0);
+    sub_GAME_7F064720(&o->prop->pos);
+    S.decals++;
+    S.hitN[i]++;
+    S.paneHit[best]++;
+    if (S.armBreak && !S.paneByShot[best]) S.paneByShot[best] = 1;
+    end->x = hit.x - 26.0f * d.x; end->y = hit.y - 26.0f * d.y; end->z = hit.z - 26.0f * d.z;
+    if (endstan && self->prop) *endstan = self->prop->stan;
+    stanSavedColl_posData = o->prop;
+    return 1;
+}
+
+/* arkcheck: the volley counters */
+s32 portArkFacendVolley(s32 *shots, s32 *hits, s32 *paneHit, s32 *paneBrk, s32 *paneByShot, s32 *decals, s32 *missBg, s32 *safety)
+{
+    s32 i;
+    for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) { if (shots) shots[i] = S.shotN[i]; if (hits) hits[i] = S.hitN[i]; }
+    for (i = 0; i < 3; i++) { if (paneHit) paneHit[i] = S.paneHit[i]; if (paneBrk) paneBrk[i] = S.paneBrkT[i]; if (paneByShot) paneByShot[i] = S.paneByShot[i]; }
+    if (decals) *decals = S.decals;
+    if (missBg) *missBg = S.missBg;
+    if (safety) *safety = S.safetyN;
+    return S.fireOn;
 }
