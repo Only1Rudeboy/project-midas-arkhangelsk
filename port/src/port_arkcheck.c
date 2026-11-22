@@ -1299,6 +1299,7 @@ static void facendSpec(void)
             if (!ok) issue("facend: no floor inside the decoder door");
             K.wp = 1;
         }
+        if (!K.finMode && portArkFacendPhase() < PORT_ARK_FE_SEALED) portArkFacendTestOpenDoor();   /* keep it opening */
         if (portArkFacendPhase() >= PORT_ARK_FE_SEALED) {
             lg("facend: sealed, door_locked %d", portArkFacendDoorLocked());
             K.sub = 2; K.t = 0; K.wp = 0; return;
