@@ -1332,7 +1332,7 @@ static void finRealSpec(void)
             extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
             if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx + nx * 200.0f, cz + nz * 200.0f, 1);
         }
-        if (K.t % 15 == 0) { bondAuth(p); lg("finreal: walk t %d Bond %.1f %.1f %.1f room %d door open %.2f phase %d", K.t, p[0], p[1], p[2], bondRoom(), portArkFacendDoorOpenPos(), ph); }
+        if (K.t % 15 == 0 || K.t < 15) { bondAuth(p); lg("finreal: walk t %d Bond %.1f %.1f %.1f room %d door open %.2f phase %d theta %.1f err %.1f stick %d %d", K.t, p[0], p[1], p[2], bondRoom(), portArkFacendDoorOpenPos(), ph, g_CurrentPlayer->vv_theta, K.frErr, g_PortGotoStickX, g_PortGotoStickY); }
         bondAuth(p);
         if ((ph >= PORT_ARK_FE_SEALED && K.t > 50) || K.t > 8 * TPS) {
             g_PortGotoActive = 0; g_PortGotoStickY = 0;
