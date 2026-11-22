@@ -431,9 +431,9 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
         DM.armedX = 1;
         if (DM.st == DM_BEATWAIT) { DM.st = DM_IDLE; request(DM_FACX, "hostage before the beat started"); }
         else {
-            s32 t3 = musicTrack3GetTicks(), in = t3 >= 0 ? t3 % DM_BEAT_LOOP : 0;
+            s32 t3 = musicTrack3GetTicks(), rel = t3 >= 0 ? t3 - DM.beatLast : 0, in = rel % DM_BEAT_LOOP;
             s32 nb = ((in / DM_BAR_TICKS) + 1) * DM_BAR_TICKS, remain = nb - in;
-            DM.beatNext = t3 >= 0 ? t3 / DM_BAR_TICKS : -1;   /* the bar we are in; hand off when it changes */
+            DM.beatNext = t3 >= 0 ? rel / DM_BAR_TICKS : -1;   /* the bar we are in; hand off when it changes */
             DM.waitLeft = (s32)((f32)remain * 60.0f * 60.0f / (384.0f * 135.0f) + 0.5f); if (DM.waitLeft < 1) DM.waitLeft = 1;
             DM.st = DM_BEATOUT;
             printf(ARK ": music: finale: Ourumov takes Alec hostage -> Facility X at the next beat downbeat (beat ticks %d, next %d, ~%d game ticks)\n", in, nb, DM.waitLeft);
@@ -476,7 +476,7 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
             printf(ARK ": music: finale beat running %.1f s, Track 3 ticks %d, loops %d, vol3=%u\n", DM.beatT / 60.0f, t3, DM.beatLoops, (unsigned)musicTrack3GetVolume());
         if (DM.st == DM_BEATOUT) {
             DM.waitLeft -= dt;
-            if ((t3 >= 0 && DM.beatNext >= 0 && t3 / DM_BAR_TICKS != DM.beatNext) || DM.waitLeft <= 0) beatToX();
+            if ((t3 >= 0 && DM.beatNext >= 0 && (t3 - DM.beatLast) / DM_BAR_TICKS != DM.beatNext) || DM.waitLeft <= 0) beatToX();
         }
     } else if (DM.st == DM_BRIDGE) {
         DM.bridgeLeft -= dt;
