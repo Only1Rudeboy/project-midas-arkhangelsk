@@ -1359,7 +1359,10 @@ static void finRealSpec(void)
                 side = (b[0] - cx) * nx + (b[2] - cz) * nz;
                 lat = -(b[0] - cx) * nz + (b[2] - cz) * nx;
                 if (portArkFacendDoorOpenPos() < 0.6f) { frSteer(cx, cz, 0); return; }   /* a player waits for the door */
-                if (side < -4.0f && fabsf(lat) > 4.0f) frSteer(cx - nx * 8.0f, cz - nz * 8.0f, 1);   /* onto the axis first */
+                if (side < 4.0f && fabsf(lat) > 4.0f) {   /* off the axis (pushed while the door opened): back out onto it first */
+                    if (!K.wp) { K.wp = 1; lg("finreal: Bond %.1f off the door axis (side %.1f), stepping back onto it", lat, side); }
+                    frSteer(cx - nx * 30.0f, cz - nz * 30.0f, 1);
+                }
                 else frSteer(cx + nx * 200.0f, cz + nz * 200.0f, 1);
             }
         }
