@@ -1072,7 +1072,8 @@ void portArkRtTick(void)
     if (R.layer >= 2 && R.st == RT_WALK) arkArrive(2);   /* also a start / teleport inside the Facility */
     if (R.layer == 3 && !R.done[3]) { R.done[3] = 1; printf(ARK ": Runway reached through the shared door\n"); arkArrive(2); arkArrive(3); }
     {   /* shared door 57/58: KEEPOPEN, except locked from alec_caught until barrels_landed */
-        s32 lock = portArkSceneDoorsLocked();
+        extern s32 portArkFacendHoldExits(void);
+        s32 lock = portArkSceneDoorsLocked() || portArkFacendHoldExits();
         for (s32 k = 0; k < 2; k++) {
             DoorRecord *d = door(kArksExitDoors[k]);
             if (!d || !d->prop) continue;

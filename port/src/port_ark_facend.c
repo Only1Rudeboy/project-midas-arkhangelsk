@@ -250,7 +250,9 @@ static struct {
     s32 alarmOff;
     ChrRecord *gal[2];
     ChrRecord *level[384];   /* chrs already in the level before we spawn any */
+    s16 levelNum[384];       /* v0.3.3c: their chrnum - a freed slot (a corpse that faded) is reused by later spawns */
     s32 nLevel, snapped;
+    s32 galVoid[2], galWhy[2], galTimeout;
     ChrRecord *glass[PORT_ARK_FE_N_GLASS];
     coord3d glassPos[PORT_ARK_FE_N_GLASS]; /* the slot he is walking to */
     s32 glassPad[PORT_ARK_FE_N_GLASS];     /* stock pad he was released on */
@@ -799,13 +801,13 @@ static void snapLevel(void)
     S.snapped = 1;
     S.nLevel = 0;
     for (i = 0; i < g_NumChrSlots && S.nLevel < (s32)(sizeof S.level / sizeof S.level[0]); i++)
-        if (g_ChrSlots[i].model) S.level[S.nLevel++] = &g_ChrSlots[i];
+        if (g_ChrSlots[i].model) { S.levelNum[S.nLevel] = g_ChrSlots[i].chrnum; S.level[S.nLevel++] = &g_ChrSlots[i]; }
 }
 
 static s32 wasHere(ChrRecord *c)
 {
     s32 i;
-    for (i = 0; i < S.nLevel; i++) if (S.level[i] == c) return 1;
+    for (i = 0; i < S.nLevel; i++) if (S.level[i] == c && (getenv("GE_FE_OLDHERE") || S.levelNum[i] == c->chrnum)) return 1;
     return 0;
 }
 
@@ -2626,9 +2628,33 @@ static void tickGallery(s32 dt)
                 else printf(FE ": gallery filler %d did not spawn (free slots %d)\n", i, chrGetNumFree());
             } else if (s && !s->model && S.galT == 180)
                 printf(FE ": tick %d gallery chr 0x%02x exists but has no model yet\n", S.absT, num);
+            else if (s && s->model && wasHere(s) && !S.galWhy[i]) {
+                S.galWhy[i] = 1;
+                printf(FE ": tick %d gallery chr 0x%02x counts as a level chr (slot and id already there before the event)\n", S.absT, num);
+            }
             c = S.gal[i];
         }
-        if (!c) continue;
+        if (!c && !S.galVoid[i] && !S.galSkip && S.galT >= 300) {
+            /* v0.3.3c: never let a missing gallery soldier stall the finale */
+            S.galVoid[i] = 1;
+            S.galKilled[i] = 1;
+            S.galN++;
+            S.galDeathN++;
+            printf(FE ": tick %d gallery soldier %d never claimed (chr 0x%02x %s), counted as done\n", S.absT, i,
+                   (s32)(i ? FE_GAL_CHR1 : FE_GAL_CHR0), chrFindByLiteralId(i ? FE_GAL_CHR1 : FE_GAL_CHR0) ? "present" : "absent");
+        }
+        if (!c) { if (S.galVoid[i]) dead++; continue; }
+        if (!S.galKilled[i] && alive(c) && !S.galSkip && S.galT >= 45 * 60) {
+            /* v0.3.3c: a soldier nobody can reach (stuck off the landing, out of every line of fire) */
+            coord3d dir; dir.x = 0; dir.y = 0; dir.z = 1;
+            if (!S.galTimeout) printf(FE ": tick %d gallery timeout: soldier %d still alive after 45 s, he falls\n", S.absT, i);
+            S.galTimeout = 1;
+            c->chrflags &= ~CHRFLAG_INVINCIBLE;
+            if (c->maxdamage < 1.0f) c->maxdamage = 8.0f;
+            c->damage = c->maxdamage;
+            if (c->actiontype != ACT_DIE && c->actiontype != ACT_DEAD && c->actiontype != ACT_PREARGH)
+                handles_shot_actors(c, HIT_CHEST, &dir, ITEM_WPPK, 0);
+        }
         if (!S.galKilled[i] && alive(c) && !S.galSkip) {
             c->chrflags &= ~CHRFLAG_INVINCIBLE;
             c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
@@ -3209,6 +3235,12 @@ void portArkFacendAlarmHold(void)
 }
 
 s32 portArkFacendPhase(void) { return S.phase; }
+/* v0.3.3c: the bottling room's exits (shared door 57/58 to the Runway) stay shut from the seal until the glass is down */
+ChrRecord *portArkFacendGalleryChr(s32 i) { return (i >= 0 && i < 2) ? S.gal[i] : NULL; }
+s32 portArkFacendHoldExits(void)
+{
+    return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_SEALED && S.phase < PORT_ARK_FE_BROKEN;
+}
 s32 portArkFacendDoorLocked(void)
 {
     DoorRecord *d = decoderDoor();

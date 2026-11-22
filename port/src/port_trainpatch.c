@@ -2927,6 +2927,7 @@ static void tpKeyTick(s32 logon, s32 frame)
 s32 g_PortTrainFire;
 s32 g_ArkShotDiag;   /* Arkhangelsk laser diagnostics (chrprop.c / propobj.c, GE_ARK_SHOTDIAG) */
 s32 g_PortTrainUse;
+s32 g_PortTrainA;   /* v0.3.3c harness: A (next weapon) */
 extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY;
 static s32 s_dState, s_dTick, s_dWait;
 static s32 s_tpFlow = -2, s_tpFlowWalk, s_tpFlowShut;   /* v4h GE_TRAINV4H_FLOW */

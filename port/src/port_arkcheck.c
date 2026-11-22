@@ -110,7 +110,7 @@ static struct {
     s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
-    f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI;
+    f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed;
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -199,6 +199,7 @@ void portArkCheckInit(int argc, char **argv)
         for (s32 i = 1; argv && i < argc; i++) if (argv[i] && !strcmp(argv[i], "--ark-spawn-finale") && K.facend && !K.finMode) K.finMode = 2; }
     {   const char *s = getenv("GE_ARK_FINALREAL"); K.finReal = (s && s[0] && s[0] != '0');
         if (K.finReal) {
+            { const char *e = getenv("GE_ARK_FINREAL_SHOOT"); K.frShoot = (e && e[0] && e[0] != '0'); }
             if (K.facend) issue("finreal: GE_ARK_FACEND / GE_ARK_FINALECON must not be set for the real-input spec");
             K.facend = 0; K.finMode = 0;
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
@@ -1319,6 +1320,17 @@ static void finRealSpec(void)
     switch (K.sub) {
     case 0:
         if (K.t < 60) return;
+        {   /* a player has killed guards on the way and their corpses faded: those chr slots are free again and
+             * the stock spawns reuse them (v0.3.3c: the gallery soldier in a reused slot was taken for a level chr) */
+            s32 i, n = 0;
+            for (i = 0; i < g_NumChrSlots && n < 12; i++) {
+                ChrRecord *c = &g_ChrSlots[i];
+                if (!c->model || !c->prop || !c->prop->stan || c->prop->stan->room > 136) continue;   /* Dam guards only */
+                c->hidden |= CHRHIDDEN_REMOVE; n++;
+            }
+            K.frFreed = n;
+            lg("finreal: %d Dam guard slots freed (as when their corpses fade)", n);
+        }
         lg("finreal: typed ark_finale into the console");
         portConsoleRunLine("ark_finale");
         K.sub = 1; K.t = 0; return;
@@ -1379,6 +1391,23 @@ static void finRealSpec(void)
         }
         return;
     case 4:   /* stand; Alec comes, talks, Fate, gallery, glass */
+        if (K.frShoot && ph == PORT_ARK_FE_GALLERY) {   /* variant: Bond shoots the gallery soldiers himself */
+            extern ChrRecord *portArkFacendGalleryChr(s32 i);
+            extern s32 g_PortTrainA;
+            ChrRecord *g = NULL; s32 gi;
+            for (gi = 1; gi >= 0 && !g; gi--) { ChrRecord *c = portArkFacendGalleryChr(gi); if (c && c->prop && c->model && !chrIsDead(c)) g = c; }
+            if (getCurrentPlayerWeaponId(GUNRIGHT) == ITEM_DOORDECODER || getCurrentPlayerWeaponId(GUNRIGHT) == ITEM_UNARMED) {
+                g_PortTrainA = (K.t % 40) < 3; g_PortTrainFire = 0;   /* A: next weapon */
+            } else {
+                g_PortTrainA = 0;
+                if (!K.frShot) { K.frShot = 1; lg("finreal: weapon %d drawn (A), shooting at the gallery", (s32)getCurrentPlayerWeaponId(GUNRIGHT)); }
+                if (g) {
+                    f32 s = SC();
+                    face(g->prop->pos.x / s, g->prop->pos.y / s + 10.0f, g->prop->pos.z / s);
+                    g_PortTrainFire = (K.t % 8) < 4;
+                } else g_PortTrainFire = 0;
+            }
+        } else if (K.frShoot) { extern s32 g_PortTrainA; g_PortTrainA = 0; g_PortTrainFire = 0; }
         if (ph >= PORT_ARK_FE_BROKEN) { lg("finreal: glass broken at t %d", K.t); K.sub = 5; K.t = 0; return; }
         if (!K.frGal && K.t > 90 * TPS) { issue("finreal: no gallery wave 90 s after the seal (phase %d)", ph); finish("finreal gallery"); return; }
         if (K.t > 240 * TPS) { issue("finreal: glass not broken 240 s after the seal (phase %d)", ph); finish("finreal glass"); return; }

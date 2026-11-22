@@ -7714,6 +7714,7 @@ void portInputPadMerge(s32 idx, OSContPad *pad)
                 if (idx == 0 && g_PortTrainFire) pad->button |= Z_TRIG;
                 { extern s32 g_PortTrainUse; if (idx == 0 && g_PortTrainUse) pad->button |= B_BUTTON; }
                 { extern s32 g_PortTrainStart; if (idx == 0 && g_PortTrainStart) pad->button |= START_BUTTON; }
+                { extern s32 g_PortTrainA; if (idx == 0 && g_PortTrainA) pad->button |= A_BUTTON; }
                 if (idx == 0 && g_PortGotoActive && getenv("GE_TRAINV1_LOG")) { static int n; if ((n++ % 120) == 0) fprintf(stderr, "trainv1pad sx=%d sy=%d b=%04x\n", pad->stick_x, pad->stick_y, pad->button); }
             }
         }
