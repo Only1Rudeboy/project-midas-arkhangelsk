@@ -1378,7 +1378,7 @@ static s32 mineHarness(void)
     extern s32 portTimedMineHarnessBeeps(f32 *first, f32 *last);
     s32 r, st, n; f32 b1, bl;
     if (on < 0) { e = getenv("GE_ARK_MINE"); on = (e && e[0] && e[0] != '0') ? 1 : 0; }
-    if (!on) return 0;
+    if (!on || K.facend) return 0;   /* the facility-ending spec owns the run */
     if (phase >= 9) return 1;
     g_PlayerInvincible = 1;
     if (g_ClockTimer > 0) t += g_ClockTimer;
