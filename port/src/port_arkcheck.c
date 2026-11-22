@@ -106,6 +106,7 @@ static struct {
     s32 wsw, t2, skipLogged, wsRound, wsIdx, wsN, wsList[64], wsFail0, wsChecked; f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
     s32 demoFirst, demoDone, titleIdle;   /* v0.3.1.2 GE_ARK_DEMOFIRST */
     s32 facend;   /* GE_ARK_FACEND: package 1 spec (007) */
+    f32 probe[8];
     s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
 } K;
@@ -1193,7 +1194,32 @@ static void finaleStart(void)
                    dx, dy, dz, sqrtf((dx - a[0]) * (dx - a[0]) + (dz - a[2]) * (dz - a[2])), want, g_CurrentPlayer->vv_theta);
             } }
         shot("finale_start");
+        {   extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+            f32 cx, cy, cz, nx, nz, hw, fi, fo; s32 ri, ro;
+            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
+                lg("finale probe: real door centre %.1f %.1f %.1f normal %.2f %.2f half width %.1f, floor in %.1f room %d, out %.1f room %d",
+                   cx, cy, cz, nx, nz, hw, fi, ri, fo, ro);
+                K.probe[0] = cx; K.probe[1] = cy; K.probe[2] = cz; K.probe[3] = nx; K.probe[4] = nz; K.probe[5] = fi; K.probe[6] = fo;
+                K.wp = 50; K.t = 0; return;
+            }
+        }
         K.wp = 2; K.t = 0; return;
+    }
+    if (K.wp >= 50 && K.wp < 54) {   /* probe stills: outside facing the door, inside facing out, then back */
+        f32 cx = K.probe[0], cy = K.probe[1], cz = K.probe[2], nx = K.probe[3], nz = K.probe[4];
+        static const f32 kd[3] = { -60, 60, -40 };
+        s32 k = K.wp - 50;
+        if (K.t < 2) return;
+        if (k < 3) {
+            f32 fl = (kd[k] > 0 ? K.probe[5] : K.probe[6]);
+            if (!placeAt(cx + nx * kd[k], fl + 40.0f, cz + nz * kd[k], NULL)) lg("finale probe: no floor at %.0f", kd[k]);
+            face(cx, cy, cz);
+            if (k < 2) shot(k == 0 ? "probe_door_outside" : "probe_door_inside");
+            else { bondAuth(p); lg("finale probe: Bond back outside the real door at %.1f %.1f %.1f room %d", p[0], p[1], p[2], bondRoom()); }
+            K.wp++; K.t = 0;
+            if (K.wp == 53) K.wp = 2;
+        }
+        return;
     }
     if (K.wp == 2) {   /* the stock decoder (ai_48): fire it at the door (Z, as the player does), ~3 s, the door opens */
         extern s32 g_PortTrainFire;

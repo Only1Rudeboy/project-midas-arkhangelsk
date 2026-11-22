@@ -3708,3 +3708,36 @@ f32 portArkFacendDoorOpenPos(void)
     DoorRecord *d = decoderDoor();
     return d ? d->openPosition : -1.0f;
 }
+/* v0.3.3 probe: the real decoder door (the tag door ai_48 opens): its box centre, the horizontal normal of its
+ * thin axis (pointing toward Alec's pad), half width, and the floor on each side 24 auth out. Auth units. */
+s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut)
+{
+    DoorRecord *d = decoderDoor();
+    ObjectRecord *o = (ObjectRecord *)d;
+    PadRecord *al = padAt(PORT_ARK_FE_PAD_ALEC);
+    f32 A[3][3], I[3][3], det, mn[3], mx[3], c[3], w[3], q = sc(), n0, n2, l, best = 0;
+    s32 thin, r, wide = 0;
+    if (!d || !d->prop || !paneBasis(o, A, I, &det, mn, mx)) return 0;
+    for (r = 0; r < 3; r++) c[r] = 0.5f * (mn[r] + mx[r]);
+    for (r = 0; r < 3; r++) w[r] = A[r][0] * c[0] + A[r][1] * c[1] + A[r][2] * c[2];
+    w[0] += o->runtime_pos.x; w[1] += o->runtime_pos.y; w[2] += o->runtime_pos.z;
+    thin = thinAxis(A, mn, mx);
+    n0 = A[0][thin]; n2 = A[2][thin]; l = sqrtf(n0 * n0 + n2 * n2);
+    if (l < 1e-6f) return 0;
+    n0 /= l; n2 /= l;
+    if (al && ((al->pos.x - w[0]) * n0 + (al->pos.z - w[2]) * n2) < 0) { n0 = -n0; n2 = -n2; }
+    for (r = 0; r < 3; r++) if (r != thin) {
+        f32 e = sqrtf(A[0][r] * A[0][r] + A[2][r] * A[2][r]) * (mx[r] - mn[r]);
+        if (e > best) { best = e; wide = r; }
+    }
+    (void)wide;
+    if (cx) *cx = w[0] / q;
+    if (cy) *cy = w[1] / q;
+    if (cz) *cz = w[2] / q;
+    if (nx) *nx = n0;
+    if (nz) *nz = n2;
+    if (halfW) *halfW = 0.5f * best / q;
+    if (floorIn) { f32 f = 0; s32 rm = -1; floorNear(w[0] / q + n0 * 24.0f, w[2] / q + n2 * 24.0f, w[1] / q, &f, &rm); *floorIn = f; if (roomIn) *roomIn = rm; }
+    if (floorOut) { f32 f = 0; s32 rm = -1; floorNear(w[0] / q - n0 * 24.0f, w[2] / q - n2 * 24.0f, w[1] / q, &f, &rm); *floorOut = f; if (roomOut) *roomOut = rm; }
+    return 1;
+}
