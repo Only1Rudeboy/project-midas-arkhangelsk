@@ -1303,6 +1303,11 @@ static void facendSpec(void)
             lg("facend: sealed, door_locked %d", portArkFacendDoorLocked());
             K.sub = 2; K.t = 0; K.wp = 0; return;
         }
+        if (K.t % 30 == 1) {   /* v0.3.3 diagnostics for the crossing */
+            extern f32 portArkFacendDoorOpenPos(void);
+            f32 bp4[3]; bondAuth(bp4);
+            lg("facend: crossing t %d Bond %.1f %.1f %.1f room %d, door open %.2f", K.t, bp4[0], bp4[1], bp4[2], bondRoom(), portArkFacendDoorOpenPos());
+        }
         if (K.t > 5 * TPS) {
             issue("facend: crossing the decoder door did not seal it");
             finish("facend seal");
