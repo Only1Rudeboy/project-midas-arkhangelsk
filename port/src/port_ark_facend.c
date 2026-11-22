@@ -343,6 +343,18 @@ static DoorRecord *decoderDoor(void)
     return NULL;
 }
 
+/* v0.3.3: the decoder door's own frame (auth): box centre, floor, the horizontal normal of its thin axis toward
+ * Alec's pad (the bottling side). Stock pad 121 sits on the bottling floor ~460 auth from the door (the door is
+ * on the catwalk level); the seal, the corridor spot and the harness step use this frame. */
+s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+static s32 doorFrame(f32 *x, f32 *floorY, f32 *z, f32 *nx, f32 *nz)
+{
+    f32 cy, fo = 0, fi = 0; s32 ri = -1, ro = -1;
+    if (!portArkFacendRealDoor(x, &cy, z, nx, nz, NULL, &fi, &fo, &ri, &ro)) return 0;
+    if (floorY) *floorY = (ro >= 0) ? fo : (ri >= 0 ? fi : cy - 32.0f);
+    return 1;
+}
+
 static void forceShut(DoorRecord *d)
 {
     DoorRecord *s;
@@ -411,8 +423,7 @@ static s32 circleOk(f32 x, f32 z, f32 feet)
 s32 portArkFacendOutsideAuth(f32 *ox, f32 *oy, f32 *oz, f32 *yaw)
 {
     PadRecord *door = padAt(PORT_ARK_FE_PAD_DOOR);
-    PadRecord *al = padAt(PORT_ARK_FE_PAD_ALEC);
-    f32 s, lx, lz, len, into, doorX, doorY, doorZ;
+    f32 s, lx, lz, into, doorX, doorY, doorZ;
     f32 bestX = 0, bestZ = 0, bestF = 0;
     s32 pass, di, si, sideHit = 0, clear = 0, room = -1;
     /* 36 auth is past watchDoor's 20-auth threshold; 96 is inside its 220-auth near test. */
@@ -421,21 +432,9 @@ s32 portArkFacendOutsideAuth(f32 *ox, f32 *oy, f32 *oz, f32 *yaw)
     if (!door) return 0;
     s = sc();
     if (s < 0.01f) return 0;
-    doorX = door->pos.x / s;
-    doorY = door->pos.y / s;
-    doorZ = door->pos.z / s;
-    lx = door->look.x;
-    lz = door->look.z;
-    len = sqrtf(lx * lx + lz * lz);
-    if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
-    lx /= len;
-    lz /= len;
-    /* Alec's pad is in the bottling room. The corridor is the other way, whichever
-     * way the door look actually points. */
-    if (al) {
-        f32 dx = al->pos.x / s - doorX, dz = al->pos.z / s - doorZ;
-        into = dx * lx + dz * lz;
-    } else into = 1.0f;
+    /* v0.3.3: the real decoder door (catwalk level), its normal already points to the bottling side */
+    if (!doorFrame(&doorX, &doorY, &doorZ, &lx, &lz)) return 0;
+    into = 1.0f;
     for (pass = 0; pass < 2 && !sideHit; pass++) {
         /* pass 0 is away from Alec (the corridor). pass 1 only if that side has no floor. */
         f32 sgn = (pass == 0 ? -1.0f : 1.0f) * (into >= 0.0f ? 1.0f : -1.0f);
@@ -2468,21 +2467,22 @@ static void watchDoor(void)
     f32 s, lx, lz, len, dx, dz, side, dist, th, nearR;
     s32 wasNear;
     if (S.phase != PORT_ARK_FE_IDLE || !d || !g_CurrentPlayer || !(bp = g_CurrentPlayer->prop)) return;
-    pd = padAt(PORT_ARK_FE_PAD_DOOR);
-    if (!pd) return;
     s = sc();
-    lx = pd->look.x; lz = pd->look.z;
-    len = sqrtf(lx * lx + lz * lz);
-    if (len < 0.001f) { lx = 1.0f; lz = 0.0f; len = 1.0f; }
-    lx /= len; lz /= len;
-    dx = bp->pos.x - pd->pos.x;
-    dz = bp->pos.z - pd->pos.z;
-    side = dx * lx + dz * lz;
-    dist = sqrtf(dx * dx + dz * dz);
-    th = 20.0f * s;
-    nearR = 220.0f * s;
-    wasNear = S.near;
-    S.near = dist < nearR;
+    {   /* v0.3.3: the door's own frame - Bond walking through the real decoder door seals it */
+        f32 cx, cz, fy, nx, nz;
+        if (!doorFrame(&cx, &fy, &cz, &nx, &nz)) return;
+        (void)pd; (void)len;
+        lx = nx; lz = nz;
+        dx = bp->pos.x - cx * s;
+        dz = bp->pos.z - cz * s;
+        side = dx * lx + dz * lz;
+        dist = sqrtf(dx * dx + dz * dz);
+        th = 20.0f * s;
+        nearR = 220.0f * s;
+        wasNear = S.near;
+        S.near = dist < nearR && fabsf(g_CurrentPlayer->field_70 / s - fy) < 60.0f
+              && fabsf(-dx * lz + dz * lx) < 80.0f * s;   /* the door's storey, in front of the doorway */
+    }
     if (wasNear && S.hadSide && S.prevSide < -th && side > th
         && (d->openstate == DOORSTATE_OPENING || d->openPosition > 0.05f))
         seal(d);
@@ -3452,6 +3452,17 @@ s32 portArkFacendTestOpenDoor(void)
 s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz)
 {
     PadRecord *pd = padAt(PORT_ARK_FE_PAD_DOOR);
+    {   /* v0.3.3: the real door: centre, its floor, the normal into the bottling room */
+        f32 cx, fy, cz, nx, nz;
+        if (doorFrame(&cx, &fy, &cz, &nx, &nz)) {
+            if (x) *x = cx;
+            if (y) *y = fy;
+            if (z) *z = cz;
+            if (lx) *lx = nx;
+            if (lz) *lz = nz;
+            return 1;
+        }
+    }
     f32 s, len;
     if (!pd) return 0;
     s = sc();
@@ -3683,18 +3694,7 @@ s32 portArkFacendFinaleState(const char *why)
                            al ? al->pos.x / q : 0, al ? al->pos.y / q : 0, al ? al->pos.z / q : 0,
                            g_CurrentPlayer->prop->pos.x / q, g_CurrentPlayer->field_70 / q, g_CurrentPlayer->prop->pos.z / q,
                            g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1);
-                    {   s32 i2; f32 q2 = sc();
-                        printf(FE ": %s: tag door pad %d, door %p\n", why, (s32)d->pad, (void *)d);
-                        for (i2 = 0; i2 < 1200; i2++) {
-                            ObjectRecord *o2 = (ObjectRecord *)setupGetPtrToCommandByIndex(i2);
-                            f32 ex, ez;
-                            if (!o2 || o2->type != PROPDEF_DOOR || !propInPool(o2->prop) || !pd) continue;
-                            ex = (o2->prop->pos.x - pd->pos.x) / q2; ez = (o2->prop->pos.z - pd->pos.z) / q2;
-                            if (ex * ex + ez * ez < 600.0f * 600.0f)
-                                printf(FE ": %s: door pd %d pad %d at %.1f %.1f %.1f (%.0f auth from pad 121) open %.2f keyflags %x%s\n", why, i2, (s32)o2->pad,
-                                       o2->prop->pos.x / q2, o2->prop->pos.y / q2, o2->prop->pos.z / q2, sqrtf(ex * ex + ez * ez),
-                                       ((DoorRecord *)o2)->openPosition, (u32)((DoorRecord *)o2)->keyflags, (DoorRecord *)o2 == d ? " <- tag door" : "");
-                        } } }
+                    }
             }
         }
     }

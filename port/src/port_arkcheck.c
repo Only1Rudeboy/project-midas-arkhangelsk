@@ -1207,14 +1207,14 @@ static void finaleStart(void)
     }
     if (K.wp >= 50 && K.wp < 54) {   /* probe stills: outside facing the door, inside facing out, then back */
         f32 cx = K.probe[0], cy = K.probe[1], cz = K.probe[2], nx = K.probe[3], nz = K.probe[4];
-        static const f32 kd[3] = { -60, 60, -40 };
+        static const f32 kd[3] = { -60, -50, -40 };   /* outside only: an inside step would start Alec's dialog */
         s32 k = K.wp - 50;
         if (K.t < 2) return;
         if (k < 3) {
             f32 fl = (kd[k] > 0 ? K.probe[5] : K.probe[6]);
             if (!placeAt(cx + nx * kd[k], fl + 40.0f, cz + nz * kd[k], NULL)) lg("finale probe: no floor at %.0f", kd[k]);
             face(cx, cy, cz);
-            if (k < 2) shot(k == 0 ? "probe_door_outside" : "probe_door_inside");
+            if (k == 0) shot("probe_door_outside");
             else { bondAuth(p); lg("finale probe: Bond back outside the real door at %.1f %.1f %.1f room %d", p[0], p[1], p[2], bondRoom()); }
             K.wp++; K.t = 0;
             if (K.wp == 53) K.wp = 2;
@@ -1286,8 +1286,14 @@ static void facendSpec(void)
         if (!K.wp) {
             s32 ok = 0;
             if (portArkFacendDoorAuth(&x, &y, &z, &lx, &lz)) {
-                if (placeAt(x + lx * 70.0f, y + 40.0f, z + lz * 70.0f, NULL)) ok = 1;
-                else if (placeAt(x + lx * 130.0f, y + 40.0f, z + lz * 130.0f, NULL)) ok = 1;
+                /* v0.3.3: the real door is on the catwalk level: a step onto the catwalk, not down to the floor */
+                static const f32 kIn[3] = { 32.0f, 44.0f, 56.0f };
+                for (s32 q = 0; q < 3 && !ok; q++) {
+                    f32 bp3[3];
+                    if (!placeAt(x + lx * kIn[q], y + 30.0f, z + lz * kIn[q], NULL)) continue;
+                    bondAuth(bp3);
+                    if (fabsf(bp3[1] - y) < 20.0f) ok = 1;
+                }
             }
             if (!ok) issue("facend: no floor inside the decoder door");
             K.wp = 1;
