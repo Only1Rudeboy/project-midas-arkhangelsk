@@ -1301,13 +1301,13 @@ static void finRealSpec(void)
         return;
     case 3:   /* stick forward through the doorway */
         {   /* steer like a player: first onto the door axis outside, then straight in */
-            f32 cx, cy, cz, nx, nz, b[3], t[3], want, err, side;
-            extern s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz);
-            if (portArkFacendDoorAuth(&cx, &cy, &cz, &nx, &nz)) {
+            f32 cx, cy, cz, nx, nz, b[3], t[3], want, err, side, hw, fi, fo; s32 ri, ro;
+            extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
                 bondAuth(b); b[1] = 0;
                 side = (b[0] - cx) * nx + (b[2] - cz) * nz;
                 if (!K.wp && fabsf(-(b[0] - cx) * nz + (b[2] - cz) * nx) < 4.0f) K.wp = 1;
-                if (!K.wp && side > -15.0f) K.wp = 0;
+                (void)side;
                 t[0] = cx + nx * (K.wp ? 160.0f : -30.0f); t[1] = 0; t[2] = cz + nz * (K.wp ? 160.0f : -30.0f);
                 if (!K.wp && sqrtf((t[0] - b[0]) * (t[0] - b[0]) + (t[2] - b[2]) * (t[2] - b[2])) < 4.0f) K.wp = 1;
                 want = b3cYawTo(b, t);
