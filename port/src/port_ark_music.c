@@ -35,6 +35,8 @@ enum { DM_IDLE = 0, DM_WAIT = 1, DM_BRIDGE = 2, DM_BEATWAIT = 3, DM_BEAT = 4, DM
 #define DM_BEAT_FILE "ark_wait_loop.bin"
 #define DM_BEAT_LOOP 6144   /* 4 bars at 135 BPM, 7.11 s, loop 0..6144 */
 extern s32 portArkFacendMusicHold(void);
+extern s32 portArkFacendMusicCue(void);
+static s32 s_leaveRun;   /* door 57/58 crossed while the beat holds the score */
 extern s32 portArkFacendHostage(void);
 extern s32 musicTrack3GetTicks(void);
 
@@ -165,7 +167,7 @@ static void request(s32 target, const char *why)
     s32 ticks, bar, var, n;
     const char *file;
     if (!portArkLive() || target <= DM.phase || target > DM_RUN) return;
-    if (target == DM_FACX && portArkFacendMusicHold() && !portArkFacendHostage()) {
+    if (target == DM_FACX && portArkFacendMusicHold() && !portArkFacendHostage() && !s_leaveRun) {
         printf(ARK ": music: Facility X held (%s): the finale plays the beat until Ourumov takes Alec hostage\n", why);
         return;
     }
@@ -312,7 +314,7 @@ s32 portArkMusicSlot(s32 slot)
 s32 portArkMusicStockX(void) { return s_stockX; }   /* v0.3 arkcheck */
 void portArkMusicReset(void)
 {
-    memset(&DM, 0, sizeof DM); s_stockX = 0;
+    memset(&DM, 0, sizeof DM); s_stockX = 0; s_leaveRun = 0;
     DM.phase = DM_DAM;
 }
 
@@ -332,6 +334,11 @@ void portArkMusicNotifyLayer(s32 layer)
      * layer any more (v0.2.8): the layer flips to Facility as soon as stan enters shaft 1,
      * a few units under the plate. Only the drop trigger in portArkMusicTick arms it. */
     if (!portArkLive()) return;
+    if (layer == 3 && DM.phase == DM_FAC && portArkFacendMusicHold() && !s_leaveRun) {
+        s_leaveRun = 1;   /* leaving for the Runway without a hostage moment: out of the beat via Facility X */
+        printf(ARK ": music: door 57/58 while the finale holds the score - Facility X on the next beat downbeat, Runway after it\n");
+        return;
+    }
     if (layer == 3) request(DM_RUN, "door 57/58");
 }
 
@@ -414,8 +421,11 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
         DM.dropTick = DM.tick;
         request(DM_FAC, dropping ? "Bond drops below the plate into the vent" : "Bond in the Facility vent");
     }
-    if (!DM.armedX && DM.phase == DM_FAC && portArkFacendMusicHold() && !portArkFacendHostage()) {
-        if (DM.st == DM_IDLE && !DM.beatTried) beatRequest();   /* the finale: beat instead of Facility X */
+    if (!DM.armedX && DM.phase == DM_FAC && portArkFacendMusicHold() && !portArkFacendHostage() && !s_leaveRun) {
+        /* the finale: beat instead of Facility X - from the alarm (or any stock X trigger) or the gallery on */
+        if (DM.st == DM_IDLE && !DM.beatTried &&
+            (portArkFacendMusicCue() || alarm_timer > 0 || portArkGasReleased() || portArkSceneAlecCaught() || s_stockX))
+            beatRequest();
     } else if (!DM.armedX && DM.phase == DM_FAC && (DM.st == DM_BEAT || DM.st == DM_BEATWAIT)) {
         /* the hostage moment: out of the beat on its next bar downbeat */
         DM.armedX = 1;
@@ -434,10 +444,11 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
             request(DM_FACX, s_stockX ? "stock trigger (Ourumov holds 006)" : alarm_timer > 0 ? "alarm" : portArkSceneAlecCaught() ? "alec caught" : "tank destroyed / escape start");
         }
     }
-    if (!DM.armedX && DM.phase == DM_FAC && DM.st == DM_IDLE && portArkFacendMusicHold() && portArkFacendHostage()) {
+    if (!DM.armedX && DM.phase == DM_FAC && DM.st == DM_IDLE && portArkFacendMusicHold() && (portArkFacendHostage() || s_leaveRun)) {
         DM.armedX = 1;
-        request(DM_FACX, "Ourumov takes Alec hostage");
+        request(DM_FACX, s_leaveRun ? "door 57/58 without a hostage moment" : "Ourumov takes Alec hostage");
     }
+    if (s_leaveRun == 1 && DM.phase == DM_FACX && DM.st == DM_IDLE) { s_leaveRun = 2; request(DM_RUN, "door 57/58 (after the finale beat)"); }
     /* Runway is armed by NotifyLayer(3) when crossing door 57/58. */
 
     if (DM.st == DM_WAIT) {

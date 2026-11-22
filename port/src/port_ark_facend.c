@@ -3242,6 +3242,11 @@ ChrRecord *portArkFacendGalleryChr(s32 i) { return (i >= 0 && i < 2) ? S.gal[i] 
  * (ark_wait_loop) loops from the alarm / gallery until then. Hold = the finale owns the score. */
 s32 portArkFacendMusicHold(void)
 {
+    return portArkLive() && portArkFull();   /* v0.3.3c: the whole finale level - Facility X only at the hostage moment */
+}
+/* the finale owns the score from here on: the gallery has started */
+s32 portArkFacendMusicCue(void)
+{
     return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_GALLERY;
 }
 /* the hostage moment: the glass-room Ourumov is on (or returned to) the stock hostage countdown ai_22 */
