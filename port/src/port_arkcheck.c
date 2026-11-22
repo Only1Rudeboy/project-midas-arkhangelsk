@@ -1379,7 +1379,7 @@ static void finRealSpec(void)
             if (K.frI >= K.frN) d = 0;
             else {
                 d = frSteer(K.frPt[K.frI][0], K.frPt[K.frI][1], 1);
-                if (d < (K.frI == K.frN - 1 ? 10.0f : 30.0f)) K.frI++;
+                if (d < (K.frI == K.frN - 1 ? 10.0f : 12.0f)) K.frI++;
             }
             if (K.t % 30 == 0) { bondAuth(p); lg("finreal: to Alec t %d Bond %.1f %.1f %.1f room %d point %d/%d d %.1f", K.t, p[0], p[1], p[2], bondRoom(), K.frI, K.frN, d); }
             if (K.frI >= K.frN || K.t > 20 * TPS || ph >= PORT_ARK_FE_GALLERY) {
