@@ -87,7 +87,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -109,6 +109,8 @@ static struct {
     f32 probe[8];
     s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
+    s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
+    f32 frLast[3]; s32 frSeal, frGal, frGlass;
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -195,6 +197,13 @@ void portArkCheckInit(int argc, char **argv)
         if (s && s[0] && s[0] != '0') { K.facend = 1; K.finMode = 1; }
         else if (K.facend && f && f[0] && f[0] != '0') K.finMode = 2;
         for (s32 i = 1; argv && i < argc; i++) if (argv[i] && !strcmp(argv[i], "--ark-spawn-finale") && K.facend && !K.finMode) K.finMode = 2; }
+    {   const char *s = getenv("GE_ARK_FINALREAL"); K.finReal = (s && s[0] && s[0] != '0');
+        if (K.finReal) {
+            if (K.facend) issue("finreal: GE_ARK_FACEND / GE_ARK_FINALECON must not be set for the real-input spec");
+            K.facend = 0; K.finMode = 0;
+            b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+            lg("finreal spec: difficulty 007, Dam start, console ark_finale, then pad input only (Z, stick) - no GE_ARK_FACEND, no invincibility, no teleports");
+        } }
     if (K.facend) {
         b3sSetEnv("GE_DIFF", "3");                 /* 007 */
         if (K.finMode == 1) {
@@ -564,7 +573,7 @@ static void finish(const char *why)
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
-    if (K.facend) {
+    if (K.facend || K.finReal) {
         /* One result, then leave. A later stage chain or title relaunch
          * otherwise starts the whole bottling run a second time. */
         extern void portRenderThreadShutdown(void);
@@ -1242,6 +1251,74 @@ static void finaleStart(void)
     }
 }
 
+/* v0.3.3c GE_ARK_FINALREAL=1: what Rudi does. Dam start at 007, the console
+ * command ark_finale, then only pad input: Z fires the decoder, the stick
+ * walks Bond through the door. No GE_ARK_FACEND, no placeAt, no test door
+ * opening, no invincibility. The finale must still seal the door, run the
+ * gallery and break the glass. Lesson of 22.11.2026: the harness env must not
+ * be what turns a feature on. */
+static void finRealSpec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    extern f32 portArkFacendDoorOpenPos(void);
+    extern s32 g_PortTrainFire;
+    char st[400];
+    f32 p[3];
+    s32 ph = portArkFacendPhase();
+    if (g_PlayerInvincible) issue("finreal: g_PlayerInvincible is set (t %d)", K.t), g_PlayerInvincible = 0;
+    if (K.t > 0 && (K.t % (10 * TPS)) < (g_ClockTimer > 0 ? g_ClockTimer : 1) && portArkFacendStateText(st, (s32)sizeof st))
+        lg("%s", st);
+    if (ph >= PORT_ARK_FE_SEALED && !K.frSeal) { K.frSeal = 1; lg("finreal: sealed at t %d", K.t); }
+    if (ph >= PORT_ARK_FE_GALLERY && !K.frGal) { K.frGal = 1; lg("finreal: gallery at t %d", K.t); }
+    if (ph >= PORT_ARK_FE_GLASS && !K.frGlass) { K.frGlass = 1; lg("finreal: glass phase at t %d", K.t); }
+    if (g_CurrentPlayer->bonddead) { issue("finreal: Bond died (phase %d, sub %d)", ph, K.sub); finish("finreal bond dead"); return; }
+    switch (K.sub) {
+    case 0:
+        if (K.t < 60) return;
+        lg("finreal: typed ark_finale into the console");
+        portConsoleRunLine("ark_finale");
+        K.sub = 1; K.t = 0; return;
+    case 1:
+        if (K.t < 90) return;
+        bondAuth(p);
+        lg("finreal: Bond %.1f %.1f %.1f room %d theta %.1f, weapon %d (decoder %d), facend phase %d",
+           p[0], p[1], p[2], bondRoom(), g_CurrentPlayer->vv_theta, (s32)getCurrentPlayerWeaponId(GUNRIGHT), (s32)ITEM_DOORDECODER, ph);
+        if (ph != PORT_ARK_FE_IDLE) issue("finreal: facend phase %d before the door, want idle", ph);
+        shot("finreal_start");
+        K.sub = 2; K.t = 0; return;
+    case 2:   /* Z at the door, as the player does */
+        if (shotBusy()) return;
+        g_PortTrainFire = (K.t >= 10 && K.t < 22) || (K.t >= 400 && K.t < 412);
+        if (portArkFacendDoorOpenPos() > 0.05f) {
+            g_PortTrainFire = 0;
+            lg("finreal: the decoder door opened after %.2f s", K.t / 60.0f);
+            K.sub = 3; K.t = 0; return;
+        }
+        if (K.t > 25 * TPS) { g_PortTrainFire = 0; issue("finreal: the decoder door did not open within 25 s"); finish("finreal door"); }
+        return;
+    case 3:   /* stick forward through the doorway */
+        g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
+        if (K.t % 15 == 0) { bondAuth(p); lg("finreal: walk t %d Bond %.1f %.1f %.1f room %d door open %.2f phase %d", K.t, p[0], p[1], p[2], bondRoom(), portArkFacendDoorOpenPos(), ph); }
+        bondAuth(p);
+        if ((ph >= PORT_ARK_FE_SEALED && K.t > 50) || K.t > 8 * TPS) {
+            g_PortGotoActive = 0; g_PortGotoStickY = 0;
+            if (ph < PORT_ARK_FE_SEALED) { issue("finreal: Bond walked through the decoder door, the finale did not seal it (Bond %.1f %.1f %.1f room %d)", p[0], p[1], p[2], bondRoom()); finish("finreal seal"); return; }
+            lg("finreal: inside at %.1f %.1f %.1f room %d, waiting for Alec", p[0], p[1], p[2], bondRoom());
+            K.sub = 4; K.t = 0;
+        }
+        return;
+    case 4:   /* stand; Alec comes, talks, Fate, gallery, glass */
+        if (ph >= PORT_ARK_FE_BROKEN) { lg("finreal: glass broken at t %d", K.t); K.sub = 5; K.t = 0; return; }
+        if (!K.frGal && K.t > 90 * TPS) { issue("finreal: no gallery wave 90 s after the seal (phase %d)", ph); finish("finreal gallery"); return; }
+        if (K.t > 240 * TPS) { issue("finreal: glass not broken 240 s after the seal (phase %d)", ph); finish("finreal glass"); return; }
+        return;
+    case 5:
+        if (K.t < 2 * TPS) return;
+        finish("finreal ok");
+        return;
+    }
+}
+
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
  * cross it, then wait out Alec's stock dialog. Checks the seal, the two original
  * gallery soldiers (a new chr only if one of them never appears) killed by Alec's
@@ -1622,6 +1699,7 @@ void portArkCheckTick(void)
         if (getenv("GE_ARK_SKIPINTRO") && K.skipLogged) { extern s32 g_PortTrainUse; g_PortTrainUse = 0; if (g_CameraMode != CAMERAMODE_FP) K.t = 0; }
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
+        if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
@@ -1656,6 +1734,9 @@ void portArkCheckTick(void)
         stopCheck("Dam start", 1); shot("dam_start"); next(P_DAM); return;
     case P_FACEND:
         facendSpec();
+        return;
+    case P_FINREAL:
+        finRealSpec();
         return;
     case P_GUNSHOW:
         gunShowTick();
