@@ -106,6 +106,7 @@ static struct {
     s32 wsw, t2, skipLogged, wsRound, wsIdx, wsN, wsList[64], wsFail0, wsChecked; f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
     s32 demoFirst, demoDone, titleIdle;   /* v0.3.1.2 GE_ARK_DEMOFIRST */
     s32 facend;   /* GE_ARK_FACEND: package 1 spec (007) */
+    s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -1221,7 +1222,7 @@ static void facendSpec(void)
                 issue("facend: a gallery soldier was a guard already in the level");
             else lg("facend: gallery spawn: stock %d + new %d", st, nw);
             facendLook(0, "facend_gallery_exit");
-            K.sub = 4; K.t = 0; K.wp = 0; return;
+            K.sub = 4; K.t = 0; K.wp = 0; K.galDrop = 0; return;
         }
         if (!K.wp && K.t > 30 * TPS && portArkFacendPhase() < PORT_ARK_FE_GALLERY
             && portArkFacendSpeechCount() == 0) {
@@ -1239,7 +1240,7 @@ static void facendSpec(void)
         }
         return;
     case 4:
-        if (!K.wp && K.t >= 45) { facendLook(0, "facend_gallery_drop"); K.wp = 1; }
+        if (!K.galDrop && !K.wp && K.t >= 45) { facendLook(0, "facend_gallery_drop"); K.galDrop = 1; }
         if (portArkFacendGalleryDown()) {
             s32 i, bad = 0;
             if (!K.wp) {
