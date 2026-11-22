@@ -1375,7 +1375,7 @@ static void finRealSpec(void)
                 else issue("finreal: Bond walked through the decoder door, the finale did not seal it (Bond %.1f %.1f %.1f room %d)", p[0], p[1], p[2], bondRoom());
                 finish("finreal seal"); return; }
             lg("finreal: inside at %.1f %.1f %.1f room %d, walking on toward Alec", p[0], p[1], p[2], bondRoom());
-            K.sub = 6; K.t = 0;
+            K.sub = 6; K.t = 0; K.wp = 0;
         }
         return;
     case 4:   /* stand; Alec comes, talks, Fate, gallery, glass */
