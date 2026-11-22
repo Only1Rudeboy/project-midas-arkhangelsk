@@ -35,9 +35,11 @@
  * (merged 0x8e) finds him, which is what package 3 runs after the door blast.
  * The later ai_41 spawns (chr 0x25.. on runtime bit PORT_ARK_FE_HOSTAGE_BIT) are not touched.
  *
- * The glass breaks on a 15 s tick count (g_ClockTimer, 60 Hz), not on damage.
- * The three panes are marked invincible until that count so Bond cannot pop
- * them early. Package 3 owns what the squad does after PORT_ARK_FE_BROKEN.
+ * v0.3.3: after "Fire!" the twelve really shoot the panes (portArkFacendSquadShot:
+ * real rounds, the player's glass decal / sound, stock damage). The panes are
+ * invincible until Fire and then take hits without breaking until the 15 s mark
+ * (g_ClockTimer, 60 Hz); from there the next round on each pane breaks it, a
+ * pane no round reached 1 s later breaks anyway. Package 3 owns what the squad does after PORT_ARK_FE_BROKEN.
  */
 #include <stdio.h>
 #include <string.h>
@@ -3532,9 +3534,12 @@ s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d
     if (i >= PORT_ARK_FE_N_GLASS) return 0;
     S.shotN[i]++;
     /* the pane for this round: his own pane two rounds in three, the others in turn */
+    /* his own pane every other round, the other two in turn; once the panes are armed (15 s) the rounds
+     * spread over the panes still standing so each takes its breaking round within a few ticks */
     k = -1;
     for (n = 0; n < 3; n++) {
-        s32 c = (S.shotN[i] % 3) ? S.paneTurn[i] : (S.paneTurn[i] + 1 + (S.shotN[i] / 3) % 2) % 3;
+        s32 c = S.armBreak ? (s32)(randomGetNext() % 3u)
+              : (S.shotN[i] & 1) ? S.paneTurn[i] : (S.paneTurn[i] + 1 + ((S.shotN[i] >> 1) & 1)) % 3;
         c = (c + n) % 3;
         if (S.pane[c] && S.pane[c]->prop && !(S.pane[c]->state & PROPSTATE_DESTROYED)) { k = c; break; }
     }

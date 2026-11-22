@@ -1367,10 +1367,8 @@ static void facendSpec(void)
             finish(K.issues ? "facend failed" : "facend ok");
             return;
         }
-        if (portArkFacendFireTicks() >= 10 * TPS && !K.wp) {   /* v0.3.3: the holes 10 s into the volley */
-            facendLook(2, "facend_glass_holes");
-            K.wp = 2;
-        }
+        {   static s32 holes;   /* v0.3.3: the holes 10 s into the volley (once per run) */
+            if (portArkFacendFireTicks() >= 10 * TPS && !holes) { facendLook(2, "facend_glass_holes"); holes = 1; } }
         if (K.t > 20 * TPS) {
             issue("facend: glass did not break (fire ticks %d)", portArkFacendFireTicks());
             finish("facend glass time");
