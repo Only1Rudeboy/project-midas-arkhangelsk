@@ -1271,6 +1271,9 @@ static void finRealSpec(void)
     if (ph >= PORT_ARK_FE_SEALED && !K.frSeal) { K.frSeal = 1; lg("finreal: sealed at t %d", K.t); }
     if (ph >= PORT_ARK_FE_GALLERY && !K.frGal) { K.frGal = 1; lg("finreal: gallery at t %d", K.t); }
     if (ph >= PORT_ARK_FE_GLASS && !K.frGlass) { K.frGlass = 1; lg("finreal: glass phase at t %d", K.t); }
+    /* 007 corridor guards shoot at him: health is topped up (not invincible - the stock AI and spawns see a normal Bond) */
+    if (g_CurrentPlayer->bondhealth < 0.5f) { static s32 nlow; if (nlow++ < 5) lg("finreal: health %.2f topped up", g_CurrentPlayer->bondhealth); }
+    g_CurrentPlayer->bondhealth = 1.0f;
     if (g_CurrentPlayer->bonddead) { issue("finreal: Bond died (phase %d, sub %d)", ph, K.sub); finish("finreal bond dead"); return; }
     switch (K.sub) {
     case 0:
@@ -1297,7 +1300,27 @@ static void finRealSpec(void)
         if (K.t > 25 * TPS) { g_PortTrainFire = 0; issue("finreal: the decoder door did not open within 25 s"); finish("finreal door"); }
         return;
     case 3:   /* stick forward through the doorway */
-        g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
+        {   /* steer like a player: first onto the door axis outside, then straight in */
+            f32 cx, cy, cz, nx, nz, b[3], t[3], want, err, side;
+            extern s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz);
+            if (portArkFacendDoorAuth(&cx, &cy, &cz, &nx, &nz)) {
+                bondAuth(b); b[1] = 0;
+                side = (b[0] - cx) * nx + (b[2] - cz) * nz;
+                if (!K.wp && fabsf(-(b[0] - cx) * nz + (b[2] - cz) * nx) < 4.0f) K.wp = 1;
+                if (!K.wp && side > -15.0f) K.wp = 0;
+                t[0] = cx + nx * (K.wp ? 160.0f : -30.0f); t[1] = 0; t[2] = cz + nz * (K.wp ? 160.0f : -30.0f);
+                if (!K.wp && sqrtf((t[0] - b[0]) * (t[0] - b[0]) + (t[2] - b[2]) * (t[2] - b[2])) < 4.0f) K.wp = 1;
+                want = b3cYawTo(b, t);
+                err = want - g_CurrentPlayer->vv_theta;
+                while (err > 180.0f) err -= 360.0f;
+                while (err < -180.0f) err += 360.0f;
+                g_PortGotoStickX = (s32)(err * 2.0f);
+                if (g_PortGotoStickX > 60) g_PortGotoStickX = 60;
+                if (g_PortGotoStickX < -60) g_PortGotoStickX = -60;
+                g_PortGotoStickY = (err < 30.0f && err > -30.0f) ? (K.wp ? 70 : 40) : 0;
+                g_PortGotoActive = 1;
+            }
+        }
         if (K.t % 15 == 0) { bondAuth(p); lg("finreal: walk t %d Bond %.1f %.1f %.1f room %d door open %.2f phase %d", K.t, p[0], p[1], p[2], bondRoom(), portArkFacendDoorOpenPos(), ph); }
         bondAuth(p);
         if ((ph >= PORT_ARK_FE_SEALED && K.t > 50) || K.t > 8 * TPS) {
