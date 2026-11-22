@@ -709,7 +709,7 @@ static void gasTick(s32 room, s32 dt)
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
 static void conTeleport(s32 kind);
-static volatile s32 s_conReq;   /* console teleport: 1 ark_bungee, 2 ark_gashall, 3 ark_bottling */
+static volatile s32 s_conReq;   /* console teleport: 1 ark_bungee, 2 ark_gashall, 3 ark_bottling, 4 ark_finale */
 extern void portArkMusicJumpTo(s32 layer);
 static s32 s_auditOn; static f32 s_ae[3], s_al[3];
 static s32 s_auditKeepLedge;   /* hold stan on room 59 so the moss rim and plate still draw */
@@ -1007,6 +1007,16 @@ void portArkRtTick(void)
     s_stockEye = !(s_auditOn || s_dbgHold || s_still >= 0);
     hatchSeatFlush();
     if (s_conReq) { s32 k = s_conReq; s_conReq = 0; conTeleport(k); }
+    {   /* v0.3.3 --ark-spawn-finale: the finale state once, on the first live tick after the bottling-door spawn */
+        extern s32 portArkSpawnFinale(void);
+        static s32 finaleDone;
+        if (portArkSpawnFinale() && !finaleDone) {
+            extern s32 portArkFacendFinaleState(const char *why);
+            finaleDone = 1;
+            arkArrive(2);
+            portArkFacendFinaleState("--ark-spawn-finale");
+        }
+    }
     if (g_ClockTimer <= 0) return;
     dt = g_ClockTimer;
     { extern void portArkFacendTick(s32 dt); portArkFacendTick(dt); }
@@ -1577,12 +1587,12 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
 s32 portArkConCmd(const char *cmd)
 {
     if (!portArkLive()) return 0;
-    s_conReq = !strcmp(cmd, "ark_bottling") ? 3 : !strcmp(cmd, "ark_gashall") ? 2 : 1;
+    s_conReq = !strcmp(cmd, "ark_finale") ? 4 : !strcmp(cmd, "ark_bottling") ? 3 : !strcmp(cmd, "ark_gashall") ? 2 : 1;
     return 1;
 }
 static const char *conKindName(s32 kind)
 {
-    return kind == 3 ? "ark_bottling" : kind == 2 ? "ark_gashall" : "ark_bungee";
+    return kind == 4 ? "ark_finale" : kind == 3 ? "ark_bottling" : kind == 2 ? "ark_gashall" : "ark_bungee";
 }
 static void conTeleport(s32 kind)
 {
@@ -1590,7 +1600,7 @@ static void conTeleport(s32 kind)
     s32 L;
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return;
     pos = g_CurrentPlayer->prop->pos;
-    spawnSpot(kind == 3 ? 2 : kind == 2, &pos, &t, &h, &look);
+    spawnSpot(kind >= 3 ? 2 : kind == 2, &pos, &t, &h, &look);
     if (!t) { printf(ARK ": console %s: no spawn floor found - Bond not moved\n", conKindName(kind)); return; }
     s_dbgHold = 0; s_auditOn = 0; s_auditKeepLedge = 0; s_still = -1;
     /* v0.2.12: no music reset here any more - a running fallback crossfade (R.musT) finishes normally; only the
@@ -1603,11 +1613,11 @@ static void conTeleport(s32 kind)
     g_CurrentPlayer->field_2A6C = 0; g_CurrentPlayer->field_2A70 = NULL;
     g_CurrentPlayer->field_8C = 0; g_CurrentPlayer->vertical_bounce_adjust = 0.0f;
     g_CurrentPlayer->speedstrafe = g_CurrentPlayer->speedboost = 0.0f;
-    if (kind == 2 || kind == 3) { R.done[1] = 1; R.done[2] = 1; } else { R.done[1] = 0; R.done[2] = 0; R.musDropLogged = 0; }
+    if (kind >= 2) { R.done[1] = 1; R.done[2] = 1; } else { R.done[1] = 0; R.done[2] = 0; R.musDropLogged = 0; }
     R.done[3] = 0;
     hold(pos.x / sc, h / sc, pos.z / sc, t);
     snapEye(t);
-    if (kind == 2 || kind == 3) arkArrive(2);   /* Facility arrival loadout (gas hall, or the bottling door) */
+    if (kind >= 2) arkArrive(2);   /* Facility arrival loadout (gas hall, or the bottling door) */
     g_CurrentPlayer->vv_theta = look * (360.0f / M_TAU_F);
     g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
     g_CurrentPlayer->speedforwards = g_CurrentPlayer->speedsideways = 0.0f;
@@ -1619,6 +1629,10 @@ static void conTeleport(s32 kind)
     R.envT = 0; envApplyLerp(R.envL, R.envL, 1.0f);
     portArkMusicJumpTo(L == 2 ? 2 : 1);
     if (kind == 2) portArkSceneConsoleReset();
+    if (kind == 4) {   /* v0.3.3: Doak met, the decoder handed over and drawn, the earlier objectives done */
+        extern s32 portArkFacendFinaleState(const char *why);
+        portArkFacendFinaleState("console ark_finale");
+    }
     printf(ARK ": console %s: Bond at %.1f %.1f %.1f (room %d, layer %d, yaw %.0f)\n", conKindName(kind),
            pos.x / sc, h / sc, pos.z / sc, (s32)t->room, R.layer, g_CurrentPlayer->vv_theta);
 }

@@ -63,6 +63,7 @@ extern int snprintf(char *str, size_t size, const char *format, ...);
 #include "game/propobj.h"
 #include "game/loadobjectmodel.h"
 #include "game/objective_status.h"
+#include "game/bondinv.h"
 #include "port_ark_facend.h"
 #include "game/initanitable.h"
 
@@ -3613,4 +3614,64 @@ s32 portArkFacendVolley(s32 *shots, s32 *hits, s32 *paneHit, s32 *paneBrk, s32 *
     if (missBg) *missBg = S.missBg;
     if (safety) *safety = S.safetyN;
     return S.fireOn;
+}
+
+/* ------------------------------------------------------------------ v0.3.3 ark_finale / --ark-spawn-finale
+ * The state of a player who has come through the Facility to the bottling-room door: the objectives before it
+ * done the stock way (their own conditions satisfied: the Dam bungee, the lab area entered, Dr. Doak contacted -
+ * his stage flag set and the door decoder he hands over collected from wherever it is), the decoder drawn.
+ * Everything after the door (seal, Fate., the wave, the glass squad, the mine) then runs as in play.
+ * The objectives are found by their stock conditions, not by text, and only these three are touched. */
+extern struct objective_entry *objective_ptrs[OBJECTIVES_MAX];
+extern TICKOP propPickupByPlayer(PropRecord *prop, bool showstring);
+extern void propExecuteTickOperation(PropRecord *prop, TICKOP op);
+extern s32 currentPlayerEquipWeaponWrapper(GUNHAND hand, s32 next_weapon);
+extern s32 bondinvHasPropInInv(PropRecord *prop);
+static s32 s_finaleObj[3] = { 3, 4, 5 };   /* Dam bungee, Facility lab area, double agent (the 13-entry list) */
+s32 portArkFacendFinaleState(const char *why)
+{
+    s32 j, gave = 0, flags = 0, rooms = 0, done = 0;
+    for (j = 0; j < 3; j++) {
+        s32 n = s_finaleObj[j];
+        MissionObjectiveRecord *o;
+        if (n >= objectiveGetCount() || !objective_ptrs[n]) { printf(FE ": %s: objective %d not registered\n", why, n); continue; }
+        for (o = (MissionObjectiveRecord *)&objective_ptrs[n]->id; o->type != PROPDEF_OBJECTIVE_END;
+             o = (MissionObjectiveRecord *)(sizepropdef((PropDefHeaderRecord *)o) + (PropDefHeaderRecord *)o)) {
+            switch (o->type) {
+            case PROPDEF_OBJECTIVE_COMPLETE_CONDITION:
+                chrSetStageFlags(NULL, o->ObjRefID); flags++;
+                printf(FE ": %s: objective %d stage flag %08x set\n", why, n, (u32)o->ObjRefID);
+                break;
+            case PROPDEF_OBJECTIVE_ENTER_ROOM:
+                o->TextID = 1; rooms++;
+                printf(FE ": %s: objective %d room %d entered\n", why, n, (s32)o->ObjRefID);
+                break;
+            case PROPDEF_OBJECTIVE_COLLECT_OBJECT: {
+                ObjectRecord *ob = objFindByTagId(o->ObjRefID);
+                if (ob && ob->prop && !bondinvHasPropInInv(ob->prop)) {
+                    if (ob->prop->parent) objDetach(ob->prop);
+                    propExecuteTickOperation(ob->prop, propPickupByPlayer(ob->prop, FALSE));
+                    gave++;
+                }
+                printf(FE ": %s: objective %d collect tag %d: %s\n", why, n, (s32)o->ObjRefID,
+                       ob && ob->prop && bondinvHasPropInInv(ob->prop) ? "in Bond's inventory" : "NOT collected");
+                break; }
+            default:
+                printf(FE ": %s: objective %d condition type %d ref %d left as it is\n", why, n, (s32)o->type, (s32)o->ObjRefID);
+                break;
+            }
+        }
+        done += get_status_of_objective(n) == OBJECTIVESTATUS_COMPLETE;
+    }
+    if (!bondinvItemAvailable(ITEM_DOORDECODER)) { bondinvAddInvItem(ITEM_DOORDECODER); gave++; }
+    currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_DOORDECODER);
+    printf(FE ": %s: finale state: %d/3 objectives complete (%d flags, %d rooms, %d items), door decoder %s, drawn\n",
+           why, done, flags, rooms, gave, bondinvItemAvailable(ITEM_DOORDECODER) ? "in the inventory" : "MISSING");
+    return done;
+}
+/* arkcheck: how far open the decoder door is (0 shut .. 1 open) */
+f32 portArkFacendDoorOpenPos(void)
+{
+    DoorRecord *d = decoderDoor();
+    return d ? d->openPosition : -1.0f;
 }

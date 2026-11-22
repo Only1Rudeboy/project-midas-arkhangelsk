@@ -78,18 +78,23 @@ void portArkMenuPicked(s32 on) { s_menuPicked = on; }
 s32 portArkSpawnBungee(void) { return s_spawnBungee || s_spawnGashall || s_spawnBottling; }
 s32 portArkSpawnGashall(void) { return s_spawnGashall; }
 s32 portArkSpawnBottling(void) { return s_spawnBottling; }
+static s32 s_spawnFinale;
+s32 portArkSpawnFinale(void) { return s_spawnFinale; }
 /* --ark-spawn-bungee (or GE_ARK_SPAWN_BUNGEE=1): start Arkhangelsk directly and
  * spawn on the dam walkway a few steps before pad 330, facing the jump. Default off.
  * --ark-spawn-gashall (or GE_ARK_SPAWN_GASHALL=1): start in the Facility gas hall
  * before mines are placed, for film-scene testing.
  * --ark-spawn-bottling (or GE_ARK_SPAWN_BOTTLING=1): Facility loadout, just outside
- * the bottling-room door-decoder door. Wins over the other two spawn spots. */
+ * the bottling-room door-decoder door. Wins over the other two spawn spots.
+ * --ark-spawn-finale (or GE_ARK_SPAWN_FINALE=1): the same spot, plus Dr. Doak met, the
+ * door decoder handed over and drawn, the objectives before the door complete. */
 void portArkSpawnInit(int argc, char **argv)
 {
     extern void b3sSetEnv(const char *name, const char *value);
     const char *e = getenv("GE_ARK_SPAWN_BUNGEE");
     const char *g = getenv("GE_ARK_SPAWN_GASHALL");
     const char *b = getenv("GE_ARK_SPAWN_BOTTLING");
+    const char *fn = getenv("GE_ARK_SPAWN_FINALE");
     s32 on = (e && e[0] && e[0] != '0'), gas = (g && g[0] && g[0] != '0'), bot = (b && b[0] && b[0] != '0'), i;
     for (i = 1; argv && i < argc; i++) {
         if (!strcmp(argv[i], "--ark-spawn-bungee") || !strcmp(argv[i], "--ark-spawn-test") || !strcmp(argv[i], "--ark-audit"))
@@ -98,9 +103,13 @@ void portArkSpawnInit(int argc, char **argv)
             gas = 1;
         if (!strcmp(argv[i], "--ark-spawn-bottling"))
             bot = 1;
+        if (!strcmp(argv[i], "--ark-spawn-finale"))
+            s_spawnFinale = 1;
         if (!strcmp(argv[i], "--ark-film-scene") || !strcmp(argv[i], "--ark-scene-test") || !strcmp(argv[i], "--ark-scene-fails"))
             b3sSetEnv("GE_ARK_FILMSCENE", "1");   /* v0.2.8: film scene is off unless asked for */
     }
+    if (fn && fn[0] && fn[0] != '0') s_spawnFinale = 1;
+    if (s_spawnFinale) bot = 1;   /* v0.3.3: the bottling-door spawn, then the finale state (port_ark_rt.c) */
     if (bot) {
         s_spawnBottling = 1;
         s_spawnBungee = 0;

@@ -106,6 +106,7 @@ static struct {
     s32 wsw, t2, skipLogged, wsRound, wsIdx, wsN, wsList[64], wsFail0, wsChecked; f32 stA[2]; s32 gunShow, gsStep, plateWalk, pwLeg; f32 pwYmin, pwYmax, pwDev; s32 rstN, rstLeg, rstCalls, rstDiff0; f32 rstPad[3], rstBond[3]; s32 rstRooms, rstBolts;   /* v0.3.1 restart test */
     s32 demoFirst, demoDone, titleIdle;   /* v0.3.1.2 GE_ARK_DEMOFIRST */
     s32 facend;   /* GE_ARK_FACEND: package 1 spec (007) */
+    s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
 } K;
 extern s32 get_is_ramrom_flag(void);
@@ -189,10 +190,19 @@ void portArkCheckInit(int argc, char **argv)
     { char p[700]; snprintf(p, sizeof p, "%sdroptrace.txt", K.dir); b3sSetEnv("GE_ARK_DROPTRACE", p); }
     if (K.stills || K.flick) b3sSetEnv("GE_ARK_SPAWN_BUNGEE", "1");   /* stills: bungee spawn + the real jump onto the ledge first */
     { const char *s = getenv("GE_ARK_FACEND"); K.facend = (s && s[0] && s[0] != '0'); }
+    {   const char *s = getenv("GE_ARK_FINALECON"), *f = getenv("GE_ARK_SPAWN_FINALE");
+        if (s && s[0] && s[0] != '0') { K.facend = 1; K.finMode = 1; }
+        else if (K.facend && f && f[0] && f[0] != '0') K.finMode = 2;
+        for (s32 i = 1; argv && i < argc; i++) if (argv[i] && !strcmp(argv[i], "--ark-spawn-finale") && K.facend && !K.finMode) K.finMode = 2; }
     if (K.facend) {
         b3sSetEnv("GE_DIFF", "3");                 /* 007 */
-        b3sSetEnv("GE_ARK_SPAWN_BOTTLING", "1");
-        lg("facend spec: difficulty 007, spawn outside the bottling door-decoder door");
+        if (K.finMode == 1) {
+            b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+            lg("facend spec: difficulty 007, Dam start, then the console command ark_finale");
+        } else {
+            b3sSetEnv("GE_ARK_SPAWN_BOTTLING", "1");
+            lg("facend spec: difficulty 007, spawn outside the bottling door-decoder door%s", K.finMode == 2 ? " (--ark-spawn-finale)" : "");
+        }
     }
     if (K.spawnTest || K.audit || K.sceneTest || K.sceneFail || K.stills || K.flick || K.facend) { extern void portArkSpawnInit(int argc, char **argv); portArkSpawnInit(argc, argv); }
     lg("Arkhangelsk walkthrough check ON, build %s%s%s%s%s%s", portBuildString(), K.point3 ? " (point-3 renders only)" : "",
@@ -1141,6 +1151,58 @@ static void facendLook(s32 which, const char *name)
     lg("facend: camera %s had no floor", name);
 }
 
+/* v0.3.3 GE_ARK_FINALECON / --ark-spawn-finale: the finale start the player gets. ark_finale typed into the
+ * console (mode 1) or the spawn (mode 2); then Bond outside the decoder door, the door decoder drawn, the
+ * objectives up to Dr. Doak complete, and the stock ai_48 opening the door for the decoder (no test opening).
+ * K.wp 0.. here; 100 hands over to the facend spec's own outside-the-door step. */
+static void finaleStart(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    extern OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum);
+    extern f32 portArkFacendDoorOpenPos(void);
+    f32 p[3], x, y, z, yaw = 0;
+    if (shotBusy()) return;
+    if (K.wp == 0) {
+        if (K.t < 60) return;
+        if (K.finMode == 1) { lg("finale: typed ark_finale into the console"); portConsoleRunLine("ark_finale"); }
+        else lg("finale: --ark-spawn-finale start");
+        K.wp = 1; K.t = 0; return;
+    }
+    if (K.wp == 1) {
+        s32 i, bad = 0;
+        if (K.t < 90) return;   /* teleport, then the draw animation */
+        bondAuth(p);
+        if (!portArkFacendOutsideAuth(&x, &y, &z, &yaw)) issue("finale: no outside spot at the decoder door");
+        else {
+            f32 d = sqrtf((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z));
+            lg("finale: Bond %.1f %.1f %.1f room %d, %.1f auth from the door spot (%.1f %.1f %.1f)", p[0], p[1], p[2], bondRoom(), d, x, y, z);
+            if (d > 25.0f) issue("finale: Bond %.1f auth from the decoder-door spot", d);
+        }
+        if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_DOORDECODER)
+            issue("finale: weapon in hand %d, want the door decoder (%d)", (s32)getCurrentPlayerWeaponId(GUNRIGHT), (s32)ITEM_DOORDECODER);
+        else lg("finale: the door decoder is in Bond's hand");
+        if (K.full) objLog("ark_finale");
+        for (i = 3; i <= 5; i++) if (get_status_of_objective(i) != OBJECTIVESTATUS_COMPLETE) { bad++; issue("finale: objective %d not complete after ark_finale", i); }
+        if (!bad) lg("finale: objectives 3 (bungee), 4 (lab area), 5 (Dr. Doak) complete");
+        if (get_status_of_objective(6) == OBJECTIVESTATUS_COMPLETE) issue("finale: objective 6 (006) already complete before the meeting");
+        shot("finale_start");
+        K.wp = 2; K.t = 0; return;
+    }
+    if (K.wp == 2) {   /* the stock decoder: ai_48 opens the door while Bond holds it */
+        f32 op = portArkFacendDoorOpenPos();
+        if (op > 0.05f) {
+            lg("finale: the decoder door opened by the stock decoder logic after %.2f s (open %.2f)", K.t / 60.0f, op);
+            K.wp = 100; K.t = 0; return;
+        }
+        if (K.t > 25 * TPS) {
+            issue("finale: the decoder door did not open within 25 s with the decoder in hand");
+            portArkFacendTestOpenDoor();
+            K.wp = 100; K.t = 0;
+        }
+        return;
+    }
+}
+
 /* GE_ARK_FACEND=1 (with --arkcheck): 007. Open the decoder door the way ai_48 does,
  * cross it, then wait out Alec's stock dialog. Checks the seal, the two original
  * gallery soldiers (a new chr only if one of them never appears) killed by Alec's
@@ -1160,7 +1222,8 @@ static void facendSpec(void)
         lg("%s", st);
     switch (K.sub) {
     case 0: /* corridor side, door opening, then one tick so watchDoor records "outside" */
-        portArkFacendTestOpenDoor();
+        if (K.finMode && K.wp < 100) { finaleStart(); return; }
+        if (!K.finMode) portArkFacendTestOpenDoor();
         if (K.wp == 0) {
             f32 yaw = 0;
             if (!portArkFacendOutsideAuth(&x, &y, &z, &yaw)) {
@@ -1367,8 +1430,9 @@ static void facendSpec(void)
             finish(K.issues ? "facend failed" : "facend ok");
             return;
         }
-        {   static s32 holes;   /* v0.3.3: the holes 10 s into the volley (once per run) */
-            if (portArkFacendFireTicks() >= 10 * TPS && !holes) { facendLook(2, "facend_glass_holes"); holes = 1; } }
+        {   static s32 holes;   /* v0.3.3: the squad firing at 3 s, the holes at 10 s (once per run) */
+            if (portArkFacendFireTicks() >= 3 * TPS && holes == 0) { facendLook(1, "facend_volley_squad"); holes = 1; }
+            if (portArkFacendFireTicks() >= 10 * TPS && holes == 1) { facendLook(2, "facend_glass_holes"); holes = 2; } }
         if (K.t > 20 * TPS) {
             issue("facend: glass did not break (fire ticks %d)", portArkFacendFireTicks());
             finish("facend glass time");
