@@ -1453,7 +1453,8 @@ static void facendSpec(void)
                        ph[0], ph[1], ph[2], pb[0], pb[1], pb[2], ps[0], ps[1], ps[2], sf);
                     if (low) issue("facend volley: %d soldier(s) with under 3 glass hits", low);
                     if (dec < 60) issue("facend volley: only %d bullet-hole decals", dec);
-                    for (i = 0; i < 3; i++) if (ph[i] < 5) issue("facend volley: pane %d took only %d hits", i, ph[i]);
+                    {   extern s32 portArkFacendPaneShootable(s32 k);
+                        for (i = 0; i < 3; i++) if (portArkFacendPaneShootable(i) && ph[i] < 5) issue("facend volley: pane %d took only %d hits", i, ph[i]); }
                     if (sf) issue("facend volley: %d pane(s) needed the safety break", sf);
                 }
                 if (!portArkFacendDoorLocked()) issue("facend: decoder door was not locked after the break");

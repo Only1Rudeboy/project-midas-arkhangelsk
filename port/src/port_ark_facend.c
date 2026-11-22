@@ -268,6 +268,7 @@ static struct {
     /* v0.3.3 volley: real rounds at the panes */
     s32 shotN[PORT_ARK_FE_N_GLASS], hitN[PORT_ARK_FE_N_GLASS], paneHit[3], decals, missBg, missNone;
     s32 paneBrkT[3], paneByShot[3], safetyN, armBreak, paneTurn[PORT_ARK_FE_N_GLASS];
+    f32 farBest[PORT_ARK_FE_N_GLASS]; s32 farStuck[PORT_ARK_FE_N_GLASS], farRescue[PORT_ARK_FE_N_GLASS];
 } S;
 
 static const char *phaseName(s32 p)
@@ -1505,13 +1506,14 @@ static void holdRailingCorpse(void)
 }
 
 /* the pane closest to his line of sight along the room's glass direction */
+static s32 paneLive(s32 k);
 static s32 glassPaneFor(ChrRecord *c)
 {
     s32 k, best = -1; f32 bd = 1e30f;
     if (!c || !c->prop) return -1;
     for (k = 0; k < 3; k++) {
         ObjectRecord *o = S.pane[k]; f32 dx, dz, d;
-        if (!o || !o->prop || (o->state & PROPSTATE_DESTROYED)) continue;
+        if (!paneLive(k)) continue;
         dx = o->runtime_pos.x - c->prop->pos.x; dz = o->runtime_pos.z - c->prop->pos.z;
         d = dx * dx + dz * dz;
         if (d < bd) { bd = d; best = k; }
@@ -2941,6 +2943,28 @@ static void marchGlass(s32 dt)
         if (!alive(c)) continue;
         live++;
         goal = S.glassGoal[i];
+        if (i != 0 && !S.glassArr[i]) {
+            /* v0.3.3: a man who has made no headway toward the glass room for 4 s on the lab route gets a fresh
+             * route; after 8 s he is put at the room's rally point (out of the bottling room's view). */
+            f32 rx = c->prop->pos.x / s - s_layPx, rz = c->prop->pos.z / s - s_layPz, rd = sqrtf(rx * rx + rz * rz);
+            s32 inRoom = c->prop->stan && (s32)c->prop->stan->room == s_layRoom;
+            if (S.farBest[i] <= 0.0f || rd + 8.0f < S.farBest[i]) { S.farBest[i] = rd; S.farStuck[i] = 0; }
+            else if (!inRoom) S.farStuck[i] += dt;
+            if (!inRoom && S.farStuck[i] > 4 * 60 && S.farRescue[i] == 0) {
+                S.farRescue[i] = 1;
+                printf(FE ": tick %d glass chr %d no headway for %d ticks at %.0f %.0f (room %d), new route\n", S.absT, i,
+                       S.farStuck[i], c->prop->pos.x / s, c->prop->pos.z / s, c->prop->stan ? (s32)c->prop->stan->room : -1);
+                orderRally(c);
+            } else if (!inRoom && S.farStuck[i] > 8 * 60 && S.farRescue[i] == 1) {
+                f32 along = s_gapHi + 10.0f;
+                S.farRescue[i] = 2;
+                if (moveChrAuth(c, s_layPx + s_layIx * along, s_layY, s_layPz + s_layIz * along)) {
+                    printf(FE ": tick %d glass chr %d stuck on the route %d ticks, placed at the rally point\n", S.absT, i, S.farStuck[i]);
+                    S.farBest[i] = 0.0f; S.farStuck[i] = 0; S.glassStuck[i] = 0; S.glassBest[i] = 1e9f;
+                    c->actiontype = ACT_STAND;
+                }
+            }
+        }
         if (i != 0 && goal < 0) {
             if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS)
                 orderRally(c);
@@ -3076,9 +3100,9 @@ static void tickGlass(s32 dt)
                 }
                 continue;
             }
-            left++;
+            if (paneLive(k)) left++;
         }
-        if (!left) breakPanes();
+        if (!left) breakPanes();   /* the shot panes are down: the corridor window goes with them */
         else if (S.fireTicks >= PORT_ARK_FE_GLASS_TICKS + PORT_ARK_FE_GLASS_SAFETY) {
             S.safetyN = left;
             printf(FE ": tick %d safety break: %d pane(s) not hit within %d ticks of the mark\n", S.absT, left, PORT_ARK_FE_GLASS_SAFETY);
@@ -3540,6 +3564,15 @@ static s32 thinAxis(const f32 A[3][3], const f32 mn[3], const f32 mx[3])
 }
 static f32 frand(void) { return (f32)(randomGetNext() % 10001u) / 10000.0f; }   /* 0..1 */
 
+/* a pane the volley shoots: intact and in the glass room's wall toward the bottling room (the window into
+ * the corridor behind the squad, room 197, is left to break with the others) */
+static s32 paneLive(s32 k)
+{
+    ObjectRecord *o = (k >= 0 && k < 3) ? S.pane[k] : NULL;
+    if (!o || !o->prop || (o->state & PROPSTATE_DESTROYED)) return 0;
+    return !o->prop->stan || (s32)o->prop->stan->room == s_layRoom;
+}
+
 s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d *end, StandTile **endstan, s32 item)
 {
     s32 i, k, n, best = -1, thin, a0, a1, bgRoom = 0;
@@ -3559,7 +3592,7 @@ s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d
         s32 c = S.armBreak ? (s32)(randomGetNext() % 3u)
               : (S.shotN[i] & 1) ? S.paneTurn[i] : (S.paneTurn[i] + 1 + ((S.shotN[i] >> 1) & 1)) % 3;
         c = (c + n) % 3;
-        if (S.pane[c] && S.pane[c]->prop && !(S.pane[c]->state & PROPSTATE_DESTROYED)) { k = c; break; }
+        if (paneLive(c)) { k = c; break; }
     }
     if (k < 0 || !paneBasis(S.pane[k], A, I, &det, mn, mx)) { S.missNone++; return 0; }
     o = S.pane[k];
@@ -3579,7 +3612,7 @@ s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d
     /* nearest intact pane on the line (a round for pane 2 can meet pane 1 first) */
     for (n = 0; n < 3; n++) {
         ObjectRecord *q = S.pane[n];
-        if (!q || !q->prop || (q->state & PROPSTATE_DESTROYED)) continue;
+        if (!paneLive(n)) continue;
         if (portCav15ObjRay(from, &d, len * 1.5f + 100.0f, q, &tin) == 1 && tin < bt) { bt = tin; best = n; }
     }
     if (best < 0) {   /* the box test missed (edge): the stock end along the new line */
@@ -3747,3 +3780,4 @@ s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *half
     if (floorOut) { f32 f = 0; s32 rm = -1; floorNear(w[0] / q - n0 * 24.0f, w[2] / q - n2 * 24.0f, w[1] / q, &f, &rm); *floorOut = f; if (roomOut) *roomOut = rm; }
     return 1;
 }
+s32 portArkFacendPaneShootable(s32 k) { return k >= 0 && k < 3 && S.pane[k] && S.pane[k]->prop && (!S.pane[k]->prop->stan || (s32)S.pane[k]->prop->stan->room == s_layRoom); }
