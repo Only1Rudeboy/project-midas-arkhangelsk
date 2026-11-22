@@ -1098,41 +1098,92 @@ static void alecTick(void)
     }
 }
 
-/* GE_ARK_MINE=1 (with --arkcheck, and not GE_ARK_FACEND): drop a timed mine at
- * Bond, then press B's shorten twice and once more. Logs remain after each
- * press. The 0:10 fuse then runs to the stock explosion. */
-static void mineHarness(void)
+/* GE_ARK_MINE=1 (with --arkcheck): the timed-mine check (v0.3.2.1). Bond (invincible) holds still
+ * at the start, a mine is armed at his feet the way a throw arms it, then the B shorten is pressed
+ * three times. 007 solo (or GE_TIMEDMINE=1): 6:00 -> 3:00 -> 0:10, 3rd press ignored, beep curve
+ * restarts at ~2 s and ends near 0.05 s, stock explosion 10 s after the 2nd press. Other
+ * difficulties: the stock fuse (module not involved), stock explosion within a few seconds.
+ * Returns 1 while it owns the run (the route is not walked). */
+static s32 mineHarness(void)
 {
-    static s32 on = -1, t, phase;
+    static s32 on = -1, t, phase, mod, rem0, firstBeepT = -1;
     const char *e;
     extern void portTimedMineHarnessDrop(void);
     extern void portTimedMineHarnessPress(void);
     extern s32 portTimedMineHarnessRemain(void);
     extern s32 portTimedMineHarnessStep(void);
     extern s32 portTimedMineHarnessExploded(void);
+    extern s32 portTimedMineHarnessBeeps(f32 *first, f32 *last);
+    s32 r, st, n; f32 b1, bl;
     if (on < 0) { e = getenv("GE_ARK_MINE"); on = (e && e[0] && e[0] != '0') ? 1 : 0; }
-    if (!on || K.facend) return;
+    if (!on) return 0;
+    if (phase >= 9) return 1;
+    g_PlayerInvincible = 1;
     if (g_ClockTimer > 0) t += g_ClockTimer;
-    if (phase == 0 && t > 2 * 60) {
+    r = portTimedMineHarnessRemain(); st = portTimedMineHarnessStep();
+    switch (phase) {
+    case 0:
+        if (t < 2 * TPS) return 1;
+        e = getenv("GE_TIMEDMINE");
+        mod = (e && e[0] == '1') || (!(e && e[0] == '0') && lvlGetSelectedDifficulty() == DIFFICULTY_007);
         portTimedMineHarnessDrop();
-        lg("mine harness drop remain %d step %d (want 6:00, step 0)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
-        phase = 1; t = 0;
-    } else if (phase == 1 && t > 30) {
+        r = portTimedMineHarnessRemain(); st = portTimedMineHarnessStep();
+        lg("mine: drop (difficulty %d, feature %s) remain %d step %d", (s32)lvlGetSelectedDifficulty(), mod ? "on" : "off (stock fuse)", r, st);
+        if (mod && (r < 6 * 60 * TPS - 2 || r > 6 * 60 * TPS || st != 0)) issue("mine: after the drop remain %d step %d, want 6:00 (%d) step 0", r, st, 6 * 60 * TPS);
+        if (!mod && r != -1) issue("mine: feature off but the module armed the mine (remain %d)", r);
+        phase = mod ? 1 : 8; t = 0; return 1;
+    case 1:   /* let the 6:00 fuse run 3 s: it must count down and beep */
+        if (t < 3 * TPS) return 1;
+        n = portTimedMineHarnessBeeps(&b1, &bl);
+        lg("mine: 6:00 fuse after 3 s remain %d beeps %d first %.3f s", r, n, b1);
+        if (r > 6 * 60 * TPS - 3 * TPS + 2 || r < 6 * 60 * TPS - 3 * TPS - 20) issue("mine: 6:00 fuse not counting (remain %d after 3 s)", r);
+        if (n != 1) issue("mine: 6:00 fuse %d beep(s) in the first 3 s, want 1 (first beep ~2 s after the throw)", n);
         portTimedMineHarnessPress();
-        lg("mine harness press 1 remain %d step %d (want 3:00, step 1)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
-        phase = 2; t = 0;
-    } else if (phase == 2 && t > 30) {
+        r = portTimedMineHarnessRemain(); st = portTimedMineHarnessStep();
+        lg("mine: press 1 remain %d step %d (want 3:00, step 1)", r, st);
+        if (st != 1 || r < 3 * 60 * TPS - 2 || r > 3 * 60 * TPS) issue("mine: press 1 gave remain %d step %d, want 3:00 step 1", r, st);
+        phase = 2; t = 0; return 1;
+    case 2:
+        if (t < TPS) return 1;
         portTimedMineHarnessPress();
-        lg("mine harness press 2 remain %d step %d (want 0:10, step 2)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
-        phase = 3; t = 0;
-    } else if (phase == 3 && t > 30) {
+        r = portTimedMineHarnessRemain(); st = portTimedMineHarnessStep();
+        lg("mine: press 2 remain %d step %d (want 0:10, step 2)", r, st);
+        if (st != 2 || r < 10 * TPS - 2 || r > 10 * TPS) issue("mine: press 2 gave remain %d step %d, want 0:10 step 2", r, st);
+        phase = 3; t = 0; return 1;
+    case 3:
+        if (firstBeepT < 0 && portTimedMineHarnessBeeps(NULL, NULL) > 0) firstBeepT = t;
+        if (t < TPS) return 1;
+        rem0 = r;
         portTimedMineHarnessPress();
-        lg("mine harness press 3 remain %d step %d (want still 0:10)", portTimedMineHarnessRemain(), portTimedMineHarnessStep());
-        phase = 4; t = 0;
-    } else if (phase == 4 && portTimedMineHarnessExploded()) {
-        lg("mine harness exploded");
-        phase = 5;
+        r = portTimedMineHarnessRemain(); st = portTimedMineHarnessStep();
+        lg("mine: press 3 remain %d step %d (want unchanged, ~%d)", r, st, rem0);
+        if (st != 2 || r > rem0 || r < rem0 - 2) issue("mine: press 3 changed the fuse (remain %d -> %d, step %d)", rem0, r, st);
+        phase = 4; return 1;
+    case 4:   /* 0:10 from press 2 (t counts from press 2) */
+        if (firstBeepT < 0 && portTimedMineHarnessBeeps(NULL, NULL) > 0) firstBeepT = t;
+        if (portTimedMineHarnessExploded()) {
+            n = portTimedMineHarnessBeeps(&b1, &bl);
+            lg("mine: exploded %.2f s after press 2, 0:10 fuse beeps %d, first %.3f s, last %.3f s", t / (f32)TPS, n, b1, bl);
+            if (t < 10 * TPS - 30 || t > 10 * TPS + 30) issue("mine: exploded %.2f s after press 2, want 10 s", t / (f32)TPS);
+            if (n < 15) issue("mine: only %d beeps in the 0:10 fuse (want >= 15)", n);
+            lg("mine: first beep %.2f s after press 2 (want ~2 s: the curve restarts on the press)", firstBeepT / (f32)TPS);
+            if (firstBeepT < 2 * TPS - 6 || firstBeepT > 2 * TPS + 6) issue("mine: first beep %.2f s after press 2, want 2 s", firstBeepT / (f32)TPS);
+            if (bl > 0.12f) issue("mine: last beep interval %.3f s, want <= 0.12 s", bl);
+            phase = 9; finish(K.issues ? "mine failed" : "mine ok"); return 1;
+        }
+        if (t > 14 * TPS) { issue("mine: no explosion 14 s after press 2 (remain %d)", r); phase = 9; finish("mine no explosion"); }
+        return 1;
+    case 8:   /* stock fuse: the module stays out, the stock timer explodes it */
+        if (portTimedMineHarnessExploded()) { issue("mine: feature off but the module exploded the mine"); phase = 9; finish("mine failed"); return 1; }
+        if (t > 8 * TPS) {
+            extern s32 portTimedMineHarnessStockLeft(void);
+            n = portTimedMineHarnessStockLeft();
+            lg("mine: stock fuse, harness mine still armed after 8 s: %d", n);
+            if (n) issue("mine: stock fuse mine still armed after 8 s");
+            phase = 9; finish(K.issues ? "mine failed" : "mine ok (stock fuse)"); }
+        return 1;
     }
+    return 1;
 }
 
 void portArkCheckTick(void)
@@ -1148,7 +1199,7 @@ void portArkCheckTick(void)
         s32 f = K.film; K.film = 1; filmTick(K.phase == P_DROP || K.phase == P_HOLE ? (K.lookV < 0 ? 2 : 4) : 6); K.film = f; }
     if (K.wdSoft) { issue("watchdog: timed out in phase %d", K.phase); finish("timeout"); return; }
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
-    mineHarness();
+    if (mineHarness()) return;
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     st = portArkRtState(&L, done);
     if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);

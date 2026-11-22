@@ -11,6 +11,8 @@
 #include "game/bondview.h"
 #include "game/propobj.h"
 #include "game/chrai.h"
+#include "game/lv.h"
+#include <stdlib.h>
 #include "port_timedmine.h"
 
 extern ALBank *g_musicSfxBufferPtr;
@@ -45,13 +47,50 @@ typedef struct {
 } Mine;
 
 static Mine s_mine[MINE_N];
+static s32 s_exploded;
+static s32 s_beepN;      /* harness: beeps since the last fuse change */
+static f32 s_beepFirst, s_beepLast;   /* mines this module brought to the stock explosion since the stage loaded */
+
+/* v0.3.2.1: the timed mine fuse is a 007 single-player feature. Everywhere else
+ * (Agent..00 Agent, multiplayer) gun.c keeps the stock few-second timer.
+ * GE_TIMEDMINE=0 turns it off, GE_TIMEDMINE=1 forces it on every difficulty (tests). */
+static s32 mineModOn(void)
+{
+    const char *e = getenv("GE_TIMEDMINE");
+    if (getPlayerCount() != 1) return 0;
+    if (e && e[0] == '0') return 0;
+    if (e && e[0] == '1') return 1;
+    return lvlGetSelectedDifficulty() == DIFFICULTY_007;
+}
+
+/* A slot is live only while its prop still holds this armed mine; a mine shot or
+ * blown up early by something else frees the object and the slot goes stale. */
+static s32 mineLive(Mine *m)
+{
+    PropRecord *p;
+    if (!m->w || m->exploded) return 0;
+    p = m->prop ? m->prop : m->w->prop;
+    if (!p || p->type != PROP_TYPE_WEAPON || p->weapon != m->w) return 0;
+    return m->w->weaponnum == ITEM_TIMEDMINE && m->w->timer >= 0;
+}
+
+/* Stage load (lv.c): every slot's object belongs to the old stage. */
+void portTimedMineReset(void)
+{
+    s32 i;
+    for (i = 0; i < MINE_N; i++) {
+        if (s_mine[i].beep) sndDeactivate(s_mine[i].beep);
+        s_mine[i].w = NULL; s_mine[i].prop = NULL; s_mine[i].beep = NULL;
+    }
+    s_exploded = 0;
+}
 
 static Mine *findMine(WeaponObjRecord *w, s32 make)
 {
     s32 i, free = -1;
     for (i = 0; i < MINE_N; i++) {
         if (s_mine[i].w == w) return &s_mine[i];
-        if (!s_mine[i].w && free < 0) free = i;
+        if ((!s_mine[i].w || (make && !mineLive(&s_mine[i]))) && free < 0) free = i;
     }
     if (!make || free < 0) return NULL;
     s_mine[free].w = w;
@@ -105,21 +144,27 @@ static void beepTick(Mine *m, s32 dt)
     beepStop(m);
     m->beep = sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, BEEP_SFX, NULL);
     printf("mine: beep interval %.3f s\n", sec);
+    if (s_beepN == 0) s_beepFirst = sec;
+    s_beepLast = sec; s_beepN++;
 }
 
-void portTimedMineOnThrown(WeaponObjRecord *w)
+s32 portTimedMineOnThrown(WeaponObjRecord *w)
 {
     Mine *m;
-    if (!w) return;
-    w->timer = kFuseTicks[0];
+    if (!w || !mineModOn()) return 0;
     m = findMine(w, 1);
-    if (!m) return;
+    if (!m) { printf("mine: no free slot, stock fuse\n"); return 0; }
+    w->timer = kFuseTicks[0];
+    if (m->beep) beepStop(m);
+    m->prop = w->prop;
     m->fuse = kFuseTicks[0];
     m->remain = kFuseTicks[0];
     m->step = 0;
     m->exploded = 0;
     m->beepWait = (s32)(beepSeconds(m->fuse, m->remain) * (f32)MINE_SEC);
     printf("mine: fuse start variant %s (%d ticks)\n", kFuseName[0], m->remain);
+    s_beepN = 0;
+    return 1;
 }
 
 s32 portTimedMineAdvance(PropRecord *prop, WeaponObjRecord *w)
@@ -127,15 +172,9 @@ s32 portTimedMineAdvance(PropRecord *prop, WeaponObjRecord *w)
     Mine *m;
     s32 dt;
     if (!w || w->weaponnum != ITEM_TIMEDMINE) return 0;
-    m = findMine(w, 1);
-    if (!m) return 0;
+    m = findMine(w, 0);
+    if (!m || m->exploded) return 0;   /* not thrown under this module: stock fuse */
     if (!m->prop) m->prop = prop;
-    if (m->exploded) return 1;
-    if (m->remain == kFuseTicks[0] && m->step == 0 && m->beepWait == 0 && m->fuse == kFuseTicks[0]) {
-        /* Seen first in the smoke tick (a placed mine this module did not throw). */
-        printf("mine: fuse start variant %s (%d ticks)\n", kFuseName[0], m->remain);
-        m->beepWait = (s32)(beepSeconds(m->fuse, m->remain) * (f32)MINE_SEC);
-    }
     dt = g_ClockTimer > 0 ? g_ClockTimer : 0;
     m->remain -= dt;
     if (m->remain < 0) m->remain = 0;
@@ -145,9 +184,10 @@ s32 portTimedMineAdvance(PropRecord *prop, WeaponObjRecord *w)
         return 1;
     }
     beepStop(m);
-    m->exploded = 1;
-    w->timer = 0;
     printf("mine: explosion variant %s\n", kFuseName[m->step]);
+    m->exploded = 1; m->w = NULL; m->prop = NULL;   /* stock propExplode frees the object */
+    s_exploded++;
+    w->timer = 0;
     return 0;
 }
 
@@ -181,9 +221,9 @@ static Mine *nearestMine(s32 checkAim)
         Mine *m = &s_mine[i];
         PropRecord *p;
         f32 dx, dz, d;
-        if (!m->w || m->exploded) continue;
+        if (!mineLive(m)) continue;
         p = m->prop ? m->prop : m->w->prop;
-        if (!p || !inUseRange(p, checkAim)) continue;
+        if (!inUseRange(p, checkAim)) continue;
         dx = p->pos.x - player->pos.x;
         dz = p->pos.z - player->pos.z;
         d = dx * dx + dz * dz;
@@ -192,12 +232,12 @@ static Mine *nearestMine(s32 checkAim)
     return best;
 }
 
-static void stepMine(Mine *m, const char *how)
+static s32 stepMine(Mine *m, const char *how)
 {
-    if (!m || m->exploded) return;
+    if (!m || m->exploded) return 0;
     if (m->step >= 2) {
         printf("mine: %s ignored, remain %s (%d ticks)\n", how, kFuseName[m->step], m->remain);
-        return;
+        return 0;
     }
     m->step++;
     m->fuse = kFuseTicks[m->step];
@@ -206,14 +246,17 @@ static void stepMine(Mine *m, const char *how)
     m->beepWait = (s32)(beepSeconds(m->fuse, m->remain) * (f32)MINE_SEC);
     beepStop(m);
     printf("mine: %s -> %s remain %d ticks\n", how, kFuseName[m->step], m->remain);
+    s_beepN = 0;
+    return 1;
 }
 
 s32 portTimedMineTryUse(void)
 {
-    Mine *m = nearestMine(1);
-    if (!m) return 0;
-    stepMine(m, "press");
-    return 1;
+    Mine *m;
+    if (!mineModOn()) return 0;
+    m = nearestMine(1);
+    /* the 3rd and later presses do nothing to the mine, and B still opens doors etc. */
+    return m ? stepMine(m, "press") : 0;
 }
 
 /* Same arming as gun.c's throw: the prop stays PROP_TYPE_WEAPON (objTick ->
@@ -225,6 +268,9 @@ extern void gunInitProjectileObject(ObjectRecord *obj, coord3d *pos, StandTile *
     Mtxf *matrix, coord3d *velocity, Mtxf *arg5, PropRecord *owner);
 extern void matrix_4x4_set_identity(Mtxf *m);
 extern s32 get_cur_playernum(void);
+
+static WeaponObjRecord *s_harnessW;
+static PropRecord *s_harnessP;
 
 void portTimedMineHarnessDrop(void)
 {
@@ -247,9 +293,10 @@ void portTimedMineHarnessDrop(void)
     w->runtime_bitflags &= ~(RUNTIMEBITFLAG_OWNER);
     w->runtime_bitflags |= (u32)get_cur_playernum() << RUNTIMEBITSHIFT_OWNER;
     matrix_4x4_set_identity(&ident);
-    portTimedMineOnThrown(w);
+    if (!portTimedMineOnThrown(w)) { w->timer = 300; printf("mine: harness drop has the stock fuse (%d ticks)\n", w->timer); }
     gunInitProjectileObject((ObjectRecord *)w, &pos, player ? player->stan : w->prop->stan,
         &ident, &vel, &ident, player);
+    s_harnessW = w; s_harnessP = w->prop;
     printf("mine: harness dropped a mine at the player (prop type %d, obj type %d)\n",
            (s32)w->prop->type, (s32)w->type);
 }
@@ -278,7 +325,20 @@ s32 portTimedMineHarnessStep(void)
 
 s32 portTimedMineHarnessExploded(void)
 {
-    s32 i, n = 0;
-    for (i = 0; i < MINE_N; i++) if (s_mine[i].w && s_mine[i].exploded) n++;
-    return n;
+    return s_exploded;
+}
+
+s32 portTimedMineHarnessBeeps(f32 *first, f32 *last)
+{
+    if (first) *first = s_beepFirst;
+    if (last) *last = s_beepLast;
+    return s_beepN;
+}
+
+/* 1 while the harness mine is still an armed timed mine (stock-fuse check). */
+s32 portTimedMineHarnessStockLeft(void)
+{
+    PropRecord *p = s_harnessP;
+    if (!p || !s_harnessW) return 0;
+    return p->type == PROP_TYPE_WEAPON && p->weapon == s_harnessW && s_harnessW->weaponnum == ITEM_TIMEDMINE && s_harnessW->timer >= 0;
 }

@@ -989,6 +989,7 @@ void lvlStageLoad(s32 stage)
         extern void portVehicleCarryReset(void);
         portPartCacheStageLoaded(stage);
         portVehicleCarryReset(); /* vehicle rounding-carry slots keyed by setup address (propobj.c) */
+        { extern void portTimedMineReset(void); portTimedMineReset(); } /* timed-mine slots hold the old stage's objects */
         portHwLoadStageLoaded(); /* the stage's own loads are the load time, not a hitch (boss.c holds it) */
     }
 #endif

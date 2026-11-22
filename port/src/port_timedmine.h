@@ -9,7 +9,11 @@ struct WeaponObjRecord;
 struct PropRecord;
 
 /* Called when Bond throws a timed mine, in place of the stock few-second timer. */
-void portTimedMineOnThrown(struct WeaponObjRecord *w);
+/* 1: the 6:00 fuse runs (007, 1 player). 0: not armed here, keep the stock timer. */
+s32 portTimedMineOnThrown(struct WeaponObjRecord *w);
+
+/* Stage load: forget every mine of the previous stage. */
+void portTimedMineReset(void);
 
 /* Called from the stock smoke tick. Returns 1 when this module owns the fuse
  * (the stock decrement is skipped). Returns 0 on the frame the mine should
@@ -26,5 +30,7 @@ void portTimedMineHarnessPress(void);
 s32 portTimedMineHarnessRemain(void);
 s32 portTimedMineHarnessStep(void);
 s32 portTimedMineHarnessExploded(void);
+/* Beeps since the last fuse start / press, with the first and the latest interval (s). */
+s32 portTimedMineHarnessBeeps(f32 *first, f32 *last);
 
 #endif
