@@ -31,7 +31,12 @@ extern s32 portArkHatchOpen(void);
 #define DM_MAX_BIN   4000
 
 enum { DM_DAM = 0, DM_FAC = 1, DM_FACX = 2, DM_RUN = 3 };
-enum { DM_IDLE = 0, DM_WAIT = 1, DM_BRIDGE = 2 };
+enum { DM_IDLE = 0, DM_WAIT = 1, DM_BRIDGE = 2, DM_BEATWAIT = 3, DM_BEAT = 4, DM_BEATOUT = 5 };
+#define DM_BEAT_FILE "ark_wait_loop.bin"
+#define DM_BEAT_LOOP 6144   /* 4 bars at 135 BPM, 7.11 s, loop 0..6144 */
+extern s32 portArkFacendMusicHold(void);
+extern s32 portArkFacendHostage(void);
+extern s32 musicTrack3GetTicks(void);
 
 static const char *kPhaseName[] = { "Dam", "Facility", "Facility X", "Runway" };
 
@@ -87,6 +92,7 @@ static struct {
     s32 noBins;      /* a bridge .bin is missing: the old Track1/Track2 crossfade may run */
     s32 dropTick;    /* v0.2.8: game tick (since reset) at which the Dam -> Facility trigger fired */
     s32 tick;
+    s32 beatLoops, beatLast, beatT, beatNext, beatTried, beatXT, beatStartT;   /* v0.3.3c finale beat */
 } DM;
 
 static s32 loadBin(const char *name, u8 *dst, s32 cap)
@@ -153,11 +159,16 @@ static s32 bridgeDuration(s32 fromPh, s32 var)
     return (s32)((var == 0 ? 14.93f : 16.70f) * 60.0f) + 8;
 }
 
+static s32 s_stockX;
 static void request(s32 target, const char *why)
 {
     s32 ticks, bar, var, n;
     const char *file;
     if (!portArkLive() || target <= DM.phase || target > DM_RUN) return;
+    if (target == DM_FACX && portArkFacendMusicHold() && !portArkFacendHostage()) {
+        printf(ARK ": music: Facility X held (%s): the finale plays the beat until Ourumov takes Alec hostage\n", why);
+        return;
+    }
     /* Door 57/58 is visited mid-Facility in the official route, before the tanks.
      * Runway music only starts once we are already on Facility X. */
     if (target == DM_RUN && DM.phase != DM_FACX && DM.pending != DM_FACX)
@@ -279,7 +290,6 @@ static void handoff(void)
  *   Facility (Ourumov holds 006 in the bottling room, stock list 0x417) -> the Facility X bridge, as stock Facility
  *   Runway (the aircraft escape, stock list 0x1008) -> Runway X, as stock Runway
  * 1 = consumed (the stock slot stays closed) */
-static s32 s_stockX;
 s32 portArkMusicSlot(s32 slot)
 {
     if (!portArkLive() || slot != 0) return 0;
@@ -334,6 +344,61 @@ void portArkMusicStartIn(s32 layer)
     printf(ARK ": music: level starts inside the Facility - phase Facility, no Dam bridge\n");
 }
 
+/* v0.3.3c: the finale beat. Starts on the next Facility downbeat once the finale owns the score (alarm /
+ * gallery), loops seamlessly on Track 3 (the .bin's own loop 0..6144), and hands off to Facility X on the
+ * next beat-loop bar downbeat when Ourumov takes Alec hostage (same 135 BPM, C minor: no seam). */
+static void beatRequest(void)
+{
+    s32 n, ticks;
+    if (DM.beatTried) return;
+    DM.beatTried = 1;
+    n = loadBin(DM_BEAT_FILE, DM.bin, DM_MAX_BIN);
+    if (n < 0) { printf(ARK ": music: finale beat missing (%s) - Facility keeps playing until the hostage moment\n", DM_BEAT_FILE); return; }
+    DM.binLen = n; DM.file = DM_BEAT_FILE;
+    ticks = musicTrack1GetTicks();
+    DM.startBar = facBarFromTicks(ticks);
+    DM.nextBarTicks = nextBarTicks(ticks);
+    {   s32 remain = DM.nextBarTicks - ticks; if (remain < 1) remain = DM_BAR_TICKS;
+        DM.waitLeft = (s32)((f32)remain * 60.0f * 60.0f / (384.0f * 120.0f) + 0.5f); if (DM.waitLeft < 1) DM.waitLeft = 1; }
+    {   s32 cur = (s32)musicTrack1GetVolume();
+        if (cur > 1000) DM.volSticky = cur;
+        DM.vol = (cur > 1000) ? cur : (DM.volSticky > 0 ? DM.volSticky : 22936); }
+    DM.st = DM_BEATWAIT; DM.pending = DM_FAC;
+    printf(ARK ": music: finale: Facility -> beat (alarm / gallery): wait for downbeat (now ticks %d, bar %d, next %d, ~%d game ticks, file %s)\n",
+           ticks, DM.startBar, DM.nextBarTicks, DM.waitLeft, DM_BEAT_FILE);
+}
+static void beatStart(void)
+{
+    if (!musicTrack3PlayRaw(DM.bin, DM.binLen, M_FACILITYX)) { printf(ARK ": music: finale beat failed to start on Track 3\n"); DM.st = DM_IDLE; return; }
+    musicTrack3ApplySeqpVol((u16)DM.vol);
+    musicTrack1FadeOut(1.5f);
+    musicTrack2Stop();
+    DM.st = DM_BEAT; DM.beatLoops = 0; DM.beatLast = musicTrack3GetTicks(); DM.beatT = 0; DM.beatStartT = DM.tick;
+    printf(ARK ": music: finale beat start on Track 3 at the Facility downbeat (loop %d ticks = 4 bars @135, vol %d)\n", DM_BEAT_LOOP, DM.vol);
+}
+static void beatToX(void)
+{
+    musicTrack3Stop();
+    musicTrack2Stop();
+    musicTrack1Play(M_FACILITYX);
+    g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
+    musicTrack1ApplySeqpVol((u16)DM.vol);
+    musicTrack1FadeIn(0.1f, (u16)DM.vol);
+    DM.phase = DM_FACX; DM.pending = DM_FACX; DM.armedX = 1; DM.st = DM_IDLE; DM.beatXT = DM.tick;
+    printf(ARK ": music: finale: hostage -> Facility X on the beat downbeat (after %d beat loop(s), track %d bar 0, vol %d)\n",
+           DM.beatLoops, M_FACILITYX, DM.vol);
+    if (DM.queued > DM.phase) { s32 q = DM.queued; DM.queued = 0; request(q, "queued after the beat"); }
+}
+/* arkcheck: st 3..5 = beat states; loops; game ticks since the beat started; tick of the X handoff (0 none) */
+s32 portArkMusicBeatState(s32 *loops, s32 *sinceStart, s32 *xTick)
+{
+    if (loops) *loops = DM.beatLoops;
+    if (sinceStart) *sinceStart = DM.beatStartT ? DM.tick - DM.beatStartT : -1;
+    if (xTick) *xTick = DM.beatXT;
+    return DM.st;
+}
+s32 portArkMusicTickNow(void) { return DM.tick; }
+
 /* dropping: Bond is in the scripted shaft drop and his eye has passed below the plate
  * opening (rt decides). room: stan room (Facility vent = landed). */
 void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
@@ -349,11 +414,29 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
         DM.dropTick = DM.tick;
         request(DM_FAC, dropping ? "Bond drops below the plate into the vent" : "Bond in the Facility vent");
     }
-    if (!DM.armedX && DM.phase >= DM_FAC) {
+    if (!DM.armedX && DM.phase == DM_FAC && portArkFacendMusicHold() && !portArkFacendHostage()) {
+        if (DM.st == DM_IDLE && !DM.beatTried) beatRequest();   /* the finale: beat instead of Facility X */
+    } else if (!DM.armedX && DM.phase == DM_FAC && (DM.st == DM_BEAT || DM.st == DM_BEATWAIT)) {
+        /* the hostage moment: out of the beat on its next bar downbeat */
+        DM.armedX = 1;
+        if (DM.st == DM_BEATWAIT) { DM.st = DM_IDLE; request(DM_FACX, "hostage before the beat started"); }
+        else {
+            s32 t3 = musicTrack3GetTicks(), in = t3 >= 0 ? t3 % DM_BEAT_LOOP : 0;
+            s32 nb = ((in / DM_BAR_TICKS) + 1) * DM_BAR_TICKS, remain = nb - in;
+            DM.beatNext = t3 >= 0 ? t3 / DM_BAR_TICKS : -1;   /* the bar we are in; hand off when it changes */
+            DM.waitLeft = (s32)((f32)remain * 60.0f * 60.0f / (384.0f * 135.0f) + 0.5f); if (DM.waitLeft < 1) DM.waitLeft = 1;
+            DM.st = DM_BEATOUT;
+            printf(ARK ": music: finale: Ourumov takes Alec hostage -> Facility X at the next beat downbeat (beat ticks %d, next %d, ~%d game ticks)\n", in, nb, DM.waitLeft);
+        }
+    } else if (!DM.armedX && DM.phase >= DM_FAC && !portArkFacendMusicHold()) {
         if (alarm_timer > 0 || portArkGasReleased() || portArkSceneAlecCaught() || s_stockX) {
             DM.armedX = 1;
             request(DM_FACX, s_stockX ? "stock trigger (Ourumov holds 006)" : alarm_timer > 0 ? "alarm" : portArkSceneAlecCaught() ? "alec caught" : "tank destroyed / escape start");
         }
+    }
+    if (!DM.armedX && DM.phase == DM_FAC && DM.st == DM_IDLE && portArkFacendMusicHold() && portArkFacendHostage()) {
+        DM.armedX = 1;
+        request(DM_FACX, "Ourumov takes Alec hostage");
     }
     /* Runway is armed by NotifyLayer(3) when crossing door 57/58. */
 
@@ -365,6 +448,22 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
             printf(ARK ": music: downbeat reached (ticks %d -> %d, bar %d -> %d, waitLeft %d)\n",
                    /* start ticks unknown; log current */ t, t, DM.startBar, barNow, DM.waitLeft);
             startBridge();
+        }
+    } else if (DM.st == DM_BEATWAIT) {
+        s32 t = musicTrack1GetTicks();
+        DM.waitLeft -= dt;
+        if (t >= DM.nextBarTicks || facBarFromTicks(t) != DM.startBar || DM.waitLeft <= 0) beatStart();
+    } else if (DM.st == DM_BEAT || DM.st == DM_BEATOUT) {
+        s32 t3 = musicTrack3GetTicks();
+        DM.beatT += dt;
+        if (t3 >= 0 && t3 + 200 < DM.beatLast) {   /* the sequence jumped back to its loop start */
+            DM.beatLoops++;
+            printf(ARK ": music: finale beat loop %d (Track 3 ticks %d -> %d, %.2f s since the start)\n", DM.beatLoops, DM.beatLast, t3, DM.beatT / 60.0f);
+        }
+        if (t3 >= 0) DM.beatLast = t3;
+        if (DM.st == DM_BEATOUT) {
+            DM.waitLeft -= dt;
+            if ((t3 >= 0 && DM.beatNext >= 0 && t3 / DM_BAR_TICKS != DM.beatNext) || DM.waitLeft <= 0) beatToX();
         }
     } else if (DM.st == DM_BRIDGE) {
         DM.bridgeLeft -= dt;

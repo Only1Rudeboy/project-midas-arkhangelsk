@@ -110,7 +110,7 @@ static struct {
     s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
-    f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed;
+    f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -1311,9 +1311,19 @@ static void finRealSpec(void)
     if (K.t > 0 && (K.t % (10 * TPS)) < (g_ClockTimer > 0 ? g_ClockTimer : 1) && portArkFacendStateText(st, (s32)sizeof st))
         lg("%s", st);
     if (ph >= PORT_ARK_FE_SEALED && !K.frSeal) { K.frSeal = 1; lg("finreal: sealed at t %d", K.t); }
-    if (ph >= PORT_ARK_FE_GALLERY && !K.frGal) { K.frGal = 1; lg("finreal: gallery at t %d", K.t); }
+    if (ph >= PORT_ARK_FE_GALLERY && !K.frGal) { K.frGal = K.total > 0 ? K.total : 1; lg("finreal: gallery at t %d", K.t); }
+    if (K.frGal && !K.frBeatOk && K.total - K.frGal > 4 * TPS && !K.frMusBad) { K.frMusBad = 1; issue("finreal music: no beat 4 s after the gallery start"); }
     if (ph >= PORT_ARK_FE_GLASS && !K.frGlass) { K.frGlass = 1; lg("finreal: glass phase at t %d", K.t); }
     /* 007 corridor guards shoot at him: health is topped up (not invincible - the stock AI and spawns see a normal Bond) */
+    {   /* v0.3.3c music: no Facility X before the hostage moment; the beat runs and loops from the gallery on */
+        extern s32 portArkMusicPhase(void);
+        extern s32 portArkMusicBeatState(s32 *loops, s32 *sinceStart, s32 *xTick);
+        s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+        if (ph >= PORT_ARK_FE_GALLERY && !K.frHost && !K.frMusBad && (portArkMusicPhase() >= 2 || mst == 1 || mst == 2)) {
+            K.frMusBad = 1; issue("finreal music: Facility X (or its bridge) before the hostage moment (music phase %d, state %d)", portArkMusicPhase(), mst);
+        }
+        if (ph >= PORT_ARK_FE_GALLERY && !K.frBeatOk && mst == 4) { K.frBeatOk = 1; lg("finreal music: beat running %.2f s after the gallery start", (K.total - K.frGal) / 60.0f); }
+    }
     if (g_CurrentPlayer->bondhealth < 0.5f) { static s32 nlow; if (nlow++ < 5) lg("finreal: health %.2f topped up", g_CurrentPlayer->bondhealth); }
     g_CurrentPlayer->bondhealth = 1.0f;
     if (g_CurrentPlayer->bonddead) { issue("finreal: Bond died (phase %d, sub %d)", ph, K.sub); finish("finreal bond dead"); return; }
@@ -1412,9 +1422,31 @@ static void finRealSpec(void)
         if (!K.frGal && K.t > 90 * TPS) { issue("finreal: no gallery wave 90 s after the seal (phase %d)", ph); finish("finreal gallery"); return; }
         if (K.t > 240 * TPS) { issue("finreal: glass not broken 240 s after the seal (phase %d)", ph); finish("finreal glass"); return; }
         return;
-    case 5:
-        if (K.t < 2 * TPS) return;
-        finish("finreal ok");
+    case 5:   /* after the break: the hostage moment (package 3 stand-in) -> Facility X on the beat downbeat */
+        {   extern s32 portArkMusicPhase(void);
+            extern s32 portArkMusicBeatState(s32 *loops, s32 *sinceStart, s32 *xTick);
+            extern s32 portArkFacendTestHostage(void);
+            extern s32 portArkMusicTickNow(void);
+            s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+            if (K.t == 1) {
+                lg("finreal music: at the break the beat has looped %d time(s) in %.1f s (state %d)", loops, since / 60.0f, mst);
+                if (loops < 2) issue("finreal music: the beat looped only %d time(s) before the break", loops);
+            }
+            if (K.t < 2 * TPS) return;
+            if (!K.frHost) {
+                if (portArkMusicPhase() >= 2) issue("finreal music: Facility X already on before the hostage moment");
+                if (!portArkFacendTestHostage()) { issue("finreal: no glass-room Ourumov for the hostage moment"); finish("finreal hostage"); return; }
+                K.frHost = 1; K.frHostT = portArkMusicTickNow(); return;
+            }
+            if (portArkMusicPhase() >= 2 && xt > 0) {
+                f32 d = (xt - K.frHostT) / 60.0f;
+                lg("finreal music: Facility X %.2f s after the hostage moment (on the beat downbeat, %d beat loops)", d, loops);
+                if (d > 2.0f) issue("finreal music: Facility X %.2f s after the hostage moment (more than a bar at 135)", d);
+                finish(K.issues ? "finreal music" : "finreal ok");
+                return;
+            }
+            if (K.t > 2 * TPS + 4 * TPS) { issue("finreal music: no Facility X 4 s after the hostage moment (state %d)", mst); finish("finreal music"); }
+        }
         return;
     case 6:   /* walk on to where a player meets Alec (the stock dialog needs him close), along the stock waypoints */
         {   f32 tx, ty, tz, yaw = 0, d;

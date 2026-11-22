@@ -3238,6 +3238,29 @@ void portArkFacendAlarmHold(void)
 s32 portArkFacendPhase(void) { return S.phase; }
 /* v0.3.3c: the bottling room's exits (shared door 57/58 to the Runway) stay shut from the seal until the glass is down */
 ChrRecord *portArkFacendGalleryChr(s32 i) { return (i >= 0 && i < 2) ? S.gal[i] : NULL; }
+/* v0.3.3c music (Rudi 22.11. 14:03): no Facility X until Ourumov takes Alec hostage; the dynamic beat
+ * (ark_wait_loop) loops from the alarm / gallery until then. Hold = the finale owns the score. */
+s32 portArkFacendMusicHold(void)
+{
+    return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_GALLERY;
+}
+/* the hostage moment: the glass-room Ourumov is on (or returned to) the stock hostage countdown ai_22 */
+s32 portArkFacendHostage(void)
+{
+    ChrRecord *c = S.nGlass > 0 ? S.glass[0] : NULL;
+    if (!portArkLive() || !c || !c->model || chrIsDead(c) || c->bodynum != BODY_Ourumov) return 0;
+    return listId(c->ailist) == FE_AI_OURU;
+}
+/* package 3 is not built yet: the harness stands in for its "Ourumov grabs Alec" by putting him on ai_22 */
+s32 portArkFacendTestHostage(void)
+{
+    ChrRecord *c = S.nGlass > 0 ? S.glass[0] : NULL;
+    AIRecord *l = ailistFindById(FE_AI_OURU);
+    if (!c || !c->model || chrIsDead(c) || !l) return 0;
+    c->ailist = l; c->aioffset = 0; c->sleep = 0;
+    printf(FE ": tick %d TEST ONLY (package 3 stand-in): Ourumov chr 0x%02x on the hostage list 0x%03x\n", S.absT, (s32)c->chrnum, FE_AI_OURU);
+    return 1;
+}
 s32 portArkFacendHoldExits(void)
 {
     return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_SEALED && S.phase < PORT_ARK_FE_BROKEN;

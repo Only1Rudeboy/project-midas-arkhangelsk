@@ -1007,6 +1007,13 @@ void musicTrack1PlayFromBar(s32 track, s32 bar)
     }
 }
 
+s32 musicTrack3GetTicks(void)
+{
+    if (g_musicXTrack3SeqPlayer == NULL || g_musicXTrack3CurrentTrackNum == 0)
+        return -1;
+    return alCSeqGetTicks(&g_musicXTrack3Seq);
+}
+
 s32 musicTrack3PlayRaw(const u8 *data, s32 len, s32 volTrack)
 {
     if (g_sndBootswitchSound || data == NULL || len < 16)
