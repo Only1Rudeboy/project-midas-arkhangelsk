@@ -1,9 +1,70 @@
-# Project Midas – Rudi's mod: complete changelog of all mod work (Oct 30 → Nov 22, 2026)
+# 🎮 Project Midas – Rudeboy's mod: upstream 1.0.2b merge + complete changelog
 
-This document lists **every change** we made to Project Midas (the GoldenEye 007 PC port by murkantor),
-from the first HD logo pack on 30 Oct 2026 to **Arkhangelsk v0.3.2** (= v0.3.1.3 + upstream Project Midas
-**1.0.2b**) on 22 Nov 2026. It is organised by area / level. Inside every area the entries are in
-chronological order, with version numbers and dates (Europe/Vienna).
+> 📦 **Arkhangelsk v0.3.1.3 → v0.3.2**: upstream Project Midas **1.0.2b** merged in, with every mod feature kept.
+> 📄 The full changelog is also in the branch as [`CHANGELOG_FULL.md`](https://github.com/Only1Rudeboy/project-midas/blob/upstream_1_0_2b/CHANGELOG_FULL.md).
+> 🛡️ Runtime hooks only. No ROM file was modified, and there is no ROM-derived data or executable in this branch. Single player only.
+> 🔒 PR #1 (`facility_end/bottling`) is not touched and not included.
+
+---
+
+## ✨ Highlights
+
+### 🏭 Arkhangelsk – Dam → Facility → Runway as one level
+- **One continuous mission, no loading screens.** You bungee off the Dam, cut through the laser plate and drop down the shaft into the Facility vent. From there you fight through the gas hall, crawl along the conveyor belt to the Runway and escape in the plane.
+- **Original contents (v0.3).** All three parts have their original guards, doors and objects, with 13 chained objectives. Test runs pass with 0 issues on every difficulty (d0–d3).
+- **🔫 Piton Gun.** It replaces the watch laser in the start loadout and fires a film-accurate teal-green beam from the upper barrel. You use it to cut the 20 plate bolts. There is an optional "Piton Gun Gloves" setting.
+- **🎬 Film moments.** The bungee jump has a soft landing, the plate matches the film design, and the shaft is watertight and seamless. There is an optional gas-hall film scene.
+- **🎵 Dynamic music.** 12 music bridges switch tracks on the downbeat, crossfade, and change exactly when you drop down the shaft.
+- **🧑‍✈️ Alec (006) fights properly.** He reacts faster and hits whenever he has a clear line. The arrest squad is topped up out of sight.
+
+### 🚂 Train (v1 → v4ah)
+- **Walkable heli wagon and locomotive** (007 only). The outside stays exactly as in the original game. The interiors are new: cab, engine room, gangway and hydraulic roof hatches.
+- **A new 007 finale.** Trevelyan drops the heli wagon key. You cut the loco door hinges with the watch laser. Red alarm lamps come on at T-10, the wagons explode, and **Train X Extended v2** plays.
+- **New intro camera** outside the moving train, smooth at any frame rate. The optional photoreal **HQ textures** can be switched live.
+
+### 🏢 Control
+- **New ventilation room (room 93).** It has a roof gun on a real lift with a two-leaf hatch, 3D fans, sounds, a rotating beacon and an alarm light.
+- **3D sight and 3D shots** for all 7 roof guns. A new 007 objective, "destroy air ventilation units". Once it is done the **air runs out**: guards suffocate, and Natalya and Boris abort.
+- A new generator in room 19 and a lamp you can shoot out.
+
+### 🌊 Caverns · 🌴 Jungle
+- **The pump hall floods** (007). The original cave water rises in stages, Bond swims, and guards wade, swim and flee.
+- A yellow soldier with 3D sight. A **Control → Jungle easter egg** from the start lift.
+
+### 🏔️ SurBunk – Surface 1 + Bunker 1 as one native level
+- **One seamless level.** Bunker 1 sits under Surface at its original size, joined by a shaft and connector tunnel, with 9 combined objectives.
+- **Helicopter intro** with a walk-in cabin, where the pilot hands you the sniper rifle. A **finale fight** with elite snipers on watchtowers, grenadiers and silenced stormers.
+
+### 🧱 Bunker 3 (paused)
+- **A complete new mission** built on Bunker 2: own setup, 69 guards on 007, objectives O1–O9, a prisoner, a briefing and its own Mission Select tile.
+
+### 🤖 Game-wide gameplay
+- **The new 007 difficulty level** (00 Agent base, tougher, smarter enemies). On 007, hostile guards everywhere get **3D sight and 3D shots** that follow Bond's bullet rules.
+- **New animations:** death animations, a Golden Gun headshot, water animations, and Bond's left hand screwing the **silencer** on and off.
+
+### 🎨 Graphics · 🔊 Audio · 🌐 Language
+- **GRAPHICS page:** render scale, FXAA, sharpening (CAS), colour grade, bloom, VRR/G-Sync. MSAA up to 32x, FOV 60–110, HQ mode.
+- **48 kHz audio output** with a resampler, kept on top of the new 1.0.2b audio engine.
+- **German translation** with a live DE/EN switch and the Jost font. It is switched off on the installed PC (`language=en`).
+
+---
+
+## 🔀 1.0.2b merge (short)
+- The fork had no shared git history with upstream. Its base was identified **by content** as v1.0.1, and the **7 upstream commits** up to 1.0.2b were cherry-picked with authorship kept.
+- **New from upstream:** Weapon FOV, HUD Scale, Armor HUD, FPS counter, Fast Pause, Project64 save import, mute when unfocused. It also brings many high-FPS, audio and input fixes.
+- **Conflicts resolved** in audio, input, options, video, front-end, gfx and console code. Every mod feature is kept: 48 kHz, silencer bind, MSAA 32x, FOV 60–110, language switch and the GRAPHICS page.
+- **Tests (007/d3):** 13 of 14 runs PASS with 0 issues. The 14th is the known issue below.
+
+## ⚠️ Known issues
+- **Arkhangelsk arrest scene:** only 2 soldiers end up near Bond (stock minimum 5). The pre-merge build shows exactly the same result, and the scene will be rebuilt.
+- Arkhangelsk has no briefing or cutscene for the Facility/Runway part yet, and Runway door 975 is missing.
+- Bunker 3 is paused, the Control extension is deferred, and in Caverns guards move slowly in water.
+- The Facility ending (PR #1) is separate work and not in this branch.
+
+---
+
+<details>
+<summary><b>📜 Full detailed changelog (click to expand)</b></summary>
 
 > **Ground rules that applied to every single change**
 > - **Runtime hooks only.** No ROM file was ever modified. The release build uses `GE_ROMDATA_FALLBACK=OFF`;
@@ -13,36 +74,10 @@ chronological order, with version numbers and dates (Europe/Vienna).
 > - **Single player only.** All new gameplay is gated to single player; multiplayer stays stock.
 > - Most new gameplay is **007 difficulty only** (Agent / Secret Agent / 00 Agent stay original unless stated).
 > - Every build was tested headless on the build box (Linux build of the same source, software OpenGL)
->   before it was installed; the game was never started by the bots on Rudi's PC.
+>   before it was installed; the game was never started by the bots on Rudeboy's PC.
 
----
-
-## Table of contents
-
-1. [Upstream 1.0.2b merge (v0.3.2, 22 Nov)](#1-upstream-102b-merge-arkhangelsk-v032-22-nov-2026)
-2. [Arkhangelsk – the combined Dam → Facility → Runway level (v0.1 → v0.3.2)](#2-arkhangelsk--dam--facility--runway-as-one-level)
-3. [Train (v1 → v4ah)](#3-train-v1--v4ah)
-4. [Control (control v1 → v16, v18, v23)](#4-control)
-5. [Caverns (v15, v15.1, v20, v26, v26.1, v27.5)](#5-caverns)
-6. [Jungle easter egg (v19)](#6-jungle-easter-egg-v19)
-7. [Bunker 3 – a new mission (v27 → v28.5.1)](#7-bunker-3--new-mission-v27--v2851)
-8. [Surface 1 + Bunker 1 = "SurBunk" (Bunker X Surface v1 → SurBunk native v4.7)](#8-surbunk--surface-1--bunker-1)
-9. [Dam (HD Dam textures v1/v2)](#9-dam)
-10. [Game-wide NPC / AI (v17 3D sight & shots, Alec)](#10-game-wide-npc--ai)
-11. [Animations (v17.1, v18, v21.1, v25 → v26.1, silencer hand)](#11-animations)
-12. [Weapons & props (silencer, Seamaster watch, Piton Gun, OBJ loader, paperclip)](#12-weapons-props-and-models)
-13. [Graphics & options (HD packs, v12 graphics page, FOV, MSAA, HQ mode)](#13-graphics-and-options)
-14. [Audio & music (48 kHz, Train X Extended, dynamic music bridges)](#14-audio-and-music)
-15. [Language / text (German translation, Jost font, J fix)](#15-language-and-text)
-16. [Difficulty, cheats, console commands, spawn flags](#16-difficulty-cheats-console-commands-spawn-flags)
-17. [Stability & engine fixes](#17-stability-and-engine-fixes)
-18. [Tooling & tests](#18-tooling-and-tests)
-19. [Known issues / open items](#19-known-issues--open-items)
-20. [Version timeline (one line per release)](#20-version-timeline)
-
----
-
-## 1. Upstream 1.0.2b merge (Arkhangelsk v0.3.2, 22 Nov 2026)
+<details>
+<summary><b>🔀 1. Upstream 1.0.2b merge (Arkhangelsk v0.3.2, 22 Nov 2026)</b></summary>
 
 **Branch `upstream_1_0_2b`, merge commit `a595586`, based on `arkhangelsk_v0313` (`23e6d50` = Arkhangelsk v0.3.1.3).**
 
@@ -87,13 +122,14 @@ chronological order, with version numbers and dates (Europe/Vienna).
   build shows **exactly the same result**, so it is pre-existing and not caused by the merge (the scene will be rebuilt).
 - Fresh `midas.ini`: all mod keys plus the new 1.0.2b keys are written; every key of an existing mod ini still parses.
 
-### Install (Rudi's PC, 22 Nov 09:20)
+### Install (Rudeboy's PC, 22 Nov 09:20)
 - Installed as `ProjectMidas.exe` with full backup; `language=en` set in `midas.ini` (German deactivated on request).
 - Not included in this branch: the other bot's Facility-ending work (PR #1, `facility_end/bottling`) – untouched.
 
----
+</details>
 
-## 2. Arkhangelsk – Dam → Facility → Runway as one level
+<details>
+<summary><b>🏭 2. Arkhangelsk – Dam → Facility → Runway as one level</b></summary>
 
 A new single mission that chains **Dam, Facility and Runway** in one continuous level (no loading screen),
 following the film's opening: bungee jump from the dam, laser through the plate, drop through the shaft into the
@@ -174,9 +210,10 @@ Shipped first as a separate `ProjectMidas_Arkhangelsk.exe`, from v0.3.2 as the m
 ### v0.3.2 (22 Nov 09:20)
 - v0.3.1.3 + upstream **1.0.2b** (section 1). 12 bridge bins + Data\Models unchanged; `midas_ini_help.txt` new.
 
----
+</details>
 
-## 3. Train (v1 → v4ah)
+<details>
+<summary><b>🚂 3. Train (v1 → v4ah)</b></summary>
 
 Built 1 Nov → 8 Nov. Principle learned here: **the exterior stays ROM-original, interiors are designed to fit the existing shell.**
 The heli wagon and loco/cab are only reachable on 007; on other difficulties the train behaves like the original.
@@ -249,9 +286,10 @@ The heli wagon and loco/cab are only reachable on 007; on other difficulties the
   (entering the wagon) and loops instead of falling back.
 - v4ag/v4ah: dossier **paperclip** moved and its inner wire now pinches the photo (HD texture only).
 
----
+</details>
 
-## 4. Control
+<details>
+<summary><b>🏢 4. Control</b></summary>
 
 Data: LEVELID 23. Extra rooms only via runtime hooks (`port/src/port_controlpatch.c`); live portal append, scale preserved
 across the late stan reload, floor preflight, fail-closed.
@@ -259,12 +297,12 @@ across the late stan reload, floor preflight, fail-closed.
 ### control v1 – v6 (8 Nov) – rejected
 - v1 guard room (room 93) west of the start lift, v2 armoury (room 94), v3 four extra guards, v4 console `control_wachstube`,
   v5 activation with ROM data, v6 fix for the instant load crash (collision scale reset after the late stan reload).
-- Rudi rejected the layout ("only the lift extended"); v7 removed rooms 93/94.
+- Rudeboy rejected the layout ("only the lift extended"); v7 removed rooms 93/94.
 
 ### control v7 (9 Nov 07:46) – ventilation room
 - New **room 93 (ventilation room)** north of room 85, built from room 85's own geometry/textures; portal 85↔93; door (clone of a
   stock door); **roof sentry** at pad 233; guards on pads 231/232; ventilation machine with fans, panel, grilles and ducts.
-  Rudi: "gefällt mir der Raum mega".
+  Rudeboy: "gefällt mir der Raum mega".
 
 ### control v8 (9 Nov 15:27)
 - Control-style lamp, duct clamps, conduit, hazard stripe, wall grille; baked vertex lighting + contact shadows.
@@ -304,9 +342,10 @@ across the late stan reload, floor preflight, fail-closed.
 ### Deferred
 - Control extension (lab, security centre, rebuild) from the level designer – postponed to after Bunker 3 v28.6.
 
----
+</details>
 
-## 5. Caverns
+<details>
+<summary><b>🌊 5. Caverns</b></summary>
 
 ### v15 (10 Nov 19:48) / v15.1 (20:48) – yellow soldier
 - 007: one **yellow soldier** on pad 240 (spiral shaft, room 16) with 3D sight and bullets that follow Bond's bullet rules
@@ -325,16 +364,18 @@ across the late stan reload, floor preflight, fail-closed.
   (stage 1 = all 4 pump consoles destroyed …); Bond swims (no diving); doors 248/250/266/268 open fully and stay open;
   guards get buoyancy + water anims and flee to the top of the spiral.
 
----
+</details>
 
-## 6. Jungle easter egg (v19)
+<details>
+<summary><b>🌴 6. Jungle easter egg (v19)</b></summary>
 
 - v19 (11 Nov 03:34), 007 single player only: arriving in Control's **start lift car** (room 91) can take Bond to the **Jungle**;
   AR33 included. Explosion deaths read their tables via hooks (original tables no longer written).
 
----
+</details>
 
-## 7. Bunker 3 – new mission (v27 → v28.5.1)
+<details>
+<summary><b>🧱 7. Bunker 3 – new mission (v27 → v28.5.1)</b></summary>
 
 A complete new mission built from Bunker 2's level, with its own setup, guards, objectives and briefing.
 
@@ -343,20 +384,21 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - **v27.1 (19:43):** guards per the NPC bot's plan v3 (Agent 20 / SA 34 / 00 48 / 007 69 incl. prisoner), O7 alarm squad,
   own **briefing (EN/DE)** with 4 pages, best times; MAX_PROPS 600.
 - **v27.2 (19:52):** heavy guards stay in their room, sniper cones, G6 radio call, L1_post1 looks through T42, general reinforcements
-  (00/007: 2 guards at the first alarm), Z1 alarm squad before the cell (Rudi's rule).
+  (00/007: 2 guards at the first alarm), Z1 alarm squad before the cell (Rudeboy's rule).
 - **v27.3 (19:57):** heavy guards ignore the radio call; a radio call is not an alarm for prisoner/objectives.
 - **v27.4:** real **"Bunker 3" tile** in Mission Select (5th row); level-designer merge (f32 look directions); **PORTMAX 200 → 255**.
 - **v28 – v28.4:** first playable version (designer geometry + NPC guards v8), review fixes (missing-pad reads, grate bolts),
   W1 locker, M7 post.
 - **v28.5 – surface preview:** boiler (designer), W1 locker door, NPC v8.5/v8.6, smoke-lean anim 76 (256 frames), rock pass.
-- **v28.5.1 – fixes from Rudi's test:** crash while rappelling (null matrix in third-person intro, affected every level with that intro
+- **v28.5.1 – fixes from Rudeboy's test:** crash while rappelling (null matrix in third-person intro, affected every level with that intro
   since v28), intro / start weapons (N64 byte order of intro record types on PC), keys at the start (v27 leftover), alarm at tick 300
   (stock CCTV test without height), guards not spawning (spawn clearance radius).
-- Bunker 3 paused on 12 Nov (Rudi) in favour of SurBunk/Arkhangelsk. Not part of the current exe line.
+- Bunker 3 paused on 12 Nov (Rudeboy) in favour of SurBunk/Arkhangelsk. Not part of the current exe line.
 
----
+</details>
 
-## 8. SurBunk – Surface 1 + Bunker 1
+<details>
+<summary><b>🏔️ 8. SurBunk – Surface 1 + Bunker 1</b></summary>
 
 - **Bunker X Surface (13 Nov 02:00):** new level in Mission Select; jump into the shaft completes the objective and Bunker 1 loads
   *during the fall*, landing in the start vent with Bunker 1 music. 16 test runs, 0 issues.
@@ -383,18 +425,20 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
   clean intro skip, skins Frost Wraith / Ember, pilot in the cockpit.
 - **v4.7 (19 Nov 15:25):** elite snipers stand on watchtower copies on the 3 sniper plateaus and fire over the railing.
 
----
+</details>
 
-## 9. Dam
+<details>
+<summary><b>💧 9. Dam</b></summary>
 
 - **HD Dam textures v1 / v2 (30 Oct):** 148 Dam textures fully re-authored as new materials (concrete with formwork and moss,
   painted steel, rock, wood, Cyrillic signage, hazard stripes), mean colour matched to the original, tiling and alpha preserved.
   Data pack only – not in this repo.
 - Arkhangelsk uses the original Dam (Option H, section 2); upstream 1.0.2b fixes the Dam truck getting stuck.
 
----
+</details>
 
-## 10. Game-wide NPC / AI
+<details>
+<summary><b>🤖 10. Game-wide NPC / AI</b></summary>
 
 - **v17 (10–11 Nov):** game-wide **3D sight and 3D shots** for hostile guards on 007 single player (all levels): original floor line
   first, then a true 3D line (BG + objects/doors/glass) with Bond's bullet rules; ±60° cone for unaware guards; civilians,
@@ -403,9 +447,10 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - **Alec (Arkhangelsk v0.3.1.3):** faster reaction, clear-line hits, kills freely, arrest top-up.
 - Bunker 3 guard behaviours (v27.x): heavies, snipers, radio calls, reinforcements, alarm squads.
 
----
+</details>
 
-## 11. Animations
+<details>
+<summary><b>🎞️ 11. Animations</b></summary>
 
 - **v17.1 (11 Nov):** new **guard death animations** (random, 007 only) from the Animation Bot; explosion deaths kept original.
 - **v21.1:** crash in the new death anims fixed (`loadAnimationFrame` kept the N64 RAM flag bit in the frame pointer of all 33 port
@@ -416,9 +461,10 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - **Silencer hand (v13–v15, 31 Oct):** screw the silencer on/off (V / R3), animated; from v14 **Bond's left hand** enters and twists it in 7 grips.
 - Bunker 3: takedown anims 33–37, smoke-lean anim 76. SurBunk: Bond's heli jump.
 
----
+</details>
 
-## 12. Weapons, props and models
+<details>
+<summary><b>🔫 12. Weapons, props and models</b></summary>
 
 - **Silencer** as port action (+21), animated with the left hand (v13–v15).
 - **HQ Omega Seamaster 300M** (Train v4r–v4t): own 3D model (~4000 triangles) in HQ mode on every level – raised arm, watch menu, laser watch.
@@ -427,9 +473,10 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - Props: Train lamps/hinges/loco door, Control machine/fans/hatch/lift/generator, SurBunk heli/grate/watchtowers, Ark plate and bolts.
 - Paperclip on the dossier (Train v4ag/v4ah, SurBunk v4).
 
----
+</details>
 
-## 13. Graphics and options
+<details>
+<summary><b>🎨 13. Graphics and options</b></summary>
 
 - **HD logo / legal / font pack v1–v14 (30–31 Oct):** HD logos, legal screen, fonts, gun-barrel menu background, battered MI6
   dossier folders, 007/MI6 icons + Brosnan photo; switches `GE_NOHDFONT`, `GE_NOHDTEX`, `GE_NOMODELS` (data pack, not in repo).
@@ -440,9 +487,10 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - v24: texture stutter on reload fixed (only changed textures discarded).
 - 1.0.2b adds Weapon FOV, HUD Scale, FPS counter, Armor HUD.
 
----
+</details>
 
-## 14. Audio and music
+<details>
+<summary><b>🔊 14. Audio and music</b></summary>
 
 - **48 kHz output** (`audio_rate`, `audio_buffer`) with resampler since v12; kept on top of the 1.0.2b engine.
 - **Train X Extended** (v4f, v2 in v4ae/v4af) on 007.
@@ -450,19 +498,21 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - SurBunk music borders + Surface 2 X finale; Jack Wade radio sound.
 - **Arkhangelsk dynamic music:** 12 bridge bins with downbeat transitions, crossfades, change on the drop. No ROM audio in the repo.
 
----
+</details>
 
-## 15. Language and text
+<details>
+<summary><b>🌐 15. Language and text</b></summary>
 
 - **v10 (31 Oct):** German translation of the whole game text, live **Deutsch/English** switch (`language=de|en`), **Jost** font.
 - **v11:** broken letters on NVIDIA/Windows fixed (font buffers below 0x10000000 were read as N64 segment addresses); mission names English.
 - **Translation v2 (9 Nov):** 486 texts rewritten in natural Bond-tone German. **v2.1:** "J" missing game-wide fixed in `port_font10.c`.
 - Level names stay English. Own briefings for Bunker 3 and SurBunk.
-- **22 Nov:** German deactivated on Rudi's PC (`language=en`); the feature itself stays in the code.
+- **22 Nov:** German deactivated on Rudeboy's PC (`language=en`); the feature itself stays in the code.
 
----
+</details>
 
-## 16. Difficulty, cheats, console commands, spawn flags
+<details>
+<summary><b>🎛️ 16. Difficulty, cheats, console commands, spawn flags</b></summary>
 
 - **007 difficulty** (Train v4f): 00 Agent base + original 007 setup/objectives, enemy health ×1.6, damage to Bond ×1.5, accuracy ×1.35,
   reaction 0.35, ammo ×0.7, armour ×0.75, explosions ×1.25, sentries ×1.25.
@@ -471,9 +521,10 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - Command line / env: `--ark-spawn-bungee`, `--ark-spawn-gashall`, `--ark-film-scene` / `GE_ARK_FILMSCENE`, `GE_SBN`, `GE_SBRAPPEL`,
   `GE_TRAINV1`, `GE_TRAINV3TEX`, `GE_TRAINV4LOCO`, `GE_HUDTEST`.
 
----
+</details>
 
-## 17. Stability and engine fixes
+<details>
+<summary><b>🛠️ 17. Stability and engine fixes</b></summary>
 
 - v12: stability + memory work (low-heap test like Windows).
 - Train v4p6–v4p9: threaded-renderer jitter / input lag.
@@ -481,18 +532,20 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - v24: texture stutter. Bunker 3: PORTMAX 255, MAX_PROPS 600, rappel crash.
 - Arkhangelsk: room matrix cache (v0.2.8), 2nd-start crash and weapon switch (v0.3.1), attract-demo crash (v0.3.1.2).
 
----
+</details>
 
-## 18. Tooling and tests
+<details>
+<summary><b>🧪 18. Tooling and tests</b></summary>
 
 - Per-feature offline test scripts (`port/tools/<feature>/test.sh`), O0/O2/ASan builds with identical logs.
 - `b3check` / `s1b1check` box gates, **arkcheck** matrix (`run_arkcheck_v031.sh`, d0–d3, walk/full/restart/demo/spawn/console/laser),
   `ge_imgcheck.py`, clearance generators, low-heap test, image comparisons.
 - Linux 32-bit test build (gcc-14 -m32) + Windows i686 cross build (mingw, Large Address Aware).
 
----
+</details>
 
-## 19. Known issues / open items
+<details>
+<summary><b>⚠️ 19. Known issues / open items</b></summary>
 
 - Arkhangelsk: arrest scene – only 2 soldiers near Bond (stock 4–6); same before the merge; the scene will be rebuilt.
 - Arkhangelsk: no briefing/cut-scene for the Facility/Runway part yet; Runway door 975 missing.
@@ -501,9 +554,10 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 - Dossier paperclip still not perfect.
 - Facility ending (PR #1) is separate work, not in this branch.
 
----
+</details>
 
-## 20. Version timeline
+<details>
+<summary><b>🗓️ 20. Version timeline</b></summary>
 
 | Date | Version | Content |
 |---|---|---|
@@ -521,3 +575,7 @@ A complete new mission built from Bunker 2's level, with its own setup, guards, 
 | 17–19 Nov | SurBunk native – v4.7 | one level, heli intro, finale |
 | 18–21 Nov | Arkhangelsk v0.1 – v0.3.1.3 | combined level, Piton Gun, Alec |
 | 22 Nov | Arkhangelsk v0.3.2 | + upstream 1.0.2b |
+
+</details>
+
+</details>
