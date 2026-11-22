@@ -3676,6 +3676,13 @@ s32 portArkFacendFinaleState(const char *why)
                 g_CurrentPlayer->vv_theta = y;
                 g_CurrentPlayer->vv_verta = 0.0f;
                 printf(FE ": %s: facing the decoder door (theta %.1f, %.1f auth)\n", why, y, sqrtf(dx * dx + dz * dz) / sc());
+                {   PadRecord *pd = padAt(PORT_ARK_FE_PAD_DOOR), *al = padAt(PORT_ARK_FE_PAD_ALEC); f32 q = sc();
+                    printf(FE ": %s: geometry: door prop %.1f %.1f %.1f room %d, pad %.1f %.1f %.1f look %.2f %.2f, Alec pad %.1f %.1f %.1f, Bond %.1f %.1f %.1f room %d\n", why,
+                           d->prop->pos.x / q, d->prop->pos.y / q, d->prop->pos.z / q, d->prop->stan ? (s32)d->prop->stan->room : -1,
+                           pd ? pd->pos.x / q : 0, pd ? pd->pos.y / q : 0, pd ? pd->pos.z / q : 0, pd ? pd->look.x : 0, pd ? pd->look.z : 0,
+                           al ? al->pos.x / q : 0, al ? al->pos.y / q : 0, al ? al->pos.z / q : 0,
+                           g_CurrentPlayer->prop->pos.x / q, g_CurrentPlayer->field_70 / q, g_CurrentPlayer->prop->pos.z / q,
+                           g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1); }
             }
         }
     }
