@@ -1337,8 +1337,8 @@ static void finRealSpec(void)
         if ((ph >= PORT_ARK_FE_SEALED && K.t > 50) || K.t > 8 * TPS) {
             g_PortGotoActive = 0; g_PortGotoStickY = 0;
             if (ph < PORT_ARK_FE_SEALED) { issue("finreal: Bond walked through the decoder door, the finale did not seal it (Bond %.1f %.1f %.1f room %d)", p[0], p[1], p[2], bondRoom()); finish("finreal seal"); return; }
-            lg("finreal: inside at %.1f %.1f %.1f room %d, waiting for Alec", p[0], p[1], p[2], bondRoom());
-            K.sub = 4; K.t = 0;
+            lg("finreal: inside at %.1f %.1f %.1f room %d, walking on toward Alec", p[0], p[1], p[2], bondRoom());
+            K.sub = 6; K.t = 0;
         }
         return;
     case 4:   /* stand; Alec comes, talks, Fate, gallery, glass */
@@ -1349,6 +1349,18 @@ static void finRealSpec(void)
     case 5:
         if (K.t < 2 * TPS) return;
         finish("finreal ok");
+        return;
+    case 6:   /* walk on to where a player meets Alec (the stock dialog needs him close) */
+        {   f32 tx, ty, tz, yaw = 0, d;
+            if (!K.wp) { if (!portArkFacendTalkSpot(&tx, &ty, &tz, &yaw)) { issue("finreal: no talk spot"); finish("finreal talk"); return; } K.probe[0] = tx; K.probe[2] = tz; K.wp = 1; }
+            d = frSteer(K.probe[0], K.probe[2], 1);
+            if (K.t % 30 == 0) { bondAuth(p); lg("finreal: to Alec t %d Bond %.1f %.1f %.1f room %d d %.1f", K.t, p[0], p[1], p[2], bondRoom(), d); }
+            if (d < 8.0f || K.t > 12 * TPS || ph >= PORT_ARK_FE_GALLERY) {
+                g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0;
+                bondAuth(p); lg("finreal: stopped at %.1f %.1f %.1f room %d (d %.1f), waiting for Alec", p[0], p[1], p[2], bondRoom(), d);
+                K.sub = 4; K.t = 0; K.wp = 0;
+            }
+        }
         return;
     }
 }
