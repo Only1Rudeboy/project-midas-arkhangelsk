@@ -3682,7 +3682,19 @@ s32 portArkFacendFinaleState(const char *why)
                            pd ? pd->pos.x / q : 0, pd ? pd->pos.y / q : 0, pd ? pd->pos.z / q : 0, pd ? pd->look.x : 0, pd ? pd->look.z : 0,
                            al ? al->pos.x / q : 0, al ? al->pos.y / q : 0, al ? al->pos.z / q : 0,
                            g_CurrentPlayer->prop->pos.x / q, g_CurrentPlayer->field_70 / q, g_CurrentPlayer->prop->pos.z / q,
-                           g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1); }
+                           g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1);
+                    {   s32 i2; f32 q2 = sc();
+                        printf(FE ": %s: tag door pad %d, door %p\n", why, (s32)d->pad, (void *)d);
+                        for (i2 = 0; i2 < 1200; i2++) {
+                            ObjectRecord *o2 = (ObjectRecord *)setupGetPtrToCommandByIndex(i2);
+                            f32 ex, ez;
+                            if (!o2 || o2->type != PROPDEF_DOOR || !propInPool(o2->prop) || !pd) continue;
+                            ex = (o2->prop->pos.x - pd->pos.x) / q2; ez = (o2->prop->pos.z - pd->pos.z) / q2;
+                            if (ex * ex + ez * ez < 600.0f * 600.0f)
+                                printf(FE ": %s: door pd %d pad %d at %.1f %.1f %.1f (%.0f auth from pad 121) open %.2f keyflags %x%s\n", why, i2, (s32)o2->pad,
+                                       o2->prop->pos.x / q2, o2->prop->pos.y / q2, o2->prop->pos.z / q2, sqrtf(ex * ex + ez * ez),
+                                       ((DoorRecord *)o2)->openPosition, (u32)((DoorRecord *)o2)->keyflags, (DoorRecord *)o2 == d ? " <- tag door" : "");
+                        } } }
             }
         }
     }
