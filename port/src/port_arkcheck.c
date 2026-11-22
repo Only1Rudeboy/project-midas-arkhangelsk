@@ -1113,6 +1113,9 @@ static void alecTick(void)
             if (S->topupInView) issue("alec (boost): %d arrest top-up soldier(s) spawned in Bond's view", S->topupInView);
         }
         finish("alec test complete"); return; }
+    }
+}
+
 /* GE_ARKCHECK camera for the ending: stand on the bottling floor and look at
  * the gallery door, the glass squad, or the panes. One shot, then Bond stays there. */
 static void facendLook(s32 which, const char *name)
