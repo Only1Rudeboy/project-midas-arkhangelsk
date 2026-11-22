@@ -110,7 +110,7 @@ static struct {
     s32 finMode;  /* v0.3.3: 1 GE_ARK_FINALECON (console ark_finale from the Dam start), 2 GE_ARK_SPAWN_FINALE (--ark-spawn-finale) */
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
-    f32 frLast[3], frErr; s32 frSeal, frGal, frGlass;
+    f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI;
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -1253,7 +1253,7 @@ static void finaleStart(void)
 
 /* finreal: pad steering like a player, lv.c portGotoTick convention. Returns the remaining distance. */
 static f32 frSteer(f32 tx, f32 tz, s32 walk)
-{
+{   /* the player looks where he walks (mouse), stick forward; the pad's X strafes in Rudi's control style */
     f32 b[3], t[3], want, err, d;
     bondAuth(b); b[1] = 0; t[0] = tx; t[1] = 0; t[2] = tz;
     d = sqrtf((tx - b[0]) * (tx - b[0]) + (tz - b[2]) * (tz - b[2]));
@@ -1261,13 +1261,36 @@ static f32 frSteer(f32 tx, f32 tz, s32 walk)
     err = want - g_CurrentPlayer->vv_theta;
     while (err > 180.0f) err -= 360.0f;
     while (err < -180.0f) err += 360.0f;
-    g_PortGotoStickX = (s32)(err * 2.0f);
-    if (g_PortGotoStickX > 60) g_PortGotoStickX = 60;
-    if (g_PortGotoStickX < -60) g_PortGotoStickX = -60;
-    g_PortGotoStickY = (walk && err < 30.0f && err > -30.0f) ? (d < 15.0f ? 25 : 60) : 0;
+    if (d > 1.0f) g_CurrentPlayer->vv_theta = want;
+    g_CurrentPlayer->vv_verta = 0.0f;
+    g_PortGotoStickX = 0;
+    g_PortGotoStickY = walk ? (d < 15.0f ? 25 : 70) : 0;
     g_PortGotoActive = 1;
-    K.frErr = err;
+    K.frErr = 0.0f; (void)err;
     return d;
+}
+extern waypoint *waypointFindNearestToPos(coord3d *pos, s32 arg1);
+extern s32 waypointFindRoute(waypoint *, waypoint *, waypoint **arr, s32 arr_len);
+/* finreal: the stock waypoint graph from Bond to (x, z) auth, as a player would walk it */
+static s32 frPlan(f32 x, f32 y, f32 z)
+{
+    waypoint *arr[64], *a, *b;
+    f32 s = SC();
+    coord3d from = g_CurrentPlayer->prop->pos, to; s32 n, i;
+    to.x = x * s; to.y = y * s; to.z = z * s;
+    K.frN = 0; K.frI = 0;
+    a = waypointFindNearestToPos(&from, 0); b = waypointFindNearestToPos(&to, 0);
+    if (!a || !b) { lg("finreal: no waypoint near Bond or the target"); }
+    else {
+        n = waypointFindRoute(a, b, arr, 64);
+        for (i = 0; i < n && i < 30 && arr[i]; i++) {
+            PadRecord *pd = &g_CurrentSetup.pads[arr[i]->padID];
+            K.frPt[K.frN][0] = pd->pos.x / s; K.frPt[K.frN][1] = pd->pos.z / s; K.frN++;
+            lg("finreal: route point %d pad %d at %.0f %.0f %.0f room %d", K.frN - 1, arr[i]->padID, pd->pos.x / s, pd->pos.y / s, pd->pos.z / s, pd->stan ? (s32)pd->stan->room : -1);
+        }
+    }
+    K.frPt[K.frN][0] = x; K.frPt[K.frN][1] = z; K.frN++;
+    return K.frN;
 }
 /* v0.3.3c GE_ARK_FINALREAL=1: what Rudi does. Dam start at 007, the console
  * command ark_finale, then only pad input: Z fires the decoder, the stick
@@ -1350,14 +1373,19 @@ static void finRealSpec(void)
         if (K.t < 2 * TPS) return;
         finish("finreal ok");
         return;
-    case 6:   /* walk on to where a player meets Alec (the stock dialog needs him close) */
+    case 6:   /* walk on to where a player meets Alec (the stock dialog needs him close), along the stock waypoints */
         {   f32 tx, ty, tz, yaw = 0, d;
-            if (!K.wp) { if (!portArkFacendTalkSpot(&tx, &ty, &tz, &yaw)) { issue("finreal: no talk spot"); finish("finreal talk"); return; } K.probe[0] = tx; K.probe[2] = tz; K.wp = 1; }
-            d = frSteer(K.probe[0], K.probe[2], 1);
-            if (K.t % 30 == 0) { bondAuth(p); lg("finreal: to Alec t %d Bond %.1f %.1f %.1f room %d d %.1f", K.t, p[0], p[1], p[2], bondRoom(), d); }
-            if (d < 8.0f || K.t > 12 * TPS || ph >= PORT_ARK_FE_GALLERY) {
+            if (!K.wp) { if (!portArkFacendTalkSpot(&tx, &ty, &tz, &yaw)) { issue("finreal: no talk spot"); finish("finreal talk"); return; } frPlan(tx, ty, tz); K.wp = 1; }
+            if (K.frI >= K.frN) d = 0;
+            else {
+                d = frSteer(K.frPt[K.frI][0], K.frPt[K.frI][1], 1);
+                if (d < (K.frI == K.frN - 1 ? 10.0f : 30.0f)) K.frI++;
+            }
+            if (K.t % 30 == 0) { bondAuth(p); lg("finreal: to Alec t %d Bond %.1f %.1f %.1f room %d point %d/%d d %.1f", K.t, p[0], p[1], p[2], bondRoom(), K.frI, K.frN, d); }
+            if (K.frI >= K.frN || K.t > 20 * TPS || ph >= PORT_ARK_FE_GALLERY) {
                 g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0;
-                bondAuth(p); lg("finreal: stopped at %.1f %.1f %.1f room %d (d %.1f), waiting for Alec", p[0], p[1], p[2], bondRoom(), d);
+                bondAuth(p); lg("finreal: stopped at %.1f %.1f %.1f room %d (point %d/%d), waiting for Alec", p[0], p[1], p[2], bondRoom(), K.frI, K.frN);
+                if (K.frI < K.frN) issue("finreal: could not walk to Alec (point %d/%d)", K.frI, K.frN);
                 K.sub = 4; K.t = 0; K.wp = 0;
             }
         }
