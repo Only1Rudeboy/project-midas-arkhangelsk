@@ -2504,11 +2504,15 @@ static void watchDoor(void)
         S.near = dist < nearR && fabsf(g_CurrentPlayer->field_70 / s - fy) < 60.0f
               && fabsf(-dx * lz + dz * lx) < 80.0f * s;   /* the door's storey, in front of the doorway */
     }
-    if (wasNear && S.hadSide && S.prevSide < -th && side > th
+    /* v0.3.3c: hadSide latches "seen on the corridor side". prevSide used to be the
+     * previous tick's side, so a real walk (2-3 auth a tick) never jumped from
+     * < -20 to > +20 in one tick; only the harness teleport step did. */
+    (void)wasNear;
+    if (S.near && side < -th) { S.hadSide = 1; S.prevSide = side; }
+    if (S.near && S.hadSide && side > th
         && (d->openstate == DOORSTATE_OPENING || d->openPosition > 0.05f))
         seal(d);
-    if (S.near) { S.prevSide = side; S.hadSide = 1; }
-    else S.hadSide = 0;
+    if (!S.near) S.hadSide = 0;
 }
 
 static s32 galLos(ChrRecord *a, ChrRecord *b)
