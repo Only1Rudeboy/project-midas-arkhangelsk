@@ -1353,13 +1353,24 @@ static void finRealSpec(void)
     case 3:   /* stick forward through the doorway */
         {   f32 cx, cy, cz, nx, nz, hw, fi, fo; s32 ri, ro;
             extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
-            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx + nx * 200.0f, cz + nz * 200.0f, 1);
+            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
+                f32 b[3], side, lat;
+                bondAuth(b);
+                side = (b[0] - cx) * nx + (b[2] - cz) * nz;
+                lat = -(b[0] - cx) * nz + (b[2] - cz) * nx;
+                if (portArkFacendDoorOpenPos() < 0.6f) { frSteer(cx, cz, 0); return; }   /* a player waits for the door */
+                if (side < -4.0f && fabsf(lat) > 4.0f) frSteer(cx - nx * 8.0f, cz - nz * 8.0f, 1);   /* onto the axis first */
+                else frSteer(cx + nx * 200.0f, cz + nz * 200.0f, 1);
+            }
         }
         if (K.t % 15 == 0 || K.t < 15) { bondAuth(p); lg("finreal: walk t %d Bond %.1f %.1f %.1f room %d door open %.2f phase %d theta %.1f err %.1f stick %d %d", K.t, p[0], p[1], p[2], bondRoom(), portArkFacendDoorOpenPos(), ph, g_CurrentPlayer->vv_theta, K.frErr, g_PortGotoStickX, g_PortGotoStickY); }
         bondAuth(p);
         if ((ph >= PORT_ARK_FE_SEALED && K.t > 50) || K.t > 8 * TPS) {
             g_PortGotoActive = 0; g_PortGotoStickY = 0;
-            if (ph < PORT_ARK_FE_SEALED) { issue("finreal: Bond walked through the decoder door, the finale did not seal it (Bond %.1f %.1f %.1f room %d)", p[0], p[1], p[2], bondRoom()); finish("finreal seal"); return; }
+            if (ph < PORT_ARK_FE_SEALED) {
+                if (bondRoom() == 197) issue("finreal: the walk did not get Bond through the open decoder door (Bond %.1f %.1f %.1f room %d)", p[0], p[1], p[2], bondRoom());
+                else issue("finreal: Bond walked through the decoder door, the finale did not seal it (Bond %.1f %.1f %.1f room %d)", p[0], p[1], p[2], bondRoom());
+                finish("finreal seal"); return; }
             lg("finreal: inside at %.1f %.1f %.1f room %d, walking on toward Alec", p[0], p[1], p[2], bondRoom());
             K.sub = 6; K.t = 0;
         }
