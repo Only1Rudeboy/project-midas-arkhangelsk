@@ -220,6 +220,10 @@ static struct {
     s32 glassPad[PORT_ARK_FE_N_GLASS];     /* stock pad he was released on */
     s32 glassArr[PORT_ARK_FE_N_GLASS];     /* 1 once he is within 25 auth of it */
     s32 glassArrT[PORT_ARK_FE_N_GLASS];
+    s32 glassGoal[PORT_ARK_FE_N_GLASS];    /* slot he is walking to, or -1 */
+    s32 slotOwner[PORT_ARK_FE_N_GLASS];    /* chr index, or -1 */
+    s32 glassStuck[PORT_ARK_FE_N_GLASS];   /* ticks with no progress toward the slot */
+    f32 glassBest[PORT_ARK_FE_N_GLASS];    /* closest he has been, auth */
     s32 marchT, lastSpawnT, glassPlan, faceHold;
     s32 nGlass, fireOn, fireTicks, breakTicks, broken;
     s32 fallHold, fallHoldT; /* GE_ARKCHECK: keep the gallery camera through the railing fall */
@@ -2029,16 +2033,15 @@ static void chooseGlassLayout(void)
      * Otherwise a deterministic sweep of the open floor. Dropping a slot
      * is a hard error: every index still gets a destination. */
     if (s_gapHi - s_gapLo >= FE_GLASS_MIN) {
-        /* A centred pair leaves the front rank ~14 auth off bench 523, and
-         * the centre man cannot step in once his neighbours are standing.
-         * Shift the pair toward the back bench. */
-        f32 gap = (s_gapHi - s_gapLo >= 32.0f) ? 22.0f : 20.0f;
-        f32 mid = (s_gapLo + s_gapHi) * 0.5f;
-        f32 front = mid - gap * 0.5f + 6.0f;
+        /* Keep several auth off both benches. The old shift toward 522
+         * left the back rank on that bench. */
+        f32 span = s_gapHi - s_gapLo;
+        f32 gap = (span >= 40.0f) ? 24.0f : 22.0f;
+        f32 front = s_gapHi - 6.0f - gap;
         f32 pull, loA, hiA, loB, hiB, spanLo, spanHi, width, sp, side;
-        if (front + gap > s_gapHi - 1.0f) {
+        if (front < s_gapLo + 4.0f) {
             gap = 20.0f;
-            front = s_gapHi - 1.0f - gap;
+            front = s_gapHi - 4.0f - gap;
         }
         if (front < s_gapLo + 1.0f) front = s_gapLo + 1.0f;
         pull = -front;
@@ -2050,7 +2053,7 @@ static void chooseGlassLayout(void)
             width = spanHi - spanLo;
             side = (spanLo + spanHi) * 0.5f;
             sp = 28.0f;
-            while (sp > 20.0f && 6.0f * sp > width) sp -= 2.0f;
+            while (sp > 20.0f && 5.5f * sp + 4.0f > width) sp -= 2.0f;
             if (tryLayout(sp, gap, pull, side) && ranksInGap()) s_layOk = 1;
             else if (tryLayout(sp, gap, pull, 0.0f) && ranksInGap()) s_layOk = 1;
             else if (tryLayout(20.0f, 20.0f, pull, side) && ranksInGap()) s_layOk = 1;
@@ -2188,7 +2191,8 @@ s32 portArkFacendGlassAudit(char *why, s32 cap)
  * ailist 1037 = ai_12 (id 0x040d), chrs 60-65, rooms 192/193.
  *   296 chr 60, 297 chr 61, 298 chr 62, 299 chr 63, 300 chr 64, 301 chr 65
  * Thirteen people, so a pad is used again after the previous chr has
- * stepped off it. Release order is the front centre first. */
+ * stepped off it. Slots are not reserved at spawn: the first soldier
+ * into the room takes the deepest free one. */
 #define FE_N_LAB 6
 #define FE_SPAWN_GAP 6
 #define FE_PAD_CLEAR 16.0f
@@ -2199,13 +2203,11 @@ static const u16 kLabList[FE_N_LAB] = {
 static const char *kLabName[FE_N_LAB] = {
     "ai_12", "ai_12", "ai_12", "ai_12", "ai_12", "ai_12"
 };
-/* Front centre, then outward, then the back rank, then Ourumov. The centre
- * is the slot the others walk across; he has to be in it first. */
-static const s32 kFill[PORT_ARK_FE_N_GLASS] = {
-    4, 3, 5, 2, 6, 1,
-    10, 9, 11, 8, 12, 7,
-    0
+/* Soldiers first, Ourumov last, so he is not standing in the doorway. */
+static const s32 kSpawnOrder[PORT_ARK_FE_N_GLASS] = {
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0
 };
+static s32 s_entrySign; /* +1 if the squad enters from +across */
 
 static s32 bondRoom(void)
 {
@@ -2269,27 +2271,6 @@ static void claimGlass(ChrRecord *c, s32 i, s32 pad)
     }
 }
 
-/* The two front-centre slots are close enough that the rest of the squad
- * can start. Until then they walk in alone, so nobody is standing on the
- * way to the bench. */
-static s32 centreClose(void)
-{
-    static const s32 kCentre[] = { 4, 3 };
-    f32 s = sc();
-    s32 n;
-    for (n = 0; n < 2; n++) {
-        s32 i = kCentre[n];
-        ChrRecord *c = S.glass[i];
-        f32 dx, dz;
-        if (S.glassArr[i]) continue;
-        if (!c || !c->prop) return 0;
-        dx = (c->prop->pos.x - S.glassPos[i].x) / s;
-        dz = (c->prop->pos.z - S.glassPos[i].z) / s;
-        if (dx * dx + dz * dz > 40.0f * 40.0f) return 0;
-    }
-    return 1;
-}
-
 static void releaseGlass(void)
 {
     s32 k, slot, pad, nOut;
@@ -2297,13 +2278,10 @@ static void releaseGlass(void)
     if (S.nGlass >= PORT_ARK_FE_N_GLASS) return;
     if (S.nGlass > 0 && S.marchT - S.lastSpawnT < FE_SPAWN_GAP) return;
     nOut = 0;
-    for (k = 0; k < PORT_ARK_FE_N_GLASS; k++) if (S.glass[kFill[k]]) nOut++;
-    for (k = 0; k < PORT_ARK_FE_N_GLASS; k++) if (!S.glass[kFill[k]]) break;
+    for (k = 0; k < PORT_ARK_FE_N_GLASS; k++) if (S.glass[kSpawnOrder[k]]) nOut++;
+    for (k = 0; k < PORT_ARK_FE_N_GLASS; k++) if (!S.glass[kSpawnOrder[k]]) break;
     if (k >= PORT_ARK_FE_N_GLASS) return;
-    slot = kFill[k];
-    /* Front pair first. Everyone else waits until those two are nearly in,
-     * or 4 s, so the centre is not closed off by slots 3 and 5. */
-    if (nOut >= 2 && !centreClose() && S.marchT < 3 * 60) return;
+    slot = kSpawnOrder[k];
     pad = kLabPad[nOut % FE_N_LAB];
     if (!padFree(pad)) return;
     c = spawnBody(slot == 0 ? BODY_Ourumov : BODY_Russian_Soldier, FE_GLASS_CHR0 + slot, pad, kAiSleep);
@@ -2313,7 +2291,11 @@ static void releaseGlass(void)
         return;
     }
     claimGlass(c, slot, pad);
-    printf(FE ": glass release %d of %d -> slot %d pad %d\n",
+    S.glassGoal[slot] = (slot == 0) ? 0 : -1;
+    S.glassBest[slot] = 1.0e30f;
+    S.glassStuck[slot] = 0;
+    if (slot == 0) S.slotOwner[0] = 0;
+    printf(FE ": glass release %d of %d chr %d pad %d\n",
            nOut + 1, PORT_ARK_FE_N_GLASS, slot, pad);
 }
 
@@ -2323,9 +2305,14 @@ static void fillGlass(void)
     chooseGlassLayout();
     printf(FE ": glass lab pads: 296 297 298 299 300 301 list 0x040d ai_12 "
            "(chrs 60-65, body 35, rooms 192/193). Pads 293 and 294 are room 198 "
-           "and are not used. Front centre releases first.\n");
+           "and are not used. Slots are claimed on the way in, deepest first.\n");
+    s_entrySign = 0;
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         S.glassPad[i] = kLabPad[i % FE_N_LAB];
+        S.glassGoal[i] = -1;
+        S.slotOwner[i] = -1;
+        S.glassStuck[i] = 0;
+        S.glassBest[i] = 1.0e30f;
         if (recordSlot(i)) ok++;
     }
     S.glassPlan = 1;
@@ -2614,6 +2601,167 @@ static void orderRun(ChrRecord *c, s32 i)
     sub_GAME_7F024CF8(c, goal);
 }
 
+static void orderRally(ChrRecord *c)
+{
+    f32 s = sc(), fy = 0;
+    f32 along = s_gapHi + 10.0f;
+    f32 x = s_layPx + s_layIx * along;
+    f32 z = s_layPz + s_layIz * along;
+    coord3d goal;
+    StandTile *t = floorAt(x, s_layY, z, &fy);
+    goal.x = x * s;
+    goal.y = (t ? fy : s_layFloor) + 22.0f * s;
+    goal.z = z * s;
+    if (t && plot_course_for_actor(c, &goal, t, SPEED_RUN)) return;
+    sub_GAME_7F024CF8(c, &goal);
+}
+
+static void slotAuth(s32 slot, f32 *x, f32 *z)
+{
+    slotAt(slot, x, z);
+}
+
+/* An arrived man standing on the straight line makes that slot a trap. */
+static s32 laneBlocked(s32 chr, s32 slot)
+{
+    ChrRecord *c = S.glass[chr];
+    f32 s = sc(), sx, sz, cx, cz;
+    s32 j;
+    if (!c || !c->prop) return 1;
+    slotAuth(slot, &sx, &sz);
+    cx = c->prop->pos.x / s;
+    cz = c->prop->pos.z / s;
+    for (j = 0; j < PORT_ARK_FE_N_GLASS; j++) {
+        f32 ax, az, dx, dz, len2, t, px, pz;
+        if (j == chr || !S.glassArr[j] || !S.glass[j] || !S.glass[j]->prop) continue;
+        ax = S.glass[j]->prop->pos.x / s;
+        az = S.glass[j]->prop->pos.z / s;
+        dx = sx - cx;
+        dz = sz - cz;
+        len2 = dx * dx + dz * dz;
+        if (len2 < 4.0f) continue;
+        t = ((ax - cx) * dx + (az - cz) * dz) / len2;
+        if (t < 0.2f || t > 0.92f) continue;
+        px = cx + t * dx;
+        pz = cz + t * dz;
+        if ((ax - px) * (ax - px) + (az - pz) * (az - pz) < 14.0f * 14.0f) return 1;
+    }
+    return 0;
+}
+
+static s32 claimBest(s32 chr, s32 nearestOnly)
+{
+    ChrRecord *c = S.glass[chr];
+    f32 s = sc(), cx, cz, bestScore = -1.0e30f, bestD = 1.0e30f;
+    s32 slot, best = -1, old;
+    if (!c || !c->prop || chr == 0) return 0;
+    cx = c->prop->pos.x / s;
+    cz = c->prop->pos.z / s;
+    old = S.glassGoal[chr];
+    if (old > 0 && S.slotOwner[old] == chr) S.slotOwner[old] = -1;
+    S.glassGoal[chr] = -1;
+    for (slot = 1; slot < PORT_ARK_FE_N_GLASS; slot++) {
+        f32 x, z, along, across, score, d;
+        if (S.slotOwner[slot] >= 0) continue;
+        if (nearestOnly && slot == old) continue;
+        slotAuth(slot, &x, &z);
+        d = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+        if (nearestOnly) {
+            if (d < bestD) { bestD = d; best = slot; }
+            continue;
+        }
+        if (laneBlocked(chr, slot)) continue;
+        along = (x - s_layPx) * s_layIx + (z - s_layPz) * s_layIz;
+        across = (x - s_layPx) * s_layRx + (z - s_layPz) * s_layRz;
+        /* Toward the panes first, and the end of the row away from the door. */
+        score = -along * 100.0f - across * (f32)s_entrySign;
+        if (score > bestScore) { bestScore = score; best = slot; }
+    }
+    if (best < 0 && !nearestOnly) {
+        for (slot = 1; slot < PORT_ARK_FE_N_GLASS; slot++) {
+            f32 x, z, d;
+            if (S.slotOwner[slot] >= 0) continue;
+            slotAuth(slot, &x, &z);
+            d = (x - cx) * (x - cx) + (z - cz) * (z - cz);
+            if (d < bestD) { bestD = d; best = slot; }
+        }
+    }
+    if (best < 0) {
+        if (old > 0) { S.slotOwner[old] = chr; S.glassGoal[chr] = old; }
+        return 0;
+    }
+    S.slotOwner[best] = chr;
+    S.glassGoal[chr] = best;
+    S.glassBest[chr] = 1.0e30f;
+    S.glassStuck[chr] = 0;
+    c->actiontype = ACT_STAND;
+    orderRun(c, best);
+    printf(FE ": tick %d glass chr %d takes slot %d (%s, entry %c)\n",
+           S.absT, chr, best, nearestOnly ? "nearest, he was stuck" : "deepest open",
+           s_entrySign < 0 ? '-' : '+');
+    return 1;
+}
+
+static s32 onApproach(s32 chr)
+{
+    ChrRecord *c = S.glass[chr];
+    PadRecord *pd;
+    f32 s, dx, dz;
+    s32 room;
+    if (!c || !c->prop) return 0;
+    room = c->prop->stan ? (s32)c->prop->stan->room : -1;
+    if (room == s_layRoom) return 1;
+    s = sc();
+    pd = padAt(S.glassPad[chr]);
+    if (pd) {
+        dx = (c->prop->pos.x - pd->pos.x) / s;
+        dz = (c->prop->pos.z - pd->pos.z) / s;
+        if (dx * dx + dz * dz < 24.0f * 24.0f) return 0;
+    }
+    dx = c->prop->pos.x / s - s_layPx;
+    dz = c->prop->pos.z / s - s_layPz;
+    return dx * dx + dz * dz < 90.0f * 90.0f;
+}
+
+/* The man closest to the formation claims first, so the lead soldier gets
+ * the slot nearest the panes and the last man stays by the door. */
+static void assignSlots(void)
+{
+    s32 ord[PORT_ARK_FE_N_GLASS], n = 0, i, a, b;
+    f32 s = sc(), sum = 0;
+    s32 seen = 0;
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+        ChrRecord *c = S.glass[i];
+        f32 across;
+        s32 room;
+        if (!c || !c->prop || S.glassArr[i]) continue;
+        room = c->prop->stan ? (s32)c->prop->stan->room : -1;
+        if (room == s_layRoom) continue;
+        across = (c->prop->pos.x / s - s_layPx) * s_layRx + (c->prop->pos.z / s - s_layPz) * s_layRz;
+        sum += across;
+        seen++;
+    }
+    if (seen) s_entrySign = (sum >= 0.0f) ? 1 : -1;
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+        if (!S.glass[i] || S.glassArr[i] || S.glassGoal[i] >= 0) continue;
+        if (!onApproach(i)) continue;
+        ord[n++] = i;
+    }
+    for (a = 0; a < n; a++) {
+        for (b = a + 1; b < n; b++) {
+            f32 da, db, ax, az, bx, bz;
+            ax = S.glass[ord[a]]->prop->pos.x / s - s_layPx;
+            az = S.glass[ord[a]]->prop->pos.z / s - s_layPz;
+            bx = S.glass[ord[b]]->prop->pos.x / s - s_layPx;
+            bz = S.glass[ord[b]]->prop->pos.z / s - s_layPz;
+            da = ax * ax + az * az;
+            db = bx * bx + bz * bz;
+            if (db < da) { s32 t = ord[a]; ord[a] = ord[b]; ord[b] = t; }
+        }
+    }
+    for (a = 0; a < n; a++) claimBest(ord[a], 0);
+}
+
 /* Walk from the lab pads. Fire waits until they are in the slots, or 35 s. */
 static void marchGlass(s32 dt)
 {
@@ -2622,13 +2770,22 @@ static void marchGlass(s32 dt)
     if (S.fireOn || !S.glassPlan) return;
     S.marchT += dt;
     releaseGlass();
+    assignSlots();
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         ChrRecord *c = S.glass[i];
+        s32 goal;
         f32 dx, dz, dist;
         if (!alive(c)) continue;
         live++;
-        dx = (c->prop->pos.x - S.glassPos[i].x) / s;
-        dz = (c->prop->pos.z - S.glassPos[i].z) / s;
+        goal = S.glassGoal[i];
+        if (i != 0 && goal < 0) {
+            if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS)
+                orderRally(c);
+            continue;
+        }
+        if (goal < 0) goal = i;
+        dx = (c->prop->pos.x - S.glassPos[goal].x) / s;
+        dz = (c->prop->pos.z - S.glassPos[goal].z) / s;
         dist = sqrtf(dx * dx + dz * dz);
         if (S.glassArr[i] || dist <= FE_MARCH_ARRIVE) {
             if (!S.glassArr[i]) {
@@ -2637,15 +2794,28 @@ static void marchGlass(s32 dt)
                 c->actiontype = ACT_STAND;
                 if (c->model) setsubroty(c->model, atan2f(-s_layIx, -s_layIz));
                 pinModel(c);
-                printf(FE ": tick %d glass slot %d arrived facing the panes, %.0f auth, %d ticks (%.2f s)\n",
-                       S.absT, i, dist, S.marchT, S.marchT / 60.0f);
+                printf(FE ": tick %d glass chr %d arrived slot %d facing the panes, %.0f auth, %d ticks (%.2f s)\n",
+                       S.absT, i, goal, dist, S.marchT, S.marchT / 60.0f);
             }
             if (S.glassArrT[i] > mx) mx = S.glassArrT[i];
             n++;
             continue;
         }
+        if (dist + 8.0f < S.glassBest[i]) {
+            S.glassBest[i] = dist;
+            S.glassStuck[i] = 0;
+        } else {
+            S.glassStuck[i] += dt;
+        }
+        if (i != 0 && S.glassStuck[i] > 3 * 60) {
+            printf(FE ": tick %d glass chr %d stuck %d ticks on slot %d, retargeting\n",
+                   S.absT, i, S.glassStuck[i], goal);
+            S.glassStuck[i] = 0;
+            claimBest(i, 1);
+            continue;
+        }
         if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS)
-            orderRun(c, i);
+            orderRun(c, goal);
     }
     if (S.nGlass >= PORT_ARK_FE_N_GLASS && live > 0 && n >= live) {
         if (S.faceHold == 0)
