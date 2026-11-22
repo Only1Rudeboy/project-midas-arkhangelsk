@@ -807,7 +807,7 @@ static void snapLevel(void)
 static s32 wasHere(ChrRecord *c)
 {
     s32 i;
-    for (i = 0; i < S.nLevel; i++) if (S.level[i] == c && (getenv("GE_FE_OLDHERE") || S.levelNum[i] == c->chrnum)) return 1;
+    for (i = 0; i < S.nLevel; i++) if (S.level[i] == c && S.levelNum[i] == c->chrnum) return 1;
     return 0;
 }
 
@@ -2638,6 +2638,7 @@ static void tickGallery(s32 dt)
             /* v0.3.3c: never let a missing gallery soldier stall the finale */
             S.galVoid[i] = 1;
             S.galKilled[i] = 1;
+            S.galHit[i] = -1;   /* nobody's kill: no praise line */
             S.galN++;
             S.galDeathN++;
             printf(FE ": tick %d gallery soldier %d never claimed (chr 0x%02x %s), counted as done\n", S.absT, i,

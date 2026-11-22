@@ -1349,12 +1349,12 @@ static void finRealSpec(void)
             if (!K.wp && portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
                 f32 d = frSteer(cx - nx * 36.0f, cz - nz * 36.0f, 1);
                 if (K.t % 20 == 0) { bondAuth(p); lg("finreal: back to the door t %d Bond %.1f %.1f theta %.1f err %.1f stick %d %d d %.1f", K.t, p[0], p[2], g_CurrentPlayer->vv_theta, K.frErr, g_PortGotoStickX, g_PortGotoStickY, d); }
-                if (d < 5.0f) { g_PortGotoStickY = 0; frSteer(cx, cz, 0); if (K.frErr < 2.0f && K.frErr > -2.0f) { g_PortGotoActive = 0; g_PortGotoStickX = 0; K.wp = 1; K.t = 0; bondAuth(p); lg("finreal: in front of the door at %.1f %.1f, facing it", p[0], p[2]); } }
+                if (d < 2.5f) { g_PortGotoStickY = 0; frSteer(cx, cz, 0); if (K.frErr < 2.0f && K.frErr > -2.0f) { g_PortGotoActive = 0; g_PortGotoStickX = 0; K.wp = 1; K.t = 0; bondAuth(p); lg("finreal: in front of the door at %.1f %.1f, facing it", p[0], p[2]); } }
                 if (K.t > 10 * TPS) { issue("finreal: could not walk back in front of the door"); finish("finreal door"); }
                 return;
             }
         }
-        g_PortTrainFire = (K.t >= 10 && K.t < 22) || (K.t >= 400 && K.t < 412);
+        g_PortTrainFire = K.t >= 10 && (K.t - 10) % 240 < 12;   /* a player presses Z again if nothing happens */
         if (portArkFacendDoorOpenPos() > 0.05f) {
             g_PortTrainFire = 0;
             lg("finreal: the decoder door opened after %.2f s", K.t / 60.0f);
