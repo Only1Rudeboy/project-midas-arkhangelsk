@@ -3665,6 +3665,20 @@ s32 portArkFacendFinaleState(const char *why)
     }
     if (!bondinvItemAvailable(ITEM_DOORDECODER)) { bondinvAddInvItem(ITEM_DOORDECODER); gave++; }
     currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_DOORDECODER);
+    {   /* face the decoder door itself (its prop, not the pad), level, so the decoder can be used on it at once */
+        DoorRecord *d = decoderDoor();
+        if (d && d->prop && g_CurrentPlayer && g_CurrentPlayer->prop) {
+            f32 dx = d->prop->pos.x - g_CurrentPlayer->prop->pos.x, dz = d->prop->pos.z - g_CurrentPlayer->prop->pos.z, y;
+            if (dx * dx + dz * dz > 1e-6f) {
+                y = 360.0f - atan2f(dx, dz) * 360.0f / 6.2831855f;
+                while (y >= 360.0f) y -= 360.0f;
+                while (y < 0.0f) y += 360.0f;
+                g_CurrentPlayer->vv_theta = y;
+                g_CurrentPlayer->vv_verta = 0.0f;
+                printf(FE ": %s: facing the decoder door (theta %.1f, %.1f auth)\n", why, y, sqrtf(dx * dx + dz * dz) / sc());
+            }
+        }
+    }
     printf(FE ": %s: finale state: %d/3 objectives complete (%d flags, %d rooms, %d items), door decoder %s, drawn\n",
            why, done, flags, rooms, gave, bondinvItemAvailable(ITEM_DOORDECODER) ? "in the inventory" : "MISSING");
     return done;
