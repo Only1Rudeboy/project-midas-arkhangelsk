@@ -1295,17 +1295,26 @@ static void facendSpec(void)
             lg("facend: %d newly spawned glass-room actors, exactly one Ourumov, stock wave held", portArkFacendGlassSpawned());
             K.wp = 1;
         }
-        /* Same flag the game uses when it calls Fire (all in, or the 35 s
-         * march limit). K.t is not that clock. */
-        if (!portArkFacendGlassMarchDone() && K.t < 40 * TPS) return;
+        /* Faced is everyone in and held on the pane yaw. Fire is the same
+         * moment or the 35 s march limit. K.t is not that clock. */
+        if (!portArkFacendGlassFaced() && !portArkFacendGlassMarchDone() && K.t < 40 * TPS) return;
         {
-            s32 i, n = portArkFacendGlassArrived(), mx = portArkFacendGlassMaxArrive();
+            s32 i, n = portArkFacendGlassArrived(), mx = portArkFacendGlassMaxArrive(), badFace = 0;
             char why[200];
             lg("facend: glass march arrived %d/%d, max %d ticks (%.2f s)",
                n, PORT_ARK_FE_N_GLASS, mx, mx / 60.0f);
-            for (i = 0; i < PORT_ARK_FE_N_GLASS; i++)
+            if (mx > 30 * TPS)
+                issue("facend: glass march took %.2f s, want under 30", mx / 60.0f);
+            for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
                 if (portArkFacendGlassStuck(i))
                     issue("facend: glass slot %d did not reach his slot", i);
+                else if (!portArkFacendGlassFacing(i)) {
+                    issue("facend: glass slot %d is not facing the panes", i);
+                    badFace = 1;
+                }
+            }
+            if (!badFace && n >= PORT_ARK_FE_N_GLASS)
+                lg("facend: squad faces the panes");
             if (portArkFacendGlassAudit(why, (s32)sizeof why))
                 issue("facend: glass formation: %s", why);
             else lg("facend: glass formation %s", why);
