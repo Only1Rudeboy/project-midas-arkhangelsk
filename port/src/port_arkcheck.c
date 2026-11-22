@@ -1177,7 +1177,8 @@ static void finaleStart(void)
         else {
             f32 d = sqrtf((p[0] - x) * (p[0] - x) + (p[2] - z) * (p[2] - z));
             lg("finale: Bond %.1f %.1f %.1f room %d, %.1f auth from the door spot (%.1f %.1f %.1f)", p[0], p[1], p[2], bondRoom(), d, x, y, z);
-            if (d > 25.0f) issue("finale: Bond %.1f auth from the decoder-door spot", d);
+            /* the console puts him on the spot; after --ark-spawn-finale he has had ~1 s of level start since */
+            if (d > (K.finMode == 1 ? 25.0f : 80.0f) || bondRoom() != 197) issue("finale: Bond %.1f auth from the decoder-door spot (room %d)", d, bondRoom());
         }
         if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_DOORDECODER)
             issue("finale: weapon in hand %d, want the door decoder (%d)", (s32)getCurrentPlayerWeaponId(GUNRIGHT), (s32)ITEM_DOORDECODER);

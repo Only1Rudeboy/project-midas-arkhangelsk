@@ -348,11 +348,24 @@ static DoorRecord *decoderDoor(void)
  * Alec's pad (the bottling side). Stock pad 121 sits on the bottling floor ~460 auth from the door (the door is
  * on the catwalk level); the seal, the corridor spot and the harness step use this frame. */
 s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+static struct { s32 ok; f32 x, fy, z, nx, nz; } s_doorF;   /* taken while the door is shut (it slides when it opens) */
 static s32 doorFrame(f32 *x, f32 *floorY, f32 *z, f32 *nx, f32 *nz)
 {
-    f32 cy, fo = 0, fi = 0; s32 ri = -1, ro = -1;
-    if (!portArkFacendRealDoor(x, &cy, z, nx, nz, NULL, &fi, &fo, &ri, &ro)) return 0;
-    if (floorY) *floorY = (ro >= 0) ? fo : (ri >= 0 ? fi : cy - 32.0f);
+    if (!s_doorF.ok) {
+        DoorRecord *d = decoderDoor();
+        f32 cx, cy, cz, n0, n2, fo = 0, fi = 0; s32 ri = -1, ro = -1;
+        if (!d || d->openPosition > 0.001f) return 0;
+        if (!portArkFacendRealDoor(&cx, &cy, &cz, &n0, &n2, NULL, &fi, &fo, &ri, &ro)) return 0;
+        s_doorF.x = cx; s_doorF.z = cz; s_doorF.nx = n0; s_doorF.nz = n2;
+        s_doorF.fy = (ro >= 0) ? fo : (ri >= 0 ? fi : cy - 32.0f);
+        s_doorF.ok = 1;
+        printf(FE ": decoder door frame: centre %.1f %.1f, floor %.1f, normal to the bottling side %.2f %.2f\n", cx, cz, s_doorF.fy, n0, n2);
+    }
+    if (x) *x = s_doorF.x;
+    if (floorY) *floorY = s_doorF.fy;
+    if (z) *z = s_doorF.z;
+    if (nx) *nx = s_doorF.nx;
+    if (nz) *nz = s_doorF.nz;
     return 1;
 }
 
@@ -3129,6 +3142,7 @@ static void pinGlass(void)
 void portArkFacendReset(void)
 {
     memset(&S, 0, sizeof S);
+    memset(&s_doorF, 0, sizeof s_doorF);
     memset(s_exit, 0, sizeof s_exit);
     memset(&s_fall, 0, sizeof s_fall);
     S.breakTicks = -1;
