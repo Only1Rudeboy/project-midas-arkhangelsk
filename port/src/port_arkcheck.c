@@ -1188,18 +1188,18 @@ static void finaleStart(void)
         shot("finale_start");
         K.wp = 2; K.t = 0; return;
     }
-    if (K.wp == 2) {   /* the stock decoder (ai_48): use it on the door (B, as the player does), ~3 s, the door opens */
-        extern s32 g_PortTrainUse;
+    if (K.wp == 2) {   /* the stock decoder (ai_48): fire it at the door (Z, as the player does), ~3 s, the door opens */
+        extern s32 g_PortTrainFire;
         f32 op = portArkFacendDoorOpenPos();
-        g_PortTrainUse = (K.t >= 10 && K.t < 22);
-        if (K.t == 10) lg("finale: B (use) on the decoder door with the decoder in hand");
+        g_PortTrainFire = (K.t >= 10 && K.t < 22) || (K.t >= 400 && K.t < 412);
+        if (K.t == 10) lg("finale: fire (Z) the door decoder at the door");
         if (op > 0.05f) {
-            g_PortTrainUse = 0;
+            g_PortTrainFire = 0;
             lg("finale: the decoder door opened by the stock decoder logic after %.2f s (open %.2f)", K.t / 60.0f, op);
             K.wp = 100; K.t = 0; return;
         }
         if (K.t > 25 * TPS) {
-            g_PortTrainUse = 0;
+            g_PortTrainFire = 0;
             issue("finale: the decoder door did not open within 25 s with the decoder in hand");
             portArkFacendTestOpenDoor();
             K.wp = 100; K.t = 0;
