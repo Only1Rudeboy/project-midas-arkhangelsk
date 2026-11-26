@@ -1898,7 +1898,7 @@ static void fin59Spec(void)
         if (K.t < 30) return;
         if (!facend_hatch_zone_reached()) issue("fin59: the hatch trigger zone was not reached");
         if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("fin59: machine %s after room 60, want HATCH_APPROACH (the vent scene runs)", facend_phase_name(facend_phase()));
-        if (facend_set_phase(FACEND_PHASE_DOOR_BLAST_STORM, "fin59 reserved-phase check (package 4)")) issue("fin59: the machine entered a reserved phase");
+        if (facend_set_phase((FacendPhase)FACEND_PHASE_COUNT, "fin59 out-of-range check (every package is built now)")) issue("fin59: the machine entered an out-of-range phase");
         for (i = 0; i < g_NumChrSlots && !bound; i++) {   /* slot manager: bind a live chr, read it back, refuse a second role, release */
             ChrRecord *c = &g_ChrSlots[i];
             if (!facend_chr_live(c)) continue;
@@ -2277,7 +2277,8 @@ static void finp4Cases(void)
     FacendP4Info i;
     DoorRecord *d;
     f32 fl = 0;
-    s32 st = K.t - K.p4StepT;
+    s32 st = K.t - K.p4StepT, p4Dt = g_ClockTimer > 0 ? g_ClockTimer : 1;
+#define P4X(v, T) ((v) >= (T) && (v) - p4Dt < (T))   /* crossed T this tick (low fps steps the clock by more than 1) */
     char tx[480];
     if (K.p4UseT > 0) { g_PortTrainUse = 1; K.p4UseT--; } else g_PortTrainUse = 0;
     if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
@@ -2306,8 +2307,8 @@ static void finp4Cases(void)
         if (K.p4Step == 1) {
             d = (DoorRecord *)facend_p4_exit(0);
             if (d && d->prop) face(d->prop->pos.f[0] / SC(), d->prop->pos.f[1] / SC(), d->prop->pos.f[2] / SC());
-            if (st == 10) K.p4UseT = 3;
-            if (st == 75) {
+            if (P4X(st, 10)) K.p4UseT = 3;
+            if (P4X(st, 75)) {
                 lg("finp4: door 57 after use/B: open %.2f, locked %d, state %d", i.exitOpen[0], i.exitLocked[0], d ? d->openstate : -1);
                 if (i.exitOpen[0] > 0.01f || i.exitLocked[0] != 1) issue("finp4: the locked door 57 opened on use/B (open %.2f locked %d)", i.exitOpen[0], i.exitLocked[0]);
                 if (!p4ShutterSpot()) { issue("finp4: no spot at the shutter"); K.p4Step = 3; K.p4StepT = K.t; return; }
@@ -2317,8 +2318,8 @@ static void finp4Cases(void)
             return;
         }
         if (K.p4Step == 2) {
-            if (st == 10) K.p4UseT = 3;
-            if (st == 50) {
+            if (P4X(st, 10)) K.p4UseT = 3;
+            if (P4X(st, 50)) {
                 lg("finp4: shutter after use/B: state %d frac %.2f, locked uses %d", i.shutState, i.shutFrac, i.shutUsesLocked);
                 if (i.shutUsesLocked < 1) issue("finp4: use/B at the locked shutter was not seen");
                 if (i.shutState != 0 || i.shutFrac > 0.0f) issue("finp4: the locked shutter moved (state %d frac %.2f)", i.shutState, i.shutFrac);
@@ -2333,7 +2334,7 @@ static void finp4Cases(void)
         if (K.p4WhatIf < 2) face(1905.0f, ARK_FY + 20.0f, -590.0f);
         if (!i.blasted) { if (K.t > 8 * TPS) { issue("finp4: the decoder door did not blow in 8 s (stage %s)", facend_p4_stage_name(i.stage)); finish("finp4 blast"); } return; }
         if (!K.p4Step) { K.p4Step = 1; K.p4StepT = K.t; lg("finp4: leg %d: BLAST at %.2f s", K.p2Leg + 1, K.t / 60.0f); }
-        if (K.p4Step == 1 && st == 40) {
+        if (K.p4Step == 1 && P4X(st, 40)) {
             lg("finp4: blast: explosion %d, door open %d, slab %d, storm survivors %d spawned %d, ouru 0x%x (spawned %d, invincible %d)", i.explosion, i.doorOpen, i.slab, i.stormSurvivors, i.stormSpawned, (u32)i.ouruNum, i.ouruSpawned, i.ouruInvincible);
             if (!i.explosion) issue("finp4: no explosion at the decoder door");
             if (!i.doorOpen) issue("finp4: the decoder door is still in its frame after the blast");
@@ -2343,12 +2344,12 @@ static void finp4Cases(void)
             if (K.p2Leg == 0 && !shotBusy()) shot("finp4_blast");
             K.p4Step = 2; K.p4StepT = K.t;
         }
-        if (K.p2Leg == 0 && K.p4Step == 2 && st == 4 * TPS) {
+        if (K.p2Leg == 0 && K.p4Step == 2 && P4X(st, 4 * TPS)) {
             lg("finp4: What-If: Bond hits Ourumov and Alec during the storm");
             if (!facend_p4_test_bond_hits(0)) issue("finp4: What-If: no Ourumov to hit");
             if (!facend_p4_test_bond_hits(1)) issue("finp4: What-If: no Alec to hit");
         }
-        if (K.p2Leg == 0 && K.p4Step == 2 && st == 4 * TPS + 30) {
+        if (K.p2Leg == 0 && K.p4Step == 2 && P4X(st, 4 * TPS + 30)) {
             ChrRecord *o = facend_p4_ourumov();
             lg("finp4: What-If storm hits: Ourumov %d (live %d invincible %d), Alec %d (alive %d)", i.ouruHitsStorm, o != NULL, i.ouruInvincible, i.alecHitsStorm, facend_role_chr(FACEND_ROLE_ALEC) != NULL);
             if (i.ouruHitsStorm < 1 || i.alecHitsStorm < 1) issue("finp4: What-If: Bond's storm hits not seen (Ourumov %d, Alec %d)", i.ouruHitsStorm, i.alecHitsStorm);
@@ -2369,7 +2370,7 @@ static void finp4Cases(void)
                 if (!placeAt(1850.0f, ARK_FY + 40.0f, -1335.0f, &fl)) issue("finp4: What-If: no floor in room 65");
                 else lg("finp4: What-If: Bond camps in room 65 (room %d)", bondRoom());
             }
-            if (K.p4WhatIf == 2 && st >= 10 * TPS && st < 10 * TPS + 2 && i.bondRoom65 < 1) issue("finp4: What-If: Bond in room 65 not seen (room %d)", bondRoom());
+            if (K.p4WhatIf == 2 && P4X(st, 10 * TPS) && i.bondRoom65 < 1) issue("finp4: What-If: Bond in room 65 not seen (room %d)", bondRoom());
         }
         if (facend_phase() == FACEND_PHASE_HOSTAGE_FACILITY_X) {
             lg("finp4: leg %d: HOSTAGE after %.2f s of storm: survivors %d spawned %d reinf %d live %d arrived %d dead %d assist %d engaged %d, Ourumov arrived %d, music flag %d hostage %d",
@@ -2391,7 +2392,7 @@ static void finp4Cases(void)
         ChrRecord *o = facend_p4_ourumov();
         if (K.p2Leg == 0 && o && o->prop) face(o->prop->pos.f[0] / SC(), ARK_DY + 25.0f, o->prop->pos.f[2] / SC());
         if (!K.p4MusOk && portArkMusicPhase() == 2) { K.p4MusOk = 1; lg("finp4: Facility X plays %.2f s into the hostage moment", K.t / 60.0f); }
-        if (K.p2Leg != 0 && K.t == 3 * TPS) {
+        if (K.p2Leg != 0 && P4X(K.t, 3 * TPS)) {
             lg("finp4: What-If: Bond (room %d) hits Ourumov during the countdown", bondRoom());
             if (!facend_p4_test_bond_hits(0)) issue("finp4: What-If: no Ourumov to hit in the countdown");
         }
@@ -2423,7 +2424,7 @@ static void finp4Cases(void)
                 if (!K.p4LockBad++) issue("finp4: after the shot the exits must be unlocked AND still shut (mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, shutter %d)",
                                           i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState);
             }
-            if (K.t - K.p4UnlT == 5 * TPS) {
+            if (P4X(K.t - K.p4UnlT, 5 * TPS)) {
                 ChrRecord *o = facend_p4_ourumov();
                 lg("finp4: 5 s after the unlock: doors open %.2f / %.2f (shut), shutter %d, machine %s, Alec dead %d, Ourumov %s (invincible %d)",
                    i.exitOpen[0], i.exitOpen[1], i.shutState, facend_phase_name(facend_phase()), i.alecDead, o ? "up" : "down", i.ouruInvincible);
@@ -2441,8 +2442,8 @@ static void finp4Cases(void)
             K.p4Step = 1; K.p4StepT = K.t; return;
         }
         if (K.p4Step == 1) {
-            if (st == 10) K.p4UseT = 3;
-            if (st == 70) {
+            if (P4X(st, 10)) K.p4UseT = 3;
+            if (P4X(st, 70)) {
                 lg("finp4: door 57 after use/B: open %.2f, opened-after flag %d", i.exitOpen[0], i.exitOpenedAfter[0]);
                 if (i.exitOpen[0] <= 0.05f && !i.exitOpenedAfter[0]) issue("finp4: the unlocked door 57 did not open on use/B (open %.2f)", i.exitOpen[0]);
                 if (!p4ShutterSpot()) { issue("finp4: no spot at the shutter (after the shot)"); K.sub = 34; K.t = 0; return; }
@@ -2451,8 +2452,8 @@ static void finp4Cases(void)
             return;
         }
         if (K.p4Step == 2) {
-            if (st == 10) K.p4UseT = 3;
-            if (st == 10 + FACEND_P4_SHUTTER_TICKS + 30) {
+            if (P4X(st, 10)) K.p4UseT = 3;
+            if (P4X(st, 10 + FACEND_P4_SHUTTER_TICKS + 30)) {
                 lg("finp4: shutter after use/B: state %d frac %.2f uses %d", i.shutState, i.shutFrac, i.shutUses);
                 if (i.shutState != 3 || i.shutUses < 1) issue("finp4: the unlocked shutter did not roll up on use/B (state %d frac %.2f)", i.shutState, i.shutFrac);
                 if (!shotBusy()) shot("finp4_shutter_open");
@@ -2475,6 +2476,7 @@ static void finp4Cases(void)
         next(P_RSTWAIT);
         return;
     }
+#undef P4X
 }
 static void finp2Spec(void)
 {
@@ -2574,16 +2576,17 @@ static void finp2Spec(void)
     case 7:   /* leg 2 What-If: Bond stays in room 61 for 10 s - Alec goes in and calls, nothing seals */
         if (K.p2Leg == 1 && K.t < 10 * TPS) {
             static f32 hold[3];
+            static s32 holdK = -1;   /* the sub's start (K.total - K.t): hold is taken on the first tick of this sub, whatever the clock step */
             if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx, cz, 0);
             g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0;
             /* Bond stands still in room 61 (Alec running in past him must not shove him through the doorway) */
-            if (K.t <= 1) bondAuth(hold);
+            if (holdK != K.total - K.t) { holdK = K.total - K.t; bondAuth(hold); }
             else { bondAuth(p); if ((p[0] - hold[0]) * (p[0] - hold[0]) + (p[2] - hold[2]) * (p[2] - hold[2]) > 4.0f) placeAt(hold[0], hold[1] + 40.0f, hold[2], NULL); }
             if (facend_phase() != FACEND_PHASE_WAIT_DECODER) { issue("finp2: What-If: machine %s while Bond is still in room 61, want WAIT_DECODER", facend_phase_name(facend_phase())); }
             if (portArkFacendDoorLocked() || portArkFacendPhase() >= PORT_ARK_FE_SEALED) { issue("finp2: What-If: the door sealed with Bond outside"); finish("finp2 sealed out"); return; }
             return;
         }
-        if (K.p2Leg == 1 && K.t == 10 * TPS) {
+        if (K.p2Leg == 1) {
             lg("finp2: What-If: after 10 s in room 61: alec stage %s inside %d, calls %d, door %.2f", facend_p2_stage_name(r.stage), r.alecIn, r.calls, portArkFacendDoorOpenPos());
             if (r.calls < 1) issue("finp2: What-If: Alec did not call Bond in");
             if (!r.alecIn) issue("finp2: What-If: Alec did not go inside while Bond waited");
