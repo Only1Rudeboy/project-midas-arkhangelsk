@@ -381,11 +381,23 @@ void sub_GAME_7F0C1310(void)
 {
     dword_CODE_bss_8008C604 = mission_state;
     set_missionstate(MISSION_STATE_3);
+#ifndef TARGET_N64
+    {   /* Arkhangelsk 5.2: a bridge / the finale beat on Track 3 fades with the watch (port_ark_music.c) */
+        extern void portArkMusicPause(s32 on);
+        portArkMusicPause(1);
+    }
+#endif
 }
 
 void sub_GAME_7F0C1340(void)
 {
     set_missionstate(dword_CODE_bss_8008C604);
+#ifndef TARGET_N64
+    {   /* Arkhangelsk 5.2: Track 3 back, Track 1 kept silent while Track 3 owns the score */
+        extern void portArkMusicPause(s32 on);
+        portArkMusicPause(0);
+    }
+#endif
 }
 
 void sub_GAME_7F0C1364(void)

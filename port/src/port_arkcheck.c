@@ -140,6 +140,130 @@ static void issue(const char *fmt, ...)
     if (K.issues < 40) snprintf(K.issueText[K.issues], sizeof K.issueText[0], "%s", b);
     K.issues++; lg("ISSUE %d: %s", K.issues, b);
 }
+/* ---- 5.2 (GM-14) music-transition monitor, every finale spec. The dynamic score (port_ark_music.c) on the stock
+ * players: the exact stock track on Track 1 for each settled phase (Dam / Facility / Facility X / Runway / Runway X),
+ * the owning player's sequence must advance (no silent dead gap, no bridge that ends before its handoff), no cue
+ * twice per life (double trigger), no Facility theme under the finale beat (double-play), the watch pause / resume
+ * (finp2 flow, leg 1: synthetic sub_GAME_7F0C1310 / 1340 while the beat runs), the freeze on mission state 0
+ * (every leg's abort) and a clean reset on every reload. */
+#include "music.h"
+extern s32 portArkMusicStats(s32 *o, s32 n);
+extern s32 portArkMusicFreezeNow(void);
+extern s32 portArkMusicBeatState(s32 *loops, s32 *sinceStart, s32 *xTick);
+extern s32 g_musicXTrack1CurrentTrackNum, g_musicXTrack2CurrentTrackNum, g_musicXTrack3CurrentTrackNum;
+extern s32 musicTrack1GetTicks(void), musicTrack3GetTicks(void);
+extern void sub_GAME_7F0C1310(void), sub_GAME_7F0C1340(void);
+extern MISSION_STATE_ID get_mission_state(void);
+enum { MS_GEN, MS_FROZEN, MS_PAUSED, MS_ST, MS_PHASE, MS_QUEUED, MS_VOL, MS_NBEAT, MS_NFACX, MS_NRUN, MS_NRUNX, MS_NBRIDGE, MS_NBLOCKED, MS_NPAUSE, MS_NRESUME, MS_PVOL3, MS_NOBINS, MS_N };
+static struct {
+    s32 gen, lives, resetsOk, idBadT, idBad, gapT, gapMax, gapBad, dblBad, beatPlayT, beatPlayBad, owner, ownTicks, ownStillT;
+    s32 sBeat, sFacX, sRun, sRunX, sBridge, sBlocked, aborts, abortOk;
+    s32 pz, pzT, pzVol, pzT3, pzOk, pzBeatT0;
+    s32 last[MS_N];
+} MM;
+static s32 mmVol(s32 tr) { return tr == 1 ? (s32)musicTrack1GetVolume() : tr == 2 ? (s32)musicTrack2GetVolume() : (s32)musicTrack3GetVolume(); }
+static s32 mmOn(s32 tr) { s32 n = tr == 1 ? g_musicXTrack1CurrentTrackNum : tr == 2 ? g_musicXTrack2CurrentTrackNum : g_musicXTrack3CurrentTrackNum; return n != 0 && mmVol(tr) > 0; }
+static void mmLifeSum(const s32 *S)
+{   /* totals over all lives of the run */
+    MM.sBeat += S[MS_NBEAT]; MM.sFacX += S[MS_NFACX]; MM.sRun += S[MS_NRUN]; MM.sRunX += S[MS_NRUNX]; MM.sBridge += S[MS_NBRIDGE]; MM.sBlocked += S[MS_NBLOCKED];
+}
+/* after every set_missionstate(0) (the watch's Abort of each leg): the score must be frozen with all three players stopped */
+static void musAbortCheck(void)
+{
+    s32 fr;
+    if (!portArkLive() || !portArkFull()) return;
+    fr = portArkMusicFreezeNow(); MM.aborts++;
+    if (!fr) issue("music: abort (mission state 0) did not freeze the dynamic score");
+    else if (g_musicXTrack1CurrentTrackNum || g_musicXTrack2CurrentTrackNum || g_musicXTrack3CurrentTrackNum)
+        issue("music: abort left a player running (track %d / %d / %d)", g_musicXTrack1CurrentTrackNum, g_musicXTrack2CurrentTrackNum, g_musicXTrack3CurrentTrackNum);
+    else { MM.abortOk++; lg("music: abort: score frozen, all three players stopped"); }
+}
+static void musMon(void)
+{
+    s32 S[MS_N], dt = g_ClockTimer > 0 ? g_ClockTimer : 0, ms = (s32)get_mission_state(), want = 0, i;
+    if (!portArkLive() || !portArkFull()) return;
+    portArkMusicStats(S, MS_N);
+    if (S[MS_GEN] != MM.gen) {   /* a (re)load: the machine must come up clean */
+        if (MM.gen) mmLifeSum(MM.last);
+        MM.gen = S[MS_GEN]; MM.lives++;
+        MM.idBadT = MM.gapT = MM.beatPlayT = MM.ownStillT = 0; MM.owner = 0;
+        if (S[MS_FROZEN] || S[MS_PAUSED] || S[MS_QUEUED] || S[MS_NBEAT] || S[MS_NFACX] || S[MS_NRUN] || S[MS_NRUNX] || S[MS_NBLOCKED] || S[MS_NPAUSE] || ms != MISSION_STATE_1 ||
+            (g_musicXTrack3CurrentTrackNum && S[MS_ST] != 2))
+            issue("music: life %d not reset clean (frozen %d paused %d queued %d beat %d X %d run %d runX %d blocked %d pause %d, mission state %d, track3 %d state %d)",
+                  MM.lives, S[MS_FROZEN], S[MS_PAUSED], S[MS_QUEUED], S[MS_NBEAT], S[MS_NFACX], S[MS_NRUN], S[MS_NRUNX], S[MS_NBLOCKED], S[MS_NPAUSE], ms, g_musicXTrack3CurrentTrackNum, S[MS_ST]);
+        else { MM.resetsOk++; lg("music: life %d: clean reset (gen %d, phase %d, state %d, track1 %d)", MM.lives, S[MS_GEN], S[MS_PHASE], S[MS_ST], g_musicXTrack1CurrentTrackNum); }
+        memcpy(MM.last, S, sizeof MM.last);   /* the per-life counters start again at 0 */
+    }
+    for (i = MS_NBEAT; i <= MS_NBLOCKED; i++) if (S[i] != MM.last[i] && i != MS_NBLOCKED)
+        lg("music: cue %s #%d (phase %d, state %d, track1 %d vol %d, track3 %d vol %d)", i == MS_NBEAT ? "beat" : i == MS_NFACX ? "Facility X" : i == MS_NRUN ? "Runway" : i == MS_NRUNX ? "Runway X" : "bridge",
+           S[i], S[MS_PHASE], S[MS_ST], g_musicXTrack1CurrentTrackNum, mmVol(1), g_musicXTrack3CurrentTrackNum, mmVol(3));
+    if (S[MS_NBLOCKED] != MM.last[MS_NBLOCKED]) lg("music: a double trigger was blocked (%d)", S[MS_NBLOCKED]);
+    memcpy(MM.last, S, sizeof MM.last);
+    if (!MM.dblBad && (S[MS_NBEAT] > 1 || S[MS_NFACX] > 1 || S[MS_NRUN] > 1 || S[MS_NRUNX] > 1)) {
+        MM.dblBad = 1; issue("music: a cue started twice in one life (beat %d, Facility X %d, Runway %d, Runway X %d)", S[MS_NBEAT], S[MS_NFACX], S[MS_NRUN], S[MS_NRUNX]); }
+
+    /* the watch pause / resume, once: finp2 flow, leg 1, the beat running for 3 s */
+    if (K.finp2 && K.p2Leg == 0 && MM.pz < 3 && !S[MS_FROZEN]) {
+        s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+        if (MM.pz == 0 && mst == 4 && since >= 3 * TPS && ms == MISSION_STATE_1) {
+            MM.pzVol = mmVol(3); MM.pzT = K.total; MM.pz = 1;
+            lg("music: pause test: the watch opens during the beat (beat %.1f s, track3 vol %d, track1 %d vol %d)", since / 60.0f, MM.pzVol, g_musicXTrack1CurrentTrackNum, mmVol(1));
+            sub_GAME_7F0C1310();
+        } else if (MM.pz == 1 && K.total - MM.pzT >= 45) {
+            s32 ok = 1;
+            if (mmVol(3) != 0) { ok = 0; issue("music: pause test: the beat still sounds under the watch (track3 vol %d)", mmVol(3)); }
+            if (g_musicXTrack2CurrentTrackNum != M_WATCH) { ok = 0; issue("music: pause test: no watch music on Track 2 (track %d)", g_musicXTrack2CurrentTrackNum); }
+            if (!S[MS_PAUSED] || mst != 4) { ok = 0; issue("music: pause test: the machine did not hold (paused %d, state %d)", S[MS_PAUSED], mst); }
+            if (ok) lg("music: pause test: beat faded out with the watch, watch music on Track 2, machine holds (state %d)", mst);
+            MM.pzT3 = musicTrack3GetTicks(); MM.pzOk = ok;
+            sub_GAME_7F0C1340(); MM.pzT = K.total; MM.pz = 2;
+        } else if (MM.pz == 2 && K.total - MM.pzT >= 90) {
+            s32 ok = MM.pzOk, t3 = musicTrack3GetTicks();
+            if (mmVol(3) * 10 < MM.pzVol * 9) { ok = 0; issue("music: pause test: the beat did not come back after the watch (vol %d of %d)", mmVol(3), MM.pzVol); }
+            if (mmOn(1)) { ok = 0; issue("music: pause test: the Facility theme came back under the beat after the watch (track1 %d vol %d)", g_musicXTrack1CurrentTrackNum, mmVol(1)); }
+            if (mmOn(2)) { ok = 0; issue("music: pause test: the watch music still sounds after the resume (track2 %d vol %d)", g_musicXTrack2CurrentTrackNum, mmVol(2)); }
+            if (S[MS_PAUSED] || (mst != 4 && mst != 5)) { ok = 0; issue("music: pause test: the machine is not back on the beat (paused %d, state %d)", S[MS_PAUSED], mst); }
+            if (t3 == MM.pzT3) { ok = 0; issue("music: pause test: the beat sequence does not advance after the resume (ticks %d)", t3); }
+            lg("music: pause test %s: beat back at vol %d (of %d), Track 3 +%d ticks since the resume, track1 %s, state %d", ok ? "ok" : "FAILED", mmVol(3), MM.pzVol, t3 - MM.pzT3,
+               mmOn(1) ? "audible" : "silent", mst);
+            MM.pz = 3; MM.pzOk = ok;
+        }
+    }
+
+    if (S[MS_FROZEN] || S[MS_PAUSED] || ms != MISSION_STATE_1) { MM.gapT = MM.idBadT = MM.beatPlayT = MM.ownStillT = 0; MM.owner = 0; return; }
+    /* silent dead gap: no music player audible */
+    if (!mmOn(1) && !mmOn(2) && !mmOn(3)) { MM.gapT += dt; if (MM.gapT > MM.gapMax) MM.gapMax = MM.gapT; }
+    else MM.gapT = 0;
+    if (MM.gapT > 45 && !MM.gapBad) { MM.gapBad = 1; issue("music: silent dead gap %.2f s (phase %d, state %d, tracks %d/%d/%d)", MM.gapT / 60.0f, S[MS_PHASE], S[MS_ST], g_musicXTrack1CurrentTrackNum, g_musicXTrack2CurrentTrackNum, g_musicXTrack3CurrentTrackNum); }
+    /* the owning player's sequence must advance (a stopped / ended sequence at full volume is a silent gap too) */
+    {   s32 own = (S[MS_ST] == 2 || S[MS_ST] == 4 || S[MS_ST] == 5) ? 3 : (S[MS_ST] == 6 ? 0 : 1);
+        s32 tk = own == 3 ? musicTrack3GetTicks() : own == 1 ? musicTrack1GetTicks() : 0;
+        if (own != MM.owner) { MM.owner = own; MM.ownTicks = tk; MM.ownStillT = 0; }
+        else if (own && tk == MM.ownTicks) MM.ownStillT += dt;
+        else { MM.ownTicks = tk; MM.ownStillT = 0; }
+        if (own && MM.ownStillT > 45 && !MM.gapBad) { MM.gapBad = 1; issue("music: Track %d stuck %.2f s at ticks %d (phase %d, state %d) - a silent gap", own, MM.ownStillT / 60.0f, tk, S[MS_PHASE], S[MS_ST]); } }
+    /* exact stock track per settled phase */
+    if (S[MS_ST] == 0 && !S[MS_NOBINS]) {
+        want = S[MS_PHASE] == 0 ? M_DAM : S[MS_PHASE] == 1 ? M_FACILITY : S[MS_PHASE] == 2 ? M_FACILITYX : (S[MS_NRUNX] ? M_RUNWAYX : M_RUNWAY);
+        if (g_musicXTrack1CurrentTrackNum != want) MM.idBadT += dt; else MM.idBadT = 0;
+        if (MM.idBadT > 20 && !MM.idBad) { MM.idBad = 1; issue("music: phase %d plays track %d on Track 1, want %d", S[MS_PHASE], g_musicXTrack1CurrentTrackNum, want); }
+    } else MM.idBadT = 0;
+    /* the beat owns the score: the Facility theme must be gone after its 1.5 s fade */
+    {   s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+        if ((mst == 4 || mst == 5) && since > 150 && mmOn(1)) MM.beatPlayT += dt; else MM.beatPlayT = 0;
+        if (MM.beatPlayT > 30 && !MM.beatPlayBad) { MM.beatPlayBad = 1; issue("music: Track 1 (%d, vol %d) audible under the finale beat - double-play", g_musicXTrack1CurrentTrackNum, mmVol(1)); }
+        if ((mst == 4 || mst == 5) && !g_musicXTrack3CurrentTrackNum) issue("music: beat state %d without a sequence on Track 3", mst); }
+}
+static void musSummary(void)
+{
+    s32 S[MS_N];
+    if (!MM.gen) return;
+    portArkMusicStats(S, MS_N);
+    lg("music summary: lives %d (clean resets %d), cues: beat %d, Facility X %d, Runway %d, Runway X %d, bridges %d, double triggers blocked %d; aborts frozen %d/%d; longest silence %.2f s; pause test %s",
+       MM.lives, MM.resetsOk, MM.sBeat + S[MS_NBEAT], MM.sFacX + S[MS_NFACX], MM.sRun + S[MS_NRUN], MM.sRunX + S[MS_NRUNX], MM.sBridge + S[MS_NBRIDGE], MM.sBlocked + S[MS_NBLOCKED],
+       MM.abortOk, MM.aborts, MM.gapMax / 60.0f, MM.pz == 3 ? (MM.pzOk ? "ok" : "FAILED") : MM.pz ? "incomplete" : "not run");
+    if (K.finp2 && MM.pz && MM.pz < 3) issue("music: the pause test did not complete (step %d)", MM.pz);
+}
 static void wdSoft(void) { K.wdSoft = 1; }
 static void wdHard(void) { if (K.log) { fprintf(K.log, "hard timeout\n"); fflush(K.log); } }
 void portArkCheckInit(int argc, char **argv)
@@ -601,6 +725,7 @@ static void finish(const char *why)
     if (K.phase == P_DONE) return;
     g_PortGotoActive = 0; g_PortTrainFire = 0;
     if (K.full) { objLog("end"); }
+    musSummary();
     lg("done: %s - %d issue(s)", why, K.issues);
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
@@ -1030,7 +1155,7 @@ static s32 rstTick(void)
     if (K.t < 260) return 0;
     if (K.rstLeg >= K.rstN) { finish("restart test complete"); return 0; }
     lg("restart test: leg %d done, abort to the title (as the watch's Abort)", K.rstLeg + 1);
-    set_missionstate(0);
+    set_missionstate(0); musAbortCheck();
     bossRunTitleStage();
     mission_failed_or_aborted = TRUE;
     K.rstLeg++; K.rstCalls = 0;
@@ -1944,7 +2069,7 @@ static void fin59Spec(void)
         /* one bound role on purpose: the restart must clear it */
         for (i = 0; i < g_NumChrSlots; i++) if (facend_chr_live(&g_ChrSlots[i]) && facend_role_bind(FACEND_ROLE_ALEC, &g_ChrSlots[i], "fin59 restart probe")) break;
         lg("fin59: leg 1 done (machine %s, roles held %d), abort to the title (as the watch's Abort)", facend_phase_name(facend_phase()), facend_roles_held());
-        set_missionstate(0);
+        set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
         K.f59Leg++; K.rstLeg++; K.rstCalls = 0;
@@ -2100,7 +2225,7 @@ static void finp1Spec(void)
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
         if (K.p1Leg >= 1) { finish("finp1 ok"); return; }
         lg("finp1: leg 1 done (machine %s, roles %d, hatch %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held(), facend_hatch_state());
-        set_missionstate(0);
+        set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
         memset(K.p1Mark, 0, sizeof K.p1Mark);
@@ -2239,7 +2364,7 @@ static void finp3Cases(FacendP2Info *r)
         if (K.finp4) { K.sub = 30; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4UseT = 0; K.p4MusOk = 0; K.p4WhatIf = 0; K.p4Kills = 0; K.p4LockBad = 0; K.p4UnlT = 0; K.p4OpenOk = 0; K.p4ShutOk = 0; K.p4T = 0; lg("finp4: leg %d: package 4", K.p2Leg + 1); return; }
         if (K.p2Leg >= 2) { finish("finp3 ok"); return; }
         lg("finp3: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
-        set_missionstate(0);
+        set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
         memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p3Placed = 0;
@@ -2485,7 +2610,7 @@ static void finp4Cases(void)
         if (facend_p4geo_draws(0) < 1) issue("finp4: the belt connection was never drawn");
         if (K.p2Leg >= 2) { finish("finp4 ok"); return; }
         lg("finp4: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
-        set_missionstate(0);
+        set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
         memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p3Placed = 0;
@@ -2846,7 +2971,7 @@ static void finp2Spec(void)
         if (K.finp3) { K.sub = 20; K.t = 0; K.p3T = 0; K.p3Shot = 0; K.p3Fire = 0; K.p3HoleMax = 0; memset(K.p3Hole, 0, sizeof K.p3Hole); K.p3WhatIf = 0; lg("finp3: leg %d: package 3", K.p2Leg + 1); return; }
         if (K.p2Leg >= 1) { finish("finp2 ok"); return; }
         lg("finp2: leg 1 done (machine %s, roles %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held());
-        set_missionstate(0);
+        set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
         memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0;
@@ -2877,6 +3002,7 @@ void portArkCheckTick(void)
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (mineHarness()) return;
     if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
+    musMon();   /* 5.2 music-transition monitor */
     st = portArkRtState(&L, done);
     if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);
     if (K.full) {   /* v0.3: log every objective status change (phase, tick, Bond) and the plane's state */

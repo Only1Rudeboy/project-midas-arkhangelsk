@@ -2349,6 +2349,7 @@ void lvlUnloadStageTextData(void)
     }
 #ifndef TARGET_N64
     { extern void facend_finale_stage_unload(void); facend_finale_stage_unload(); }   /* Facility finale: drop the decoder / pane pointers with the stage (QA 5.4) */
+    { extern void portArkMusicUnload(void); portArkMusicUnload(); }   /* Arkhangelsk 5.2: the dynamic score goes with the stage */
 #endif
 
     cheatDisableAllCheats();

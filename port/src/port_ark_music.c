@@ -10,6 +10,7 @@ extern void *memset(void *, int, size_t);
 #include "bondconstants.h"
 #include "bondtypes.h"
 #include "music.h"
+#include "game/mp_music.h"
 #include "port_ark_geo.h"
 #include <string.h>
 
@@ -31,7 +32,10 @@ extern s32 portArkHatchOpen(void);
 #define DM_MAX_BIN   4000
 
 enum { DM_DAM = 0, DM_FAC = 1, DM_FACX = 2, DM_RUN = 3 };
-enum { DM_IDLE = 0, DM_WAIT = 1, DM_BRIDGE = 2, DM_BEATWAIT = 3, DM_BEAT = 4, DM_BEATOUT = 5 };
+enum { DM_IDLE = 0, DM_WAIT = 1, DM_BRIDGE = 2, DM_BEATWAIT = 3, DM_BEAT = 4, DM_BEATOUT = 5, DM_RUNXOUT = 6 };
+extern MISSION_STATE_ID get_mission_state(void);
+extern s32 portArkMusicBondDead(void);
+extern void portArkRtMusicResume(void);
 #define DM_BEAT_FILE "ark_wait_loop.bin"
 #define DM_BEAT_LOOP 6144   /* 4 bars at 135 BPM, 7.11 s, loop 0..6144 */
 extern s32 portArkFacendMusicHold(void);
@@ -95,7 +99,33 @@ static struct {
     s32 dropTick;    /* v0.2.8: game tick (since reset) at which the Dam -> Facility trigger fired */
     s32 tick;
     s32 beatLoops, beatLast, beatT, beatNext, beatTried, beatXT, beatStartT;   /* v0.3.3c finale beat */
+    /* 5.2 (GM-14) transition polish */
+    s32 frozen;      /* death / abort (mission state 0 or Bond dead): no cue may start until the level reloads */
+    s32 paused;      /* watch pause (mission state 3): Track 3 faded with the stock watch fade, the machine holds */
+    s32 pauseSt, pauseVol3, pauseT3;
+    s32 bridgeT3Start, bridgeGameT;   /* Track-3 ticks / game ticks of the running bridge (pause resync) */
+    s32 bridgeLastT3, bridgeStillT, bridgeStillF;   /* bridge sequence end detection */
+    s32 runX;        /* Runway X started (stock escape slot) - once per life */
+    s32 nBeat, nFacX, nRun, nRunX, nBridge, nBlocked, nPause, nResume;   /* cue counters per life (arkcheck) */
 } DM;
+extern s32 g_musicXTrack1CurrentTrackNum, g_musicXTrack2CurrentTrackNum, g_musicXTrack3CurrentTrackNum;
+extern ALCSPlayer *g_musicXTrack3SeqPlayer;
+static s32 s_gen;    /* bumped on every reset (level load / restart / unload): arkcheck sees the clean reset */
+
+/* 5.2: never cut an audible music player - release it with a short stock fade (the fade stops the cseq player at
+ * volume 0, musicFadeTick); a silent or idle player is stopped at once. The stock fade state is cleared first so a
+ * fade that is already running (e.g. the Dam wind bed) does not swallow the new, shorter one. */
+static void t3Release(f32 sec)
+{
+    if (g_musicXTrack3CurrentTrackNum && musicTrack3GetVolume() > 0) { g_musicXTrack3Fade = MUSIC_FADESTATE_UNSET; musicTrack3FadeOut(sec); }
+    else musicTrack3Stop();
+}
+static void t2Release(f32 sec)
+{
+    if (g_musicXTrack2CurrentTrackNum && musicTrack2GetVolume() > 0) { g_musicXTrack2Fade = MUSIC_FADESTATE_UNSET; musicTrack2FadeOut(sec); }
+    else musicTrack2Stop();
+}
+static s32 freezeCheck(void);
 
 static s32 loadBin(const char *name, u8 *dst, s32 cap)
 {
@@ -167,6 +197,7 @@ static void request(s32 target, const char *why)
     s32 ticks, bar, var, n;
     const char *file;
     if (!portArkLive() || target <= DM.phase || target > DM_RUN) return;
+    if (DM.frozen) { printf(ARK ": music: %s ignored (%s): death / abort - the score is frozen until the reload\n", kPhaseName[target], why); return; }
     if (target == DM_FACX && portArkFacendMusicHold() && !portArkFacendHostage() && !s_leaveRun) {
         printf(ARK ": music: Facility X held (%s): the finale plays the beat until Ourumov takes Alec hostage\n", why);
         return;
@@ -256,8 +287,10 @@ static void startBridge(void)
     /* fade the outgoing theme and (on Dam) the wind bed over the bridge */
     musicTrack1FadeOut(3.5f);
     if (DM.phase == DM_DAM) musicTrack2FadeOut(14.0f);
-    else musicTrack2Stop();
+    else t2Release(0.5f);   /* 5.2: a door bleed / fallback layer on Track 2 fades, no cut */
     DM.bridgeLeft = bridgeDuration(DM.phase, DM.var);
+    DM.bridgeT3Start = musicTrack3GetTicks(); DM.bridgeGameT = 0; DM.nBridge++;
+    DM.bridgeLastT3 = DM.bridgeT3Start; DM.bridgeStillT = 0; DM.bridgeStillF = 0;
     DM.st = DM_BRIDGE;
     printf(ARK ": music: bridge start %s on Track 3 at downbeat (src ticks %d, dest %s, %d game ticks, vol %d)\n",
            DM.file, musicTrack1GetTicks(), kPhaseName[DM.pending], DM.bridgeLeft, DM.vol);
@@ -266,8 +299,10 @@ static void startBridge(void)
 static void handoff(void)
 {
     s32 destTrack, destBar;
-    musicTrack3Stop();
-    musicTrack2Stop();
+    /* 5.2: the bridge's last notes release over 0.15 s under the new theme's downbeat instead of a hard
+     * alCSPStop (the click at the Dam -> Facility / X -> Runway seams); the Dam wind bed likewise */
+    t3Release(0.15f);
+    t2Release(0.3f);
     destBar = 0;
     if (DM.pending == DM_FAC) destTrack = M_FACILITY;
     else if (DM.pending == DM_FACX) destTrack = M_FACILITYX;
@@ -277,7 +312,9 @@ static void handoff(void)
     g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
     musicTrack1ApplySeqpVol((u16)DM.vol);
     musicTrack1FadeIn(0.3f, (u16)DM.vol);
-    printf(ARK ": music: handoff on downbeat -> %s (track %d bar %d, vol %d, no gap / no double-play)\n",
+    if (DM.pending == DM_FACX) DM.nFacX++;
+    else if (DM.pending == DM_RUN) DM.nRun++;
+    printf(ARK ": music: handoff on downbeat -> %s (track %d bar %d, vol %d, bridge tail released over 0.15 s, no gap / no double-play)\n",
            kPhaseName[DM.pending], destTrack, destBar, DM.vol);
     DM.phase = DM.pending;
     DM.st = DM_IDLE;
@@ -296,10 +333,21 @@ s32 portArkMusicSlot(s32 slot)
 {
     if (!portArkLive() || slot != 0) return 0;
     if (DM.phase == DM_RUN || DM.pending == DM_RUN) {
-        musicTrack3Stop(); musicTrack2Stop(); musicTrack1Stop();
-        musicTrack1Play(M_RUNWAYX);
-        printf(ARK ": music: stock trigger (Runway escape, slot 0) -> Runway X\n");
-        DM.st = DM_IDLE; DM.queued = 0;
+        if (freezeCheck()) { printf(ARK ": music: stock trigger (Runway escape) ignored - death / abort froze the score\n"); return 1; }
+        if (DM.runX || DM.st == DM_RUNXOUT) {   /* 5.2: the escape list may fire the slot again - Runway X must not restart */
+            DM.nBlocked++;
+            printf(ARK ": music: stock trigger (Runway escape) again - Runway X already %s, double trigger blocked\n", DM.runX ? "plays" : "on its way");
+            return 1;
+        }
+        /* 5.2: the stock X switch: the running theme / bridge / bleed fade out over 0.5 s (as set_missionstate does for
+         * a level's X track), then Runway X starts on Track 1 - no three-track hard cut */
+        musicTrack1FadeOut(0.5f);
+        t3Release(0.5f);
+        t2Release(0.5f);
+        {   s32 cur = (s32)musicTrack1GetVolume(); if (cur > 1000) DM.volSticky = cur;
+            DM.vol = cur > 1000 ? cur : (DM.volSticky > 0 ? DM.volSticky : 22936); }
+        DM.st = DM_RUNXOUT; DM.queued = 0; DM.waitLeft = 30; DM.pending = DM_RUN;
+        printf(ARK ": music: stock trigger (Runway escape, slot 0) -> Runway X after a 0.5 s fade of the running theme\n");
         return 1;
     }
     if (DM.phase == DM_DAM && DM.pending == DM_DAM) {   /* Dam's own slot 0 (its bungee cinema, list 0x412) is not in the merged level */
@@ -316,6 +364,89 @@ void portArkMusicReset(void)
 {
     memset(&DM, 0, sizeof DM); s_stockX = 0; s_leaveRun = 0;
     DM.phase = DM_DAM;
+    s_gen++;
+}
+/* 5.2: lv.c stage unload (restart / abort / death -> title): nothing of the finale score survives the stage */
+void portArkMusicUnload(void)
+{
+    if (DM.st != DM_IDLE || DM.phase != DM_DAM || DM.frozen || DM.paused)
+        printf(ARK ": music: stage unload - %s (state %d%s%s) dropped, clean reset\n", kPhaseName[DM.phase], DM.st, DM.frozen ? ", frozen" : "", DM.paused ? ", paused" : "");
+    portArkMusicReset();
+}
+/* death / abort: the stock state machine has gone to mission state 0 (all three players stopped, the death
+ * jingle on Track 1) or Bond is dead. From here no queued / pending cue may start (it would play over the
+ * death music or into the title); the level reload resets the machine. 1 = frozen */
+static s32 freezeCheck(void)
+{
+    if (DM.frozen) return 1;
+    if (get_mission_state() == MISSION_STATE_0 || portArkMusicBondDead()) {
+        DM.frozen = 1;
+        printf(ARK ": music: %s (mission state %d) - score frozen in %s (state %d, queued %d): no cue until the reload\n",
+               portArkMusicBondDead() ? "Bond dead" : "mission state 0 (abort / death)", (s32)get_mission_state(), kPhaseName[DM.phase], DM.st, DM.queued);
+        DM.st = DM_IDLE; DM.queued = 0; DM.pending = DM.phase; DM.paused = 0;
+        s_leaveRun = s_leaveRun ? 2 : 0;
+        return 1;
+    }
+    return 0;
+}
+s32 portArkMusicFreezeNow(void) { return portArkLive() ? freezeCheck() : DM.frozen; }
+s32 portArkMusicFrozen(void) { return DM.frozen; }
+s32 portArkMusicRunX(void) { return DM.runX || DM.st == DM_RUNXOUT; }
+/* arkcheck: gen frozen paused st phase queued vol nBeat nFacX nRun nRunX nBridge nBlocked nPause nResume pauseVol3 noBins */
+s32 portArkMusicStats(s32 *o, s32 n)
+{
+    s32 v[17] = { s_gen, DM.frozen, DM.paused, DM.st, DM.phase, DM.queued, DM.vol, DM.nBeat, DM.nFacX, DM.nRun, DM.nRunX, DM.nBridge, DM.nBlocked, DM.nPause, DM.nResume, DM.pauseVol3, DM.noBins };
+    s32 i;
+    for (i = 0; i < n && i < 17; i++) o[i] = v[i];
+    return 17;
+}
+
+/* 5.2 watch pause (mp_music.c sub_GAME_7F0C1310 / 1340). The stock pause only knows Track 1 (fade 0.5 s) and the
+ * watch music on Track 2: a bridge or the finale beat on Track 3 kept playing under the watch, its bridge clock ran
+ * on (the game clock stops, Track 3 did not -> a gap at the handoff), and the resume faded the faded-out source theme
+ * on Track 1 back in on top of the beat. Now: Track 3 fades with the watch (0.5 s) and comes back with the stock
+ * 1.0 s resume fade, Track 1 stays silent while Track 3 owns the score, the bridge clock is re-synced. */
+void portArkMusicPause(s32 on)
+{
+    s32 owned;
+    if (!portArkLive()) return;
+    if (on) {
+        if (DM.paused || freezeCheck()) return;
+        DM.paused = 1; DM.nPause++;
+        DM.pauseSt = DM.st; DM.pauseT3 = musicTrack3GetTicks();
+        owned = DM.st == DM_BRIDGE || DM.st == DM_BEAT || DM.st == DM_BEATOUT;
+        DM.pauseVol3 = 0;
+        if (owned && g_musicXTrack3CurrentTrackNum && musicTrack3GetVolume() > 0) {
+            DM.pauseVol3 = musicTrack3GetVolume();
+            g_musicXTrack3Fade = MUSIC_FADESTATE_UNSET;
+            musicTrack3FadeOut(0.5f);
+        }
+        printf(ARK ": music: watch pause in %s (state %d): Track 3 %s, machine holds\n", kPhaseName[DM.phase], DM.st,
+               DM.pauseVol3 ? "fades with the watch (0.5 s)" : "not in use");
+        return;
+    }
+    if (!DM.paused) return;
+    DM.paused = 0; DM.nResume++;
+    if (freezeCheck()) return;
+    owned = DM.st == DM_BRIDGE || DM.st == DM_BEAT || DM.st == DM_BEATOUT;
+    if (owned) {
+        /* the stock resume just faded Track 1 (the outgoing theme) back in: it must stay out under Track 3 */
+        g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
+        if (g_musicXTrack1CurrentTrackNum && musicTrack1GetVolume() > 0) musicTrack1FadeOut(0.3f);
+        else musicTrack1Stop();
+        if (DM.pauseVol3 > 0) { g_musicXTrack3Fade = MUSIC_FADESTATE_UNSET; musicTrack3FadeIn(1.0f, (u16)DM.pauseVol3); }
+        if (DM.st == DM_BRIDGE && DM.pauseT3 >= 0 && DM.bridgeT3Start >= 0 && DM.pauseT3 > DM.bridgeT3Start && DM.bridgeGameT > 0) {
+            s32 t3 = musicTrack3GetTicks(), d = t3 - DM.pauseT3;
+            if (d > 0) {   /* Track 3 played on during the watch fade while the game clock stood still */
+                s32 g = (s32)((f32)d * (f32)DM.bridgeGameT / (f32)(DM.pauseT3 - DM.bridgeT3Start) + 0.5f);
+                DM.bridgeLeft -= g; if (DM.bridgeLeft < 1) DM.bridgeLeft = 1;
+                printf(ARK ": music: bridge clock re-synced after the watch (Track 3 +%d ticks = %d game ticks, %d left)\n", d, g, DM.bridgeLeft);
+            }
+        }
+    }
+    portArkRtMusicResume();
+    printf(ARK ": music: watch resume in %s (state %d): %s\n", kPhaseName[DM.phase], DM.st,
+           owned ? "Track 3 back with the 1.0 s resume fade, Track 1 kept silent" : "stock resume (Track 1)");
 }
 
 s32 portArkMusicBusy(void)
@@ -379,20 +510,24 @@ static void beatStart(void)
     if (!musicTrack3PlayRaw(DM.bin, DM.binLen, M_FACILITYX)) { printf(ARK ": music: finale beat failed to start on Track 3\n"); DM.st = DM_IDLE; return; }
     musicTrack3ApplySeqpVol((u16)DM.vol);
     musicTrack1FadeOut(1.5f);
-    musicTrack2Stop();
+    t2Release(0.5f);
+    DM.nBeat++;
     DM.st = DM_BEAT; DM.beatLoops = 0; DM.beatLast = musicTrack3GetTicks(); DM.beatT = 0; DM.beatStartT = DM.tick;
     printf(ARK ": music: finale beat start on Track 3 at the Facility downbeat (loop %d ticks = 4 bars @135, vol %d)\n", DM_BEAT_LOOP, DM.vol);
 }
 static void beatToX(void)
 {
-    musicTrack3Stop();
-    musicTrack2Stop();
+    /* 5.2: the beat releases over 0.25 s under Facility X's first downbeat (same 135 BPM / C minor) instead of
+     * a hard stop on the bar line (audible click) */
+    t3Release(0.25f);
+    t2Release(0.3f);
     musicTrack1Play(M_FACILITYX);
     g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
     musicTrack1ApplySeqpVol((u16)DM.vol);
     musicTrack1FadeIn(0.1f, (u16)DM.vol);
     DM.phase = DM_FACX; DM.pending = DM_FACX; DM.armedX = 1; DM.st = DM_IDLE; DM.beatXT = DM.tick;
-    printf(ARK ": music: finale: hostage -> Facility X on the beat downbeat (after %d beat loop(s), track %d bar 0, vol %d)\n",
+    DM.nFacX++;
+    printf(ARK ": music: finale: hostage -> Facility X on the beat downbeat (after %d beat loop(s), track %d bar 0, vol %d, beat released over 0.25 s)\n",
            DM.beatLoops, M_FACILITYX, DM.vol);
     if (DM.queued > DM.phase) { s32 q = DM.queued; DM.queued = 0; request(q, "queued after the beat"); }
 }
@@ -413,6 +548,20 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
     (void)hatchOpen;
     if (!portArkLive()) return;
     DM.tick += dt > 0 ? dt : 0;
+    if (freezeCheck()) return;   /* 5.2: death / abort - nothing may start over the death jingle or into the title */
+    if (DM.paused) return;       /* 5.2: watch pause - the machine holds with the music */
+    if (DM.st == DM_RUNXOUT) {
+        DM.waitLeft -= dt;
+        if (DM.waitLeft <= 0) {
+            musicTrack3Stop(); musicTrack2Stop(); musicTrack1Stop();   /* all three are at volume 0 by now */
+            musicTrack1Play(M_RUNWAYX);
+            g_musicXTrack1Fade = MUSIC_FADESTATE_UNSET;
+            musicTrack1ApplySeqpVol((u16)DM.vol);
+            DM.phase = DM_RUN; DM.pending = DM_RUN; DM.st = DM_IDLE; DM.runX = 1; DM.nRunX++;
+            printf(ARK ": music: Runway X (track %d, vol %d) after the 0.5 s fade - no cut, no restart\n", M_RUNWAYX, DM.vol);
+        }
+        return;
+    }
 
     /* Triggers, one way only. Dam -> Facility: only the real drop into the vent - never
      * the bungee fall, the ledge, the laser or the plate push. */
@@ -479,13 +628,27 @@ void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping)
             if ((t3 >= 0 && DM.beatNext >= 0 && (t3 - DM.beatLast) / DM_BAR_TICKS != DM.beatNext) || DM.waitLeft <= 0) beatToX();
         }
     } else if (DM.st == DM_BRIDGE) {
+        s32 t3 = musicTrack3GetTicks(), rel = (t3 >= 0 && DM.bridgeT3Start >= 0) ? t3 - DM.bridgeT3Start : -1;
         DM.bridgeLeft -= dt;
+        DM.bridgeGameT += dt;
         if ((DM.bridgeLeft % 30) == 0) {
-            printf(ARK ": music: bridge %s running, %d ticks left, vol1=%u vol3=%u\n",
+            printf(ARK ": music: bridge %s running, %d ticks left, vol1=%u vol3=%u, Track 3 ticks %d\n",
                    DM.file ? DM.file : "?", DM.bridgeLeft,
-                   (unsigned)musicTrack1GetVolume(), (unsigned)musicTrack3GetVolume());
+                   (unsigned)musicTrack1GetVolume(), (unsigned)musicTrack3GetVolume(), rel);
         }
-        if (DM.bridgeLeft <= 0) handoff();
+        /* 5.2: the bridge .bin ends on the destination's downbeat (its last bar line); the old game-tick estimate
+         * (bridgeDuration) ran up to ~1.5 s past it - a silent dead gap before the new theme. Hand off as soon
+         * as the Track-3 sequence has reached its end (the cseq player went AL_STOPPED on the end-of-track event, the
+         * tick counter stands), or its ticks stood still 0.3 s. The game-tick estimate stays as the fallback (dummy audio). */
+        if (t3 >= 0 && t3 == DM.bridgeLastT3 && rel >= DM_BAR_TICKS) { DM.bridgeStillT += dt; DM.bridgeStillF++; }
+        else { DM.bridgeStillT = 0; DM.bridgeStillF = 0; }
+        DM.bridgeLastT3 = t3;
+        if (rel >= DM_BAR_TICKS && DM.bridgeStillF >= 1 &&
+            ((g_musicXTrack3SeqPlayer && alCSPGetState(g_musicXTrack3SeqPlayer) == AL_STOPPED) || (DM.bridgeStillT >= 18 && DM.bridgeStillF >= 4))) {
+            printf(ARK ": music: bridge %s sequence ended at Track 3 ticks %d (%d bars) - handoff now, %d game ticks before the estimate\n",
+                   DM.file ? DM.file : "?", rel, rel / DM_BAR_TICKS, DM.bridgeLeft);
+            handoff();
+        } else if (DM.bridgeLeft <= 0) handoff();
     }
 }
 

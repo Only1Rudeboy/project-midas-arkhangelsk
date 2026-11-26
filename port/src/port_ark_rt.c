@@ -304,6 +304,13 @@ extern void portArkMusicTick(s32 dt, s32 room, s32 hatchOpen, s32 dropping);
 extern s32 portArkMusicFallback(void);
 extern s32 portArkMusicPhase(void);
 extern void portArkMusicStartIn(s32 layer);
+extern s32 portArkMusicFrozen(void);
+extern s32 portArkMusicRunX(void);
+extern s32 g_musicXTrack2CurrentTrackNum;
+/* 5.2: music hooks for port_ark_music.c */
+s32 portArkMusicBondDead(void) { return g_CurrentPlayer && g_CurrentPlayer->bonddead; }
+/* after the watch: the stock resume faded the watch music out of Track 2, which held the door bleed -> re-arm it */
+void portArkRtMusicResume(void) { if (R.musDoor) { R.musDoor = 0; printf(ARK ": music door-bleed: re-armed after the watch\n"); } }
 /* v0.2.10 (Rudi: looking up from the vent the open hole showed only a dark rock square): with the plate pushed
  * aside, Bond in shaft 1 or the F13 well sees the Dam through the hole - the Dam environment (sky, Dam
  * visibility scale and far clip) is used there, so the dam wall and the sky are drawn like a real opening.
@@ -1046,7 +1053,9 @@ void portArkRtTick(void)
         if (R.musT < 0) R.musT = 0;
         if ((R.musT % 30) == 0 || R.musT == 0) printf(ARK ": music vol track1=%u track2=%u (xfade %d left)\n",
             (unsigned)musicTrack1GetVolume(), (unsigned)musicTrack2GetVolume(), R.musT);
-        if (R.musT == 0) {
+        if (R.musT == 0 && portArkMusicFrozen()) {
+            printf(ARK ": music crossfade to %s dropped - death / abort froze the score\n", R.musTo==1?"Dam":R.musTo==2?"Facility":"Runway");
+        } else if (R.musT == 0) {
             musicTrack1Stop();
             /* Track2 holds the new area; fold it onto Track1 so the next crossfade has a clean source */
             musicTrack1Play(kLayerMusic[R.musTo]);
@@ -1060,11 +1069,19 @@ void portArkRtTick(void)
         f32 dx = fx - (ARK_DOOR_X0 + ARK_DOOR_X1) * 0.5f, dz = fz - ARK_DOOR_Z;
         s32 near = (R.layer == 3 && dx * dx + dz * dz < 120.0f * 120.0f);
         near = near && portArkMusicPhase() == 3;   /* v0.2.8: only once the Runway theme really plays */
-        if (near && !R.musDoor && R.musT <= 0 && !portArkMusicBusy()) {
+        near = near && !portArkMusicFrozen() && !portArkMusicRunX();   /* 5.2: not over the death jingle / under Runway X */
+        if (R.musDoor && (portArkMusicFrozen() || portArkMusicRunX())) {
+            if (!portArkMusicFrozen()) musicTrack2FadeOut(0.5f);
+            R.musDoor = 0;
+            printf(ARK ": music door-bleed: off (%s)\n", portArkMusicFrozen() ? "death / abort" : "Runway X");
+        } else if (near && !R.musDoor && R.musT <= 0 && !portArkMusicBusy() && g_musicXTrack2Fade == MUSIC_FADESTATE_UNSET &&
+            (!g_musicXTrack2CurrentTrackNum || musicTrack2GetVolume() == 0)) {   /* 5.2: never cut the watch music's resume fade */
+            u16 bv = musicTrack1GetVolume() / 5;   /* ~20 % */
             musicTrack2Play(M_FACILITY);
-            musicTrack2ApplySeqpVol(musicTrack1GetVolume() / 5);   /* ~20 % */
+            musicTrack2ApplySeqpVol(0);
+            musicTrack2FadeIn(1.0f, bv);           /* 5.2: 1 s fade-in, no 20 % pop */
             R.musDoor = 1;
-            printf(ARK ": music door-bleed: Facility at 20%% under Runway\n");
+            printf(ARK ": music door-bleed: Facility fades in to 20%% (%u) under Runway over 1.0 s\n", (unsigned)bv);
         } else if (!near && R.musDoor && R.musT <= 0) {
             musicTrack2FadeOut(1.0f);
             R.musDoor = 0;
