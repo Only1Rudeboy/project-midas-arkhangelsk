@@ -36,6 +36,7 @@ typedef struct FacendDecInfo {
 } FacendDecInfo;
 
 void facend_dec_reset(const char *why);                  /* level load / re-arm: frees what is still ours */
+void facend_dec_forget(const char *why);                 /* stage unload / level load: drops the pointers, frees nothing */
 s32  facend_dec_plug_outside(const char *why);           /* SLOT61 */
 s32  facend_dec_alec_take(struct ChrRecord *alec, const char *why);   /* SLOT61 (or none) -> HAND */
 s32  facend_dec_alec_plug(struct ChrRecord *alec, const char *why);   /* HAND -> SLOT68 */

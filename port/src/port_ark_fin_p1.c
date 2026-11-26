@@ -531,7 +531,8 @@ void facend_p1_tick_wait(s32 dt)
 s32 facend_p1_test_bond_kills_scientist(void)
 {
     ChrRecord *sci = facend_role_chr(FACEND_ROLE_SCIENTIST);
-    coord3d dir = { 1.0f, 0.0f, 0.0f };
+    coord3d dir;
+    dir.x = 1.0f; dir.y = 0.0f; dir.z = 0.0f;
     if (!sci) return 0;
     if (sci->maxdamage < 1.0f) sci->maxdamage = 8.0f;
     sci->damage = sci->maxdamage;

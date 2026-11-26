@@ -14,6 +14,7 @@ struct PropRecord;
 #define FACEND_DECAL_PANES  4
 
 void facend_decals_reset(void);
+void facend_finale_stage_unload(void);   /* lv.c stage unload: the decoder + pane pointers go with the stage (QA 5.4) */
 s32  facend_decals_watch(struct PropRecord *pane);     /* 1 = watched (idempotent) */
 void facend_decals_tick(void);                          /* capture new impacts, drop a shattered pane's holes */
 s32  facend_decals_count(struct PropRecord *pane);      /* live persistent holes on that pane (NULL: all) */

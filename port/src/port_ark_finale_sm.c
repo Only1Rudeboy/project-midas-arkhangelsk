@@ -202,7 +202,7 @@ void facend_tick(s32 dt)
 
 /* read-only (the console thread calls it): raw bindings, no liveness check */
 static s32 peekNum(FacendRole r) { return F.role[r].bound ? (s32)(u16)F.role[r].chrnum : -1; }
-static s32 peekCount(FacendRole first, FacendRole last) { s32 n = 0, r; for (r = first; r <= last; r++) n += F.role[r].bound; return n; }
+static s32 peekCount(FacendRole first, FacendRole last) { s32 n = 0, r; for (r = (s32)first; r <= (s32)last; r++) n += F.role[r].bound; return n; }
 s32 facend_state_text(char *buf, s32 cap)
 {
     s32 n;
@@ -276,7 +276,7 @@ s32 facend_role_chrnum(FacendRole r)
 s32 facend_role_live_count(FacendRole first, FacendRole last)
 {
     s32 n = 0, r;
-    for (r = first; r <= last && r < FACEND_ROLE_COUNT; r++) if (facend_role_chr((FacendRole)r)) n++;
+    for (r = (s32)first; r <= (s32)last && r < (s32)FACEND_ROLE_COUNT; r++) if (facend_role_chr((FacendRole)r)) n++;
     return n;
 }
 

@@ -32,6 +32,15 @@ void facend_decals_reset(void)
     for (i = 0; i < FACEND_DECAL_MAX; i++) s_store[i].room = -1;   /* the stock renderer skips room < 0 */
 }
 
+/* stage unload (QA 5.4): the panes and their holes belong to the stage that goes */
+void facend_finale_stage_unload(void)
+{
+    extern void facend_dec_forget(const char *why);
+    facend_dec_forget("stage unload");
+    if (D.nPane || D.n) printf(DC ": stage unload - %d watched pane(s), %d stored hole(s) dropped\n", D.nPane, D.n);
+    facend_decals_reset();
+}
+
 static s32 watched(PropRecord *p)
 {
     s32 k;

@@ -97,6 +97,15 @@ void facend_dec_reset(const char *why)
     if (had != FACEND_DEC_NONE) printf(FDEC ": reset (%s) from %s\n", why ? why : "", facend_dec_state_name(had));
 }
 
+/* stage unload / level load (QA 5.4): the stage's objects and chr slots go with it - only the pointers are dropped.
+ * facend_dec_reset would walk them and could free a stale object (or one the next stage put at the same address). */
+void facend_dec_forget(const char *why)
+{
+    s32 had = D.state;
+    memset(&D, 0, sizeof D);
+    if (had != FACEND_DEC_NONE) printf(FDEC ": forgotten (%s) from %s - nothing freed, the stage is gone\n", why ? why : "", facend_dec_state_name(had));
+}
+
 /* the plate frame (auth): centre, outward normal of the face (into room 61 / room 68) */
 static void plate(s32 inside, f32 *x, f32 *y, f32 *z, f32 *nx, f32 *nz)
 {

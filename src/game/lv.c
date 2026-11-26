@@ -2347,6 +2347,9 @@ void lvlUnloadStageTextData(void)
 #endif
         set_favorite_weapon_for_every_player();
     }
+#ifndef TARGET_N64
+    { extern void facend_finale_stage_unload(void); facend_finale_stage_unload(); }   /* Facility finale: drop the decoder / pane pointers with the stage (QA 5.4) */
+#endif
 
     cheatDisableAllCheats();
     cleanupGuardData();
