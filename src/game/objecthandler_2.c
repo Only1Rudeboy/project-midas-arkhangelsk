@@ -246,6 +246,15 @@ struct texpool *portModelTexPool(void)
  * through two different pools depending on the caller, so settle that first. */
 #endif
 
+#ifndef TARGET_N64
+/* port_models.c portModelHqLive (hq_mode live swap): one node list through the
+ * same texture pass a load gives it (G_SETTEX expanded against the model pool) */
+Gfx *portModelLiveConvertGdl(Gfx *src)
+{
+    return src != NULL ? portConvertModelGdl(src, portModelTexPool()) : NULL;
+}
+#endif
+
 
 /***
  * Perfect Dark:

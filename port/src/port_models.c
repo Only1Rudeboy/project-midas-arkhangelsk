@@ -57,6 +57,10 @@
  *                      <obj name>_dl<K>_sec<N>.bmp) when no option is given
  *   "# muzzle point (beam origin) = (x, y, z)" or "#@muzzle x y z" records the
  *   muzzle for portModelMuzzle (the piton gun's laser origin).
+ *   "#@dl secondary"   rebuild the single DL node's Secondary DL (the held
+ *                      GtimedmineZ keeps its mesh there); the Primary keeps
+ *                      only its state. A node whose Primary has no geometry
+ *                      (GremotemineZ) takes its Secondary automatically.
  *
  * Variants: portModelVariant() may pick a different OBJ for a model at load
  * time (the piton gun's gloved hand: pitongun_glove.obj), so a menu switch
@@ -112,7 +116,7 @@ extern const char *portModelVariant(const char *base);        /* port_pitongun.c
 
 #define PORT_MODEL_DIR      "Data/Models"
 #define PORT_MODEL_SECTIONS 64  /* v-piton v6: sections are also the draw order (guns draw without Z-buffer) */
-#define PORT_MODEL_CACHE    16
+#define PORT_MODEL_CACHE    64  /* mine props: world + held, HQ + LQ variants are separate entries */
 #define PORT_MODEL_NODES    64
 #define PORT_MODEL_MUZZLES  4
 #define OP(g)               ((u8) ((g)->words.w0 >> 24))
@@ -123,6 +127,9 @@ typedef struct
 {
     char  name[64];
     Gfx  *origPrimary; /* the pristine compiled-in DL (key) */
+    s32   useSec;      /* single-DL node: the replacement goes to the Secondary DL (held mines) */
+    Gfx  *otherDl;     /* useSec: state-only copy of the Primary (its geometry would draw the ROM mesh), NULL = keep */
+    Gfx  *colSec;      /* DLCOLLISION: geometry-free copy of the Secondary (PchrdoordecoderZ), NULL = keep */
     Gfx  *top;         /* replacement top-level DL, NULL = file absent/bad */
     Vtx  *verts;
     u32   numVerts;
@@ -188,6 +195,7 @@ typedef struct
     f32   muzzle[3];
     s32   hasMuzzle;
     s32   anyVt;    /* a face used vt: a v3-style OBJ (MTL, bounds, texture table) */
+    s32   wantSec;  /* "#@dl secondary": rebuild the node's Secondary DL instead of its Primary */
 } ObjMesh;
 
 static void *growArr(void *p, s32 *cap, s32 need, size_t elem)
@@ -384,6 +392,10 @@ static s32 objLoad(const char *path, ObjMesh *m, char *err, size_t errsz)
             {
                 m->muzzle[0] = x; m->muzzle[1] = y; m->muzzle[2] = z; m->hasMuzzle = 1;
             }
+            else if (strncmp(p, "#@dl secondary", 14) == 0)
+            {
+                m->wantSec = 1;
+            }
         }
         else if (p[0] == 'v' && (p[1] == ' ' || p[1] == '\t'))
         {
@@ -536,6 +548,49 @@ static s32 findDlNodes(ModelNode *root, ModelNode **out, s32 max)
 static s32 isGeom(u8 op)
 {
     return op == G_VTX || op == (u8) G_TRI1 || op == OP_TRI4;
+}
+
+/* geometry commands in a DL: >0 yes, 0 none, -1 unreadable (sub-DL / no ENDDL) */
+static s32 dlHasGeom(const Gfx *g)
+{
+    s32 n;
+    if (g == NULL) return 0;
+    for (n = 0; n <= 0x4000; n++)
+    {
+        u8 op = OP(&g[n]);
+        if (op == (u8) G_ENDDL) return 0;
+        if (op == G_DL) return -1;
+        if (isGeom(op)) return 1;
+    }
+    return -1;
+}
+
+/* the DL without its geometry: keeps the matrix load and render state a
+ * following DL may inherit (GtimedmineZ's Secondary relies on its Primary) */
+static Gfx *dlStateCopy(const Gfx *g)
+{
+    s32 n = 0, k = 0;
+    Gfx *out;
+    while (OP(&g[n]) != (u8) G_ENDDL && n <= 0x4000) n++;
+    out = (Gfx *) portAllocHigh((u32) (n + 1) * sizeof(Gfx));
+    if (out == NULL || !PORT_IS_HOST_ADDR((uintptr_t) out)) return NULL;
+    for (n = 0; OP(&g[n]) != (u8) G_ENDDL; n++)
+        if (!isGeom(OP(&g[n]))) out[k++] = g[n];
+    out[k] = g[n];
+    return out;
+}
+
+/* dlStateCopy() without the G_SETTEX loads as well: nothing is drawn after
+ * them, and the new texture table no longer has to hold the ROM textures */
+static Gfx *dlStateCopyNoTex(const Gfx *g)
+{
+    s32 n, k = 0;
+    Gfx *out = dlStateCopy(g);
+    if (out == NULL) return NULL;
+    for (n = 0; OP(&out[n]) != (u8) G_ENDDL; n++)
+        if (OP(&out[n]) != OP_SETTEX) out[k++] = out[n];
+    out[k] = out[n];
+    return out;
 }
 
 /* the only DLCOLLISION node of a model with no DL node (world/pickup props) */
@@ -1218,7 +1273,7 @@ s32 portModelConvFailCount(void) { return s_ConvFail; }
 static void applyTexTable(ModelFileHeader *hdr, const ModelRepl *r)
 {
     s32 i;
-    if (r->texTab == NULL) return;
+    if (r->texTab == NULL) return;   /* (a live swap too: its texture pass follows, portModelHqLive) */
     noteStockHeader(hdr);
     for (i = 0; i < r->numTex; i++) r->texTab[i] = r->texSnap[i]; /* texLoad turns IDs into pointers */
     hdr->Textures = r->texTab;
@@ -1256,6 +1311,247 @@ static void noteMuzzle(const char *base, const ObjMesh *m)
     }
 }
 
+/* ---------------------------------------------------- hq_mode live swap ---
+ * Rudi t173u: switching HQ Mode in the settings swaps the mines and the door
+ * decoder (port_pitongun.c kHqObj: <base>_hq.obj <-> low-poly <base>.obj) on
+ * models that are already loaded - placed / thrown mines, a lying decoder, the
+ * held models - without a level restart, both ways. Every load of such a
+ * model notes its header and the pristine node record (the ROM DL the
+ * replacement is built from); on a switch (port_hqmode.c portHqModeTick ->
+ * portModelHqLive) the record is put back and the model is replaced again,
+ * which now picks the other OBJ (cached after its first build). The single-DL
+ * mines read the header record when drawn, so that is all they need; a
+ * DLCOLLISION prop (chrdoordecoder) draws from its per-instance rw data
+ * (model.c, set at instance init), so the live instances get the new DL and
+ * vertex table as well. A header that meanwhile holds another model (the hand
+ * slots) is left alone; the next load picks the current mode anyway. */
+#define PORT_MODEL_LIVE 32
+typedef struct
+{
+    ModelFileHeader *hdr;
+    ModelNode *node;
+    char name[64];
+    s32 collide;
+    struct ModelRoData_DisplayListRecord dl;             /* pristine, single-DL node */
+    ModelRoData_DisplayList_CollisionRecord col;          /* pristine, DLCOLLISION node */
+    /* per variant (0 low-poly, 1 HQ): the record after the texture pass, and
+     * the header's texture table with it - a swap back reuses them as they are */
+    s32 have[2];
+    struct ModelRoData_DisplayListRecord cdl[2];
+    ModelRoData_DisplayList_CollisionRecord ccol[2];
+    ModelFileTextures *ctex[2];
+    s32 cnum[2];
+} ModelLive;
+static ModelLive s_Live[PORT_MODEL_LIVE];
+static s32 s_NumLive;
+
+extern s32 portModelHqSwitchable(const char *base);   /* port_pitongun.c */
+extern const char *portModelHqLqName(const char *base); /* port_pitongun.c */
+extern void portPartCacheVerticesFreed(const void *vtx);   /* roc_hooks.c */
+extern PropRecord *g_ActivePropsHead;
+extern union ModelRwData *modelGetNodeRwData(Model *inst, ModelNode *node);
+
+/* the replacement a node record draws right now (by its vertex table), NULL = none */
+static ModelRepl *replOfVerts(const void *verts)
+{
+    s32 i;
+    if (verts == NULL) return NULL;
+    for (i = 0; i < PORT_MODEL_CACHE; i++)
+        if (s_Repl[i].tried && s_Repl[i].top != NULL && !s_Repl[i].multi && (const void *) s_Repl[i].verts == verts) return &s_Repl[i];
+    return NULL;
+}
+
+static void liveNote(ModelFileHeader *hdr, const char *name, const char *base)
+{
+    ModelNode *node;
+    ModelLive *e = NULL;
+    s32 i, cnt, collide = 0;
+    if (!portModelHqSwitchable(base)) return;
+    for (i = 0; i < s_NumLive; i++)   /* any (re)load: its texture pass makes new lists, the variant copies are void */
+        if (s_Live[i].hdr == hdr) s_Live[i].have[0] = s_Live[i].have[1] = 0;
+    node = findSingleDlNode(hdr->RootNode, &cnt);
+    if (node == NULL && cnt == 0) { s32 cc; node = findSingleColNode(hdr->RootNode, &cc); collide = node != NULL; }
+    if (node == NULL || node->Data == NULL) return;
+    /* only a pristine record (a fresh conversion, or the first load) */
+    if (replOfVerts(collide ? (void *) node->Data->DisplayListCollisions.Vertices : (void *) node->Data->DisplayList.Vertices) != NULL) return;
+    for (i = 0; i < s_NumLive; i++) if (s_Live[i].hdr == hdr) { e = &s_Live[i]; break; }
+    if (e == NULL)
+    {
+        if (s_NumLive >= PORT_MODEL_LIVE) return;
+        e = &s_Live[s_NumLive++];
+    }
+    e->hdr = hdr; e->node = node; e->collide = collide;
+    if (name != e->name) snprintf(e->name, sizeof e->name, "%s", name);   /* the live path passes e->name itself */
+    if (collide) e->col = node->Data->DisplayListCollisions; else e->dl = node->Data->DisplayList;
+}
+
+/* DLCOLLISION instances: the rw data of live props drawing `from` (the record
+ * as it was, after its texture pass) move to `to` */
+static s32 liveRwWalk(PropRecord *p, s32 depth, ModelFileHeader *hdr, ModelNode *node,
+                      const ModelRoData_DisplayList_CollisionRecord *from, const ModelRoData_DisplayList_CollisionRecord *to)
+{
+    s32 n = 0;
+    for (; p != NULL && depth < 8; p = depth == 0 ? p->next : p->prev)   /* child lists run along ->prev (propobj.c) */
+    {
+        Model *m;
+        ModelRwData_DisplayList_CollisionRecord *rw;
+        if (p->child != NULL) n += liveRwWalk(p->child, depth + 1, hdr, node, from, to);
+        if ((p->type != PROP_TYPE_OBJ && p->type != PROP_TYPE_WEAPON && p->type != PROP_TYPE_DOOR) || p->obj == NULL) continue;
+        m = p->obj->model;
+        if (m == NULL || m->obj != hdr) continue;
+        rw = &modelGetNodeRwData(m, node)->DisplayListCollisions;
+        if (rw->gdl != from->Primary && rw->Vertices != from->Vertices) continue;   /* a monitor / other list */
+        /* both together: the new list indexes the new table (a vtxstore copy of
+         * the old one would be the wrong size), so any per-instance copy goes */
+        if (rw->Vertices != to->Vertices) portPartCacheVerticesFreed(rw->Vertices);
+        rw->Vertices = to->Vertices;
+        rw->gdl = to->Primary;
+        n++;
+    }
+    return n;
+}
+static s32 liveRwSwap(ModelFileHeader *hdr, ModelNode *node, const ModelRoData_DisplayList_CollisionRecord *from,
+                      const ModelRoData_DisplayList_CollisionRecord *to)
+{
+    return liveRwWalk(g_ActivePropsHead, 0, hdr, node, from, to);
+}
+
+/** Which OBJ one model instance draws (DLCOLLISION: by its rw data, else the
+ *  header record): "Data/Models/<obj>.obj", NULL = the ROM mesh. Diagnostics. */
+const char *portModelInstObj(Model *m)
+{
+    ModelNode *node;
+    s32 cnt, cc;
+    const ModelRepl *r;
+    if (m == NULL || m->obj == NULL || m->obj->RootNode == NULL) return NULL;
+    node = findSingleDlNode(m->obj->RootNode, &cnt);
+    if (node != NULL && node->Data != NULL) return (r = replOfVerts(node->Data->DisplayList.Vertices)) != NULL ? r->name : NULL;
+    if (cnt != 0 || (node = findSingleColNode(m->obj->RootNode, &cc)) == NULL || node->Data == NULL) return NULL;
+    r = replOfVerts(modelGetNodeRwData(m, node)->DisplayListCollisions.Vertices);
+    return r != NULL ? r->name : NULL;
+}
+
+void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name);
+struct texpool;
+extern Gfx *portModelLiveConvertGdl(Gfx *src);                                   /* objecthandler_2.c */
+extern void texLoadFromModelFileHeader(ModelFileHeader *hdr, struct texpool *pool); /* image.c */
+extern struct texpool *portModelTexPool(void);                                   /* objecthandler_2.c */
+
+static s32 liveIsHq(const char *obj)
+{
+    size_t n = pmLen(obj);
+    return n >= 7 && strcmp(obj + n - 7, "_hq.obj") == 0;
+}
+static Gfx *liveConv(Gfx *g, const ModelRepl *now, Gfx *prev)
+{
+    Gfx *c;
+    if (g != now->top && g != now->colSec && g != now->otherDl) return prev != NULL ? prev : g;
+    return (c = portModelLiveConvertGdl(g)) != NULL ? c : g;
+}
+static void liveSave(ModelLive *e, s32 v)
+{
+    if (e->collide) e->ccol[v] = e->node->Data->DisplayListCollisions; else e->cdl[v] = e->node->Data->DisplayList;
+    e->ctex[v] = e->hdr->Textures; e->cnum[v] = e->hdr->numtextures; e->have[v] = 1;
+}
+static void liveLoad(ModelLive *e, s32 v)
+{
+    if (e->collide) e->node->Data->DisplayListCollisions = e->ccol[v]; else e->node->Data->DisplayList = e->cdl[v];
+    e->hdr->Textures = e->ctex[v]; e->hdr->numtextures = (s16) e->cnum[v];
+}
+
+/** port_hqmode.c (mine_props / door_decoder rows): HQ Mode switched to `on`.
+ *  Every loaded header of a switchable model is pointed at the other OBJ build:
+ *  the first time through the same steps a load runs (OBJ replacement, texture
+ *  table, texture pass), after that from the per-variant copy. Nothing is
+ *  freed, so a frame still in flight keeps drawing the lists it was built with. */
+void portModelHqLive(s32 on)
+{
+    static s32 last = -1;
+    s32 i, swapped = 0;
+    on = on != 0;
+    if (on == last) return;   /* both rows call it */
+    last = on;
+    for (i = 0; i < s_NumLive; i++)
+    {
+        ModelLive *e = &s_Live[i];
+        ModelRepl *was, *now;
+        ModelRoData_DisplayList_CollisionRecord oldCol;
+        s32 inst = 0, vWas;
+        void *cur;
+        {   /* the header may hold another model by now (a hand slot after the
+             * last bomb / mine was placed): its old node is gone, do not touch it */
+            ModelNode *nn;
+            s32 cnt = 0, cc = 0;
+            if (e->hdr == NULL || e->hdr->RootNode == NULL) continue;
+            nn = findSingleDlNode(e->hdr->RootNode, &cnt);
+            if (nn == NULL && cnt == 0) nn = findSingleColNode(e->hdr->RootNode, &cc);
+            if (nn == NULL || nn != e->node || nn->Data == NULL) continue;
+        }
+        cur = e->collide ? (void *) e->node->Data->DisplayListCollisions.Vertices : (void *) e->node->Data->DisplayList.Vertices;
+        if ((was = replOfVerts(cur)) == NULL) continue;   /* the header holds another model / the ROM one now */
+        {   /* still this model? its OBJ is Data/Models/<lq>[_hq].obj (lq: the
+             * low-poly name of its kHqObj row, mostly the model's base name) */
+            char base[64];
+            const char *f = NULL, *q, *lq;
+            size_t bl;
+            for (q = was->name; *q; q++) if (*q == '/') f = q;
+            modelBaseName(e->name, base, sizeof base);
+            if ((lq = portModelHqLqName(base)) == NULL) continue;   /* (the bomb case off Arkhangelsk) */
+            snprintf(base, sizeof base, "%s", lq);
+            bl = pmLen(base);
+            f = f != NULL ? f + 1 : was->name;
+            if (strncmp(f, base, bl) != 0 || (strcmp(f + bl, ".obj") != 0 && strcmp(f + bl, "_hq.obj") != 0)) continue;
+        }
+        vWas = liveIsHq(was->name);
+        if (vWas == on) continue;
+        liveSave(e, vWas);
+        oldCol = e->node->Data->DisplayListCollisions;
+        if (e->have[on])
+        {
+            liveLoad(e, on);
+        }
+        else
+        {
+            if (e->collide) e->node->Data->DisplayListCollisions = e->col; else e->node->Data->DisplayList = e->dl;
+            portModelReplaceCompiled(e->hdr, e->name);
+            cur = e->collide ? (void *) e->node->Data->DisplayListCollisions.Vertices : (void *) e->node->Data->DisplayList.Vertices;
+            now = replOfVerts(cur);
+            if (now == NULL || liveIsHq(now->name) != on)
+            {   /* the other OBJ is missing or did not build: back to the one it had */
+                liveLoad(e, vWas);
+                portConLogf("ge: models: hq_mode live: %s - %s did not build, keeping %s\n", e->name, on ? "HQ" : "low-poly", was->name);
+                continue;
+            }
+            /* the texture pass a load runs (objecthandler_2.c sub_GAME_7F0762E0) */
+            texLoadFromModelFileHeader(e->hdr, portModelTexPool());
+            /* only the new build's own lists go through it; a list the two builds
+             * share (the stock one) keeps its converted copy - converting a source
+             * again recycles the copy the other variant still points at */
+            if (e->collide)
+            {
+                ModelRoData_DisplayList_CollisionRecord *c = &e->node->Data->DisplayListCollisions;
+                c->Primary = liveConv(c->Primary, now, e->ccol[vWas].Primary);
+                if (c->Secondary != NULL) c->Secondary = liveConv(c->Secondary, now, e->ccol[vWas].Secondary);
+            }
+            else
+            {
+                struct ModelRoData_DisplayListRecord *rec = &e->node->Data->DisplayList;
+                if (rec->Primary != NULL) rec->Primary = liveConv(rec->Primary, now, e->cdl[vWas].Primary);
+                if (rec->Secondary != NULL) rec->Secondary = liveConv(rec->Secondary, now, e->cdl[vWas].Secondary);
+            }
+            liveSave(e, on);
+        }
+        cur = e->collide ? (void *) e->node->Data->DisplayListCollisions.Vertices : (void *) e->node->Data->DisplayList.Vertices;
+        if ((now = replOfVerts(cur)) == NULL || now == was) continue;
+        portPartCacheVerticesFreed(was->verts);   /* retained GPU parts of the old mesh */
+        if (e->collide) inst = liveRwSwap(e->hdr, e->node, &oldCol, &e->node->Data->DisplayListCollisions);
+        swapped++;
+        portConLogf("ge: models: hq_mode live: %s %s -> %s%s\n", e->name, was->name, now->name,
+                    e->collide ? (inst ? " (+ placed instances)" : " (no placed instance)") : "");
+    }
+    portConLogf("ge: models: hq_mode live: %s - %d loaded model(s) swapped\n", on ? "HQ" : "low-poly (Original)", (int) swapped);
+}
+
 /**
  * Called by load_object_fill_header for compiled-in model files, after the
  * pointer promote and before the texture pass, and (v-piton) for ROM-served
@@ -1283,6 +1579,7 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
     /* v-piton: a model may come in variants (pitongun / pitongun_glove);
      * the cache key is the OBJ file, so switching variants needs no rebuild */
     modelBaseName(name, base, sizeof(base));
+    liveNote(hdr, name, base);   /* hq_mode live swap: header + pristine record */
     {
         const char *v = portModelVariant(base);
         snprintf(obj, sizeof(obj), "%s", v != NULL ? v : base);
@@ -1311,7 +1608,12 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
         u32 tris = 0, loads = 0;
 
         for (i = 0; i < PORT_MODEL_CACHE && s_Repl[i].tried; i++) {}
-        if (i == PORT_MODEL_CACHE) return;
+        if (i == PORT_MODEL_CACHE)
+        {
+            static s32 warned;
+            if (!warned++) portConLogf("ge: models: replacement cache full (%d) - %s keeps the ROM model\n", PORT_MODEL_CACHE, rel);
+            return;
+        }
         r = &s_Repl[i];
         memset(r, 0, sizeof(*r));
         r->tried = 1;
@@ -1398,16 +1700,50 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
             return;
         }
         rec = &node->Data->DisplayList;   /* Primary/Secondary lead both record types */
+        /* DLCOLLISION with a Secondary DL (PchrdoordecoderZ's side tab): its
+         * G_VTX use segment 4 = the vertex table, which the replacement swaps
+         * for the new mesh, so the Secondary would draw garbage. It gets a copy
+         * without geometry and texture loads (render state only); collision
+         * comes from the Primary/collision table as before. A Secondary that
+         * calls sub-DLs still keeps the ROM model. */
         if (r->collide && node->Data->DisplayListCollisions.Secondary != NULL)
         {
-            portConLogf("ge: models: %s: DLCOLLISION with a secondary DL is unsupported - using the ROM model\n", rel);
-            objFree(m);
-            return;
+            Gfx *sec = node->Data->DisplayListCollisions.Secondary;
+            s32 sg = dlHasGeom(sec);
+            if (sg > 0) r->colSec = dlStateCopyNoTex(sec);
+            if (sg < 0 || (sg > 0 && r->colSec == NULL))
+            {
+                portConLogf("ge: models: %s: cannot split the DLCOLLISION secondary DL - using the ROM model\n", rel);
+                objFree(m);
+                return;
+            }
         }
         r->origPrimary = rec->Primary;
         r->extended = m->anyVt || m->mtllib[0] != 0;
+        /* held mines (GremotemineZ / GtimedmineZ): the mesh is in the Secondary
+         * DL. Taken when the OBJ asks for it ("#@dl secondary") or the Primary
+         * has no geometry at all (which used to fail); other models unchanged. */
+        if (!r->collide && rec->Secondary != NULL && dlHasGeom(rec->Secondary) > 0 &&
+            (m->wantSec || dlHasGeom(rec->Primary) == 0))
+        {
+            s32 pg = dlHasGeom(rec->Primary);
+            r->useSec = 1;
+            if (pg > 0) r->otherDl = dlStateCopy(rec->Primary);
+            if (pg < 0 || (pg > 0 && r->otherDl == NULL))
+            {
+                portConLogf("ge: models: %s: cannot split the Primary DL - using the ROM model\n", rel);
+                objFree(m);
+                return;
+            }
+        }
+        else if (m->wantSec)
+        {
+            portConLogf("ge: models: %s: \"#@dl secondary\" but the model has no Secondary geometry - using the ROM model\n", rel);
+            objFree(m);
+            return;
+        }
         snapBounds(hdr, r);
-        r->top = buildReplacement(r, rec->Primary, m, -1, obj, r->collide, err, sizeof(err), &tris, &loads);
+        r->top = buildReplacement(r, r->useSec ? rec->Secondary : rec->Primary, m, -1, obj, r->collide, err, sizeof(err), &tris, &loads);
         if (r->top != NULL && r->collide && !buildCollision(r, err, sizeof(err))) r->top = NULL;
         if (r->top == NULL)
         {
@@ -1422,8 +1758,9 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
                             name, rel, (int) node->Data->DisplayListCollisions.numVertices, (unsigned) r->numVerts,
                             (int) r->numColVerts, (unsigned) tris, (unsigned) loads);
             else
-                portConLogf("ge: models: %s replaced from %s (%d -> %u verts, %u tris, %u loads, 1/%d unit precision)\n", name, rel,
-                            (int) rec->numVertices, (unsigned) r->numVerts, (unsigned) tris, (unsigned) loads, (int) r->precScale);
+                portConLogf("ge: models: %s replaced from %s (%s%d -> %u verts, %u tris, %u loads, 1/%d unit precision)\n", name, rel,
+                            r->useSec ? "secondary DL, " : "", (int) rec->numVertices, (unsigned) r->numVerts, (unsigned) tris,
+                            (unsigned) loads, (int) r->precScale);
         }
         objFree(m);
         if (r->top != NULL && PORT_DEV_ENV("GE_MODELDEBUG") != NULL)
@@ -1486,6 +1823,7 @@ apply:
         col = &node->Data->DisplayListCollisions;
         /* every load: a ROM-served file arrives freshly converted */
         col->Primary = r->top;
+        if (r->colSec != NULL) col->Secondary = r->colSec;
         col->Vertices = (Vertex *) r->verts;
         col->numVertices = (s16) r->numVerts;
         col->CollisionVertices = r->colVerts;
@@ -1499,13 +1837,96 @@ apply:
     if (node == NULL || node->Data == NULL) return;
     rec = &node->Data->DisplayList;
     /* every load: the node may still hold last visit's converted copy */
-    rec->Primary = r->top;
+    if (r->useSec)
+    {
+        rec->Secondary = r->top;
+        if (r->otherDl != NULL) rec->Primary = r->otherDl;
+    }
+    else
+        rec->Primary = r->top;
     rec->Vertices = (Vertex *) r->verts;
     rec->numVertices = (u16) (r->numVerts > 0xFFFF ? 0xFFFF : r->numVerts);
     if (r->extended) applyBounds(hdr, r); /* v-piton: v3-style OBJs only, older ones as before */
     applyTexTable(hdr, r);
 }
 
+
+/**
+ * Which OBJ replacement a loaded single-DL model is drawing right now:
+ * "Data/Models/<obj>.obj", or NULL for the ROM mesh (no file, GE_NOMODELS,
+ * hd_models=0, a failed build). Dynamic overlays (port_mineprops.c) use it so
+ * they never float over a stock model, and to pick the HQ/LQ layout.
+ * mtxCmd (may be NULL): receives the replacement's first modelview LOAD
+ * (no push), so an overlay draws in exactly the node's matrix; none = NULL.
+ */
+static s32 findMtxCmd(const Gfx *g, Gfx *out, s32 depth)
+{
+    s32 n;
+    for (n = 0; n <= 0x4000 && OP(&g[n]) != (u8) G_ENDDL; n++)
+    {
+        if (OP(&g[n]) == (u8) G_MTX)
+        {   /* the node's modelview LOAD - not the precision scale pushed around the bodies (MUL) */
+#ifdef F3DEX_GBI_2
+            u32 p = (g[n].words.w0 & 0xff) ^ G_MTX_PUSH;
+#else
+            u32 p = (g[n].words.w0 >> 16) & 0xff;
+#endif
+            if ((p & G_MTX_LOAD) && !(p & G_MTX_PROJECTION) && !(p & G_MTX_PUSH)) { *out = g[n]; return 1; }
+        }
+        if (OP(&g[n]) == (u8) G_DL && depth < 2 && PORT_IS_HOST_ADDR((uintptr_t) g[n].words.w1) &&
+            findMtxCmd((const Gfx *) (uintptr_t) g[n].words.w1, out, depth + 1))
+            return 1;
+    }
+    return 0;
+}
+
+const char *portModelActiveObj(const ModelFileHeader *hdr, Gfx *mtxCmd)
+{
+    ModelNode *node;
+    struct ModelRoData_DisplayListRecord *rec;
+    s32 i, cnt;
+    if (hdr == NULL || hdr->RootNode == NULL) return NULL;
+    node = findSingleDlNode(hdr->RootNode, &cnt);
+    if (node == NULL || node->Data == NULL) return NULL;
+    rec = &node->Data->DisplayList;
+    for (i = 0; i < PORT_MODEL_CACHE; i++)
+    {
+        const ModelRepl *r = &s_Repl[i];
+        if (!r->tried || r->top == NULL || r->multi || r->collide) continue;
+        /* the DL pointers move (the per-load texture conversion copies them,
+         * modelNodeReplaceGdl), the vertex table the apply step set does not */
+        if (r->verts == NULL || rec->Vertices != (Vertex *) r->verts) continue;
+        if (mtxCmd != NULL && !findMtxCmd(r->top, mtxCmd, 0) &&
+            !(r->useSec && r->otherDl != NULL && findMtxCmd(r->otherDl, mtxCmd, 0)))
+            return NULL;
+        return r->name;
+    }
+    return NULL;
+}
+
+/**
+ * The replacement a single-DL record is drawing (same match as
+ * portModelActiveObj, by the vertex table the apply step set): its OBJ name,
+ * and in *orig the pristine ROM Primary DL. That DL still addresses the ROM
+ * vertices through rec->BaseAddr (only rec->Vertices moves), so the shot test
+ * (propobj.c propobjFindHit -> bgTestHitOnObj, which does not follow G_DL
+ * into the replacement bodies) can run on the stock mesh. port_mineprops.c
+ * decides which models use it. NULL = not a replacement / Secondary-DL one.
+ */
+const char *portModelReplOrigDl(const struct ModelRoData_DisplayListRecord *rec, Gfx **orig)
+{
+    s32 i;
+    if (rec == NULL || rec->Vertices == NULL) return NULL;
+    for (i = 0; i < PORT_MODEL_CACHE; i++)
+    {
+        const ModelRepl *r = &s_Repl[i];
+        if (!r->tried || r->top == NULL || r->multi || r->collide || r->useSec || r->origPrimary == NULL) continue;
+        if (r->verts == NULL || rec->Vertices != (Vertex *) r->verts) continue;
+        if (orig != NULL) *orig = r->origPrimary;
+        return r->name;
+    }
+    return NULL;
+}
 
 /**
  * Rareware logo (title.c load_display_rare_logo): the badge face/rim
