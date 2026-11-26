@@ -2120,8 +2120,8 @@ static void finp3Cases(FacendP2Info *r)
     facend_p3_info(&o);
     K.p3T++;
     if (K.t > 0 && (K.t % (5 * TPS)) == 0)
-        lg("finp3: t %d sub %d stage %s | fire %d broken %d why %d | squad %d/%d | alec %s bursts %d rounds %d shots %d hits %d | holes %d %d %d (captured %d capped %d cleared %d age %d) | jumpers %d started %d landed %d stuck %d assist %d | kills %d hitN %d bond %d | handoff %d",
-           K.t, K.sub, facend_p3_stage_name(o.stage), o.fireOn, o.broken, o.breakWhy, o.squadLive, o.squadSpawned, facend_gun_name(o.alecGun), o.alecBursts, o.alecRounds, o.alecShots, o.alecHits,
+        lg("finp3: t %d sub %d stage %s | fire %d broken %d why %d | squad %d/%d | alec %s sweeps %d rounds %d (pre-cross %d) shots %d hits %d crossed %d | holes %d %d %d (captured %d capped %d cleared %d age %d) | jumpers %d started %d landed %d stuck %d assist %d | kills %d hitN %d bond %d | handoff %d",
+           K.t, K.sub, facend_p3_stage_name(o.stage), o.fireOn, o.broken, o.breakWhy, o.squadLive, o.squadSpawned, facend_gun_name(o.alecGun), o.alecBursts, o.alecRounds, o.alecRoundsPreCross, o.alecShots, o.alecHits, o.crossed,
            o.holes[0], o.holes[1], o.holes[2], o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge, o.jumpers, o.jumpStarted, o.jumpLanded, o.jumpStuck, o.jumpAssist, o.alecKills, o.alecHitN, o.killedByBond, o.handoff);
     if (o.entered && o.alecGun != FACEND_GUN_KF7) { static s32 once; if (!once++) issue("finp3: Alec holds %s in package 3, want the KF7 Soviet", facend_gun_name(o.alecGun)); }
     switch (K.sub) {
@@ -2146,15 +2146,16 @@ static void finp3Cases(FacendP2Info *r)
         if (holes > K.p3HoleMax) K.p3HoleMax = holes;
         if (K.p2Leg == 1 && !K.p3WhatIf && o.stage == P3S_SQUAD && K.t > 2 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond shoots pane 311 before Fire!"); if (!facend_p3_test_bond_breaks(1)) issue("finp3: What-If: pane 311 could not be broken"); }
         if (K.p2Leg == 2 && !K.p3WhatIf && o.stage <= P3S_VOLLEY && o.squadSpawned && K.t > 3 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond kills the whole squad before the break"); facend_p3_test_bond_kills_squad(); }
-        if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && !K.p3Shot && o.alecHits >= 6 && !shotBusy()) { K.p3Shot = 1; shot("finp3_volley"); }
+        if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && !K.p3Shot && holes >= 6 && !shotBusy()) { K.p3Shot = 1; shot("finp3_volley"); }
         if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && K.p3Shot == 1 && holes >= 40 && !shotBusy()) { K.p3Shot = 2; shot("finp3_holes"); }
         if (o.fireOn && !K.p3Fire) { K.p3Fire = 1; lg("finp3: Fire! - squad %d spawned, %d live", o.squadSpawned, o.squadLive); if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
         if (o.stage >= P3S_BROKEN) {
-            lg("finp3: leg %d: glass down (why %d) after %.2f s: Alec bursts %d shots %d hits %d, holes max %d (captured %d, capped %d, cleared %d, oldest %.1f s), squad live %d",
+            lg("finp3: leg %d: glass down (why %d) after %.2f s: Alec aim sweeps %d shots %d hits %d, holes max %d (captured %d, capped %d, cleared %d, oldest %.1f s), squad live %d",
                K.p2Leg + 1, o.breakWhy, K.t / 60.0f, o.alecBursts, o.alecShots, o.alecHits, K.p3HoleMax, o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge / 60.0f, o.squadLive);
             if (K.p2Leg == 0) {
                 if (o.breakWhy != 1) issue("finp3: the break was not the timed one (%d)", o.breakWhy);
-                if (o.alecBursts < 2 || o.alecHits < 4) issue("finp3: Alec's KF7 bursts did not reach the glass (bursts %d hits %d)", o.alecBursts, o.alecHits);
+                if (o.alecRounds > 0 || o.alecShots > 0) issue("finp3: Alec fired during the volley (rounds %d shots %d), want aim only until a jumper is across", o.alecRounds, o.alecShots);
+                if (o.alecBursts < 1 || o.alecAimTicks < 60) issue("finp3: Alec did not aim at the glass during the volley (sweeps %d, %d ticks)", o.alecBursts, o.alecAimTicks);
                 if (K.p3HoleMax < 30) issue("finp3: only %d persistent holes at most", K.p3HoleMax);
                 if (o.holesCaptured <= 100) lg("finp3: note: %d holes captured (the stock ring would have kept them all)", o.holesCaptured);
             }
@@ -2177,10 +2178,16 @@ static void finp3Cases(FacendP2Info *r)
             lg("finp3: leg %d: handoff after %.2f s: jumpers %d started %d landed %d done %d stuck %d assist %d | Alec kills %d (hits %d), Bond took %d | squad live %d | refused %d",
                K.p2Leg + 1, K.t / 60.0f, o.jumpers, o.jumpStarted, o.jumpLanded, o.jumpDone, o.jumpStuck, o.jumpAssist, o.alecKills, o.alecHitN, o.killedByBond, o.squadLive, o.handoffRefused);
             for (k = 0; k < o.jumpers; k++) lg("finp3: jumper %d landing %.1f %.1f %.1f room %d", k, o.landX[k], o.landY[k], o.landZ[k], o.landRoom[k]);
+            lg("finp3: leg %d: aim / fire rule: crossed %d (jumper %d at %.2f s) | Alec rounds before %d, after %d | aim ticks %d | clip jumps %d ended %d",
+               K.p2Leg + 1, o.crossed, o.crossJumper, o.crossT / 60.0f, o.alecRoundsPreCross, o.alecRoundsPostCross, o.alecAimTicks, o.clipJumps, o.clipEnded);
+            if (o.alecRoundsPreCross) issue("finp3: Alec fired %d round(s) before the first jumper was across the glass", o.alecRoundsPreCross);
             if (K.p2Leg == 0) {
                 if (o.jumpers != FACEND_P3_JUMPERS) issue("finp3: %d jumpers, want %d", o.jumpers, FACEND_P3_JUMPERS);
                 if (o.jumpLanded != o.jumpers) issue("finp3: %d of %d jumpers landed", o.jumpLanded, o.jumpers);
                 if (o.jumpStuck) issue("finp3: %d stuck / recovered jump(s)", o.jumpStuck);
+                if (o.clipJumps != o.jumpers || o.clipEnded != o.jumpers) issue("finp3: %d clip jump(s), %d ended, of %d jumpers (want the GM-9 clip on all)", o.clipJumps, o.clipEnded, o.jumpers);
+                if (!o.crossed) issue("finp3: no jumper crossed the glass");
+                if (o.alecRoundsPostCross <= 0) issue("finp3: Alec never opened fire after the first jumper was across");
                 for (k = 0; k < o.jumpers; k++) if (o.landY[k] > -6600.0f || o.landY[k] < -6720.0f) issue("finp3: jumper %d landed at y %.1f, off the floors", k, o.landY[k]);
                 if (o.alecKills != FACEND_P3_ALEC_KILLS) issue("finp3: Alec killed %d jumpers, want %d", o.alecKills, FACEND_P3_ALEC_KILLS);
                 if (o.alecHitN < FACEND_P3_ALEC_KILLS * 2) issue("finp3: a one-shot kill (%d hits for %d kills)", o.alecHitN, o.alecKills);

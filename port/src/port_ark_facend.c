@@ -3312,6 +3312,7 @@ void portArkFacendTick(s32 dt)
 void portArkFacendAlarmHold(void)
 {
     { extern void facend_p2_stamp(void); facend_p2_stamp(); }   /* finale package 2: the stair tumble / railing fall, after the action tick */
+    { extern void facend_p3_stamp(void); facend_p3_stamp(); }   /* finale package 3: the glass-jump clip drive, after the action tick */
     pinGlass();
     stampExits(); /* after the action tick, so the arc wins over root motion */
     stampRailingFall();

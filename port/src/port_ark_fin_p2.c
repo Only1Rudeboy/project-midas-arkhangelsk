@@ -44,6 +44,7 @@ extern float sinf(float);
 #include "port_ark_fin_p2.h"
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_p3.h"
+#include "port_ark_fin_clip.h"
 
 extern f32 get_room_data_float2(void);
 extern stagesetup g_CurrentSetup;
@@ -134,6 +135,7 @@ typedef struct P2Guard {
     s32 blind, woke, out, arrived, outT, assist;
     s32 hits, forced, lastHitT, lastBy, killer, dead, boosted; f32 realMax;
     s32 fall, fallT, animSet; f32 x0, y0, z0, x1, y1, z1, yPeak;
+    FacendClip clip; s32 gunDrop;   /* GM-9: the box-authored fall clip drives him (port_ark_fin_clip.c) */
 } P2Guard;
 
 static struct {
@@ -417,16 +419,36 @@ static void startFall(s32 i)
            i ? "falls over the railing" : "tumbles down the balcony stairs", g->x0, g->y0, g->z0, g->x1, g->y1, g->z1,
            g->killer == 1 ? "Alec" : g->killer == 2 ? "Bond" : "other");
 }
+static s32 ownClip(s32 i, const short (**path)[3], s32 *n, f32 *ax, f32 *az, f32 *th)
+{
+    if ((i ? FACEND_R65_RAIL_FALL_ANIM : FACEND_R65_STAIR_FALL_ANIM) == (i ? PORT_ANIMEXT_R65_RAIL_FALL : PORT_ANIMEXT_R65_STAIR_FALL)) {
+        if (i) { *path = port_anim_r65_rail_fall_path; *n = 96; *ax = FACEND_R65_G2_ANCHOR_X; *az = FACEND_R65_G2_ANCHOR_Z; *th = atan2f(0.0f, 1.0f); }
+        else   { *path = port_anim_r65_stair_fall_path; *n = 96; *ax = FACEND_R65_G1_ANCHOR_X; *az = FACEND_R65_G1_ANCHOR_Z; *th = atan2f(-1.0f, 0.0f); }
+        return 1;
+    }
+    return 0;
+}
 static void setFallAnim(s32 i)
 {
     P2Guard *g = &P.g[i];
     ChrRecord *c = g->c;
     ModelAnimation *an;
+    const short (*path)[3] = NULL; s32 n = 0; f32 ax = 0, az = 0, th = 0, fy = 0;
     if (g->animSet || !c || !c->model) return;
     if (c->actiontype == ACT_PREARGH) return;   /* the die action sets its own clip on entry: ours goes on after it */
     g->animSet = 1;
     an = fallAnim(i);
     if (c->actiontype == ACT_DIE) { c->act_die.timeextra = 0.0f; c->act_die.extraspeed.x = c->act_die.extraspeed.y = c->act_die.extraspeed.z = 0.0f; }
+    if (an && an == portAnimExtAnim(i ? FACEND_R65_RAIL_FALL_ANIM : FACEND_R65_STAIR_FALL_ANIM) && ownClip(i, &path, &n, &ax, &az, &th)) {
+        /* GM-9: the clip plays in place under the die action; the pelvis follows its path from the anchor */
+        f32 floorA = tileAt(g->x0, g->y0 - 22.0f, g->z0, &fy) ? fy / sc() : P2_BALC_FLOOR;
+        if (facend_clip_begin(&g->clip, c, an, path, n, ax, az, th, floorA, FACEND_R65_FALL_SPEED, 0.0f, 0, FACEND_R65_CLIP_BLEND)) {
+            f32 ey = 0;
+            facend_clip_point(&g->clip, facend_clip_end_frame(&g->clip), &g->x1, &ey, &g->z1);   /* where he will lie */
+            printf(P2 ": guard %d fall clip %d on (in place, path-driven from %.1f %.1f, act %d)\n", i + 1, i ? FACEND_R65_RAIL_FALL_ANIM : FACEND_R65_STAIR_FALL_ANIM, ax, az, c->actiontype);
+            return;
+        }
+    }
     if (an) {
         modelSetAnimation(c->model, an, 0, 0.0f, FACEND_R65_FALL_SPEED, 0.0f);
         /* guard 1 faces east (his back down the stairs: tumble back), guard 2 faces the hall (forward over the rail) */
@@ -452,6 +474,22 @@ void facend_p2_stamp(void)
         f32 u, x, y, z, fy = 0, s = sc();
         if (!g->fall || !c || !c->prop || c->chrnum != g->num) continue;
         if (!g->animSet) setFallAnim(i);
+        if (g->clip.on) {   /* GM-9: the clip drive (the corpse holds the clip's last frame where it ended) */
+            facend_clip_stamp(&g->clip);
+            if (i == 1 && !g->gunDrop && g->clip.frame >= FACEND_R65_G2_GUN_DROP_F) {
+                g->gunDrop = 1;
+                facend_gun_drop_held(c, "guard 2 hits the hall floor: his KF7 Soviet comes loose for Alec");
+            }
+            if (g->fall == 1 && g->clip.ended) {
+                f32 fy2 = 0;
+                g->fall = 2;
+                g->x1 = g->clip.x; g->z1 = g->clip.z;
+                g->y1 = tileAt(g->x1, g->clip.y - 10.0f, g->z1, &fy2) ? fy2 / s + 22.0f : g->clip.y;
+                printf(P2 ": guard %d landed at %.1f %.1f %.1f room %d (pelvis y %.1f, from y %.1f, %d ticks, %d stamps)\n", i + 1, g->x1, g->y1, g->z1,
+                       c->prop->stan ? (s32)c->prop->stan->room : -1, g->clip.y, g->y0, g->fallT, g->clip.stamps);
+            }
+            continue;
+        }
         if (g->fall == 2) { putAt(c, g->x1, g->y1, g->z1, g->y1 - 22.0f); continue; }   /* the corpse stays where it landed */
         if (i == 0) {
             f32 e;

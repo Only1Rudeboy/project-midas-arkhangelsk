@@ -31,6 +31,7 @@ extern float fabsf(float);
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_decals.h"
 #include "port_ark_fin_p3.h"
+#include "port_ark_fin_clip.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -82,6 +83,7 @@ enum { JS_NONE, JS_TO_WINDOW, JS_AIR, JS_DONE, JS_DEAD };
 typedef struct P3Jumper {
     ChrRecord *c; s16 num; s32 slot, pane, st, t, assist, stuck, hits, lastHitT, killTarget, dead, boosted, landed;
     f32 realMax, wx, wy, wz, lx, ly, lz;
+    FacendClip clip; s32 useClip, crossed;   /* GM-9: the box-authored jump clip drives him (port_ark_fin_clip.c) */
 } P3Jumper;
 
 static struct {
@@ -89,6 +91,8 @@ static struct {
     s32 burst, burstT, alecPane, bursts, decalPanes;
     s32 nJ, nextJumpT, kills, fightIdx, fightT, handoff, handoffRefused, killedByBond;
     s32 whatIfGlass, whatIfSquad, inOwn, coverPush, alecRounds, alecRoundsLogged;
+    s32 crossed, crossJumper, crossT, alecRoundsPreCross, alecAimTicks, aimPane, suppressIdx, clipJumps, clipEnded;
+    f32 laneIx, laneIz;   /* the glass wall's inside normal the lanes were laid out on */
     P3Jumper j[FACEND_P3_JUMPERS];
 } Q;
 
@@ -245,12 +249,26 @@ static void alecVolley(ChrRecord *a, s32 dt)
         if (!paneUp(Q.alecPane) || !(o = portArkFacendPaneObj(Q.alecPane))) return;
         Q.burst = 1; Q.burstT = 0; Q.bursts++;
         chrStopFiring(a);
-        actor_kneel_aim_at_actor(a, TARGET_PAD, (s32)o->pad);
-        printf(P3 ": Alec KF7 burst %d at pane %d (pad %d)\n", Q.bursts, Q.alecPane == 1 ? 311 : 312, (s32)o->pad);
+        actor_kneel_aim_at_actor(a, TARGET_PAD | TARGET_AIM_ONLY, (s32)o->pad);   /* he only aims: no round until a jumper is across */
+        printf(P3 ": Alec aims his KF7 at pane %d (pad %d, aim only, sweep %d)\n", Q.alecPane == 1 ? 311 : 312, (s32)o->pad, Q.bursts);
         return;
     }
-    if (Q.burstT >= FACEND_P3_BURST_TICKS || !paneUp(Q.alecPane)) { Q.burst = 0; Q.burstT = 0; chrStopFiring(a); return; }
-    if (a->actiontype != ACT_ATTACK && (o = portArkFacendPaneObj(Q.alecPane))) actor_kneel_aim_at_actor(a, TARGET_PAD, (s32)o->pad);
+    Q.alecAimTicks += dt;
+    if (Q.burstT >= FACEND_P3_BURST_TICKS || !paneUp(Q.alecPane)) { Q.burst = 0; Q.burstT = 0; return; }   /* the next sweep re-aims (he stays down) */
+    if ((a->actiontype != ACT_ATTACK || !(a->act_attack.attacktype & TARGET_AIM_ONLY)) && (o = portArkFacendPaneObj(Q.alecPane))) actor_kneel_aim_at_actor(a, TARGET_PAD | TARGET_AIM_ONLY, (s32)o->pad);
+}
+/* the glass is down but nobody is across yet: he keeps his KF7 on the opening (aim only) */
+static void alecAimOpening(ChrRecord *a, s32 dt)
+{
+    ObjectRecord *o = portArkFacendPaneObj(FACEND_P3_LANE_PANE);
+    if (!o) o = portArkFacendPaneObj(3 - FACEND_P3_LANE_PANE);
+    Q.alecAimTicks += dt;
+    if (!o) { faceGlass(a); return; }
+    if (a->actiontype != ACT_ATTACK || !(a->act_attack.attacktype & TARGET_AIM_ONLY) || (s32)a->act_attack.entityid != (s32)o->pad) {
+        if (a->actiontype == ACT_ATTACK) chrStopFiring(a);
+        actor_kneel_aim_at_actor(a, TARGET_PAD | TARGET_AIM_ONLY, (s32)o->pad);
+        if (Q.aimPane != (s32)o->pad + 1) { Q.aimPane = (s32)o->pad + 1; printf(P3 ": Alec holds his KF7 on the opening (pad %d, aim only) until the first jumper is across\n", (s32)o->pad); }
+    }
 }
 
 /* ------------------------------------------------------------------ the jumpers */
@@ -290,16 +308,19 @@ static s32 landingFor(s32 i, s32 pane, f32 *lx, f32 *ly, f32 *lz)
 static void pickJumpers(void)
 {
     s32 i, k, used[PORT_ARK_FE_N_GLASS];
-    f32 ix = 0, iz = 1.0f, ly = P3_UPPER_FLOOR;
+    f32 ix = 0, iz = 1.0f, ly = P3_UPPER_FLOOR, s = sc();
     memset(used, 0, sizeof used);
     if (!insideNormal(&ix, &iz)) printf(P3 ": no pane line - inside normal defaults to +z\n");
     printf(P3 ": glass wall inside normal %.2f %.2f (the hall is the other side)\n", ix, iz);
     Q.nJ = 0;
+    Q.laneIx = ix; Q.laneIz = iz;
     for (k = 0; k < FACEND_P3_JUMPERS; k++) {
-        s32 pane = (k & 1) ? 2 : 1, best = -1;
+        static const f32 kOff[FACEND_P3_JUMPERS] = FACEND_P3_LANE_OFFS;
+        s32 pane = (FACEND_P3_JUMP_ANIM >= 0) ? FACEND_P3_LANE_PANE : ((k & 1) ? 2 : 1), best = -1;
         f32 px, py, pz, bd = 1e30f;
         if (!portArkFacendPaneObj(pane)) pane = 3 - pane;
         if (!paneAuth(pane, &px, &py, &pz)) continue;
+        if (FACEND_P3_JUMP_ANIM >= 0) { px += -iz * kOff[k]; pz += ix * kOff[k]; }   /* this jumper's lane along the glass */
         for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
             ChrRecord *c = portArkFacendGlassChr(i);
             f32 d;
@@ -314,10 +335,19 @@ static void pickJumpers(void)
             ChrRecord *c = portArkFacendGlassChr(best);
             memset(j, 0, sizeof *j);
             j->c = c; j->num = c->chrnum; j->slot = best; j->pane = pane; j->st = JS_NONE;
-            j->wx = px + ix * 24.0f; j->wz = pz + iz * 24.0f; j->wy = ly;
+            j->wx = px + ix * FACEND_P3_LANE_IN; j->wz = pz + iz * FACEND_P3_LANE_IN; j->wy = ly;
+            j->useClip = FACEND_P3_JUMP_ANIM >= 0 && portAnimExtAnim(FACEND_P3_JUMP_ANIM) != NULL;
             j->realMax = c->maxdamage > 0.5f ? c->maxdamage : 4.0f;
             j->killTarget = Q.nJ < FACEND_P3_ALEC_KILLS;
-            if (!landingFor(Q.nJ, pane, &j->lx, &j->ly, &j->lz)) { j->lx = j->wx; j->lz = j->wz; j->ly = ly + 22.0f; printf(P3 ": jumper %d: no landing found - stays at the opening\n", Q.nJ); }
+            if (j->useClip) {   /* the clip's own end: lane spot + R(heading) * path(end), on the hall floor */
+                FacendClip t; f32 cy = 0, fy = 0;
+                memset(&t, 0, sizeof t);
+                t.c = c; t.path = port_anim_p3_glass_jump_path; t.n = FACEND_P3_JUMP_FRAMES; t.ax = j->wx; t.az = j->wz; t.th = atan2f(-ix, -iz); t.blendF = 1.0f;
+                facend_clip_point(&t, (f32)(FACEND_P3_JUMP_FRAMES - 1), &j->lx, &cy, &j->lz);
+                if (tileAt(j->lx, P3_HALL_FLOOR + 15.0f, j->lz, &fy)) j->ly = fy / s + 22.0f;
+                else { j->useClip = 0; printf(P3 ": jumper %d: no hall floor at the clip's end %.1f %.1f - the stock exit\n", Q.nJ, j->lx, j->lz); }
+            }
+            if (!j->useClip && !landingFor(Q.nJ, pane, &j->lx, &j->ly, &j->lz)) { j->lx = j->wx; j->lz = j->wz; j->ly = ly + 22.0f; printf(P3 ": jumper %d: no landing found - stays at the opening\n", Q.nJ); }
             printf(P3 ": jumper %d = squad %d (chr 0x%x) through pane %d: window %.1f %.1f -> landing %.1f %.1f %.1f%s\n", Q.nJ, best, (u32)(u16)c->chrnum,
                    pane == 1 ? 311 : 312, j->wx, j->wz, j->lx, j->ly, j->lz, j->killTarget ? " (Alec's target)" : "");
             Q.nJ++;
@@ -333,6 +363,20 @@ static void jumpBegin(P3Jumper *j, s32 i)
     chrStopFiring(c);
     setAi(c, kP3Sleep);
     c->chrflags |= CHRFLAG_INVINCIBLE;   /* the jump is a stunt: nobody drops him mid-air */
+    if (j->useClip) {
+        f32 fy = 0, ax, ay, az;
+        authOf(c, &ax, &ay, &az);
+        if (!tileAt(ax, ay - 22.0f, az, &fy)) fy = (j->wy) * s;
+        if (facend_clip_begin(&j->clip, c, portAnimExtAnim(FACEND_P3_JUMP_ANIM), port_anim_p3_glass_jump_path, FACEND_P3_JUMP_FRAMES,
+                              j->wx, j->wz, atan2f(-Q.laneIx, -Q.laneIz), fy / s, FACEND_P3_JUMP_SPEED, 6.0f, 1, 8.0f)) {
+            j->st = JS_AIR; j->t = 0; Q.clipJumps++;
+            printf(P3 ": jumper %d (chr 0x%x) jumps through pane %d (clip %d, lane %.1f %.1f -> %.1f %.1f)\n", i, (u32)(u16)j->num, j->pane == 1 ? 311 : 312,
+                   FACEND_P3_JUMP_ANIM, j->wx, j->wz, j->lx, j->lz);
+            return;
+        }
+        j->useClip = 0;
+        printf(P3 ": jumper %d: the clip did not start - the stock exit\n", i);
+    }
     if (!portArkFacendExitBegin(c, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, j->lx * s, j->ly * s, j->lz * s)) {
         placeChr(c, j->lx, j->ly - 22.0f + 30.0f, j->lz);
         j->st = JS_DONE; j->stuck++;
@@ -351,7 +395,11 @@ static void jumpLand(P3Jumper *j, s32 i)
     ChrRecord *c = j->c;
     ChrRecord *a = alecC();
     f32 x, y, z;
-    portArkFacendExitRelease(c);
+    if (j->useClip) {
+        if (j->clip.on) { j->lx = j->clip.x; j->lz = j->clip.z; }   /* no pop: where the clip put him */
+        facend_clip_release(&j->clip, j->ly - 22.0f);
+        if (c->actiontype == ACT_ANIM) { c->actiontype = ACT_STAND; chrlvMergeKneelToStand(c, 12.0f); }   /* the clip ends in the idle pose */
+    } else portArkFacendExitRelease(c);
     authOf(c, &x, &y, &z);
     if (!placeChr(c, j->lx, j->ly - 22.0f + 15.0f, j->lz)) placeChr(c, x, y, z);
     c->chrflags &= ~CHRFLAG_INVINCIBLE;
@@ -373,7 +421,11 @@ static void tickJumpers(s32 dt)
         ChrRecord *c = j->c;
         if (j->st == JS_DEAD) continue;
         if (!c || c->chrnum != j->num || !facend_chr_live(c) || dying(c)) {
-            if (j->st == JS_AIR) portArkFacendExitRelease(c);
+            if (j->st == JS_AIR && !j->useClip) portArkFacendExitRelease(c);
+            if (j->st == JS_AIR && j->useClip && j->clip.on) {   /* down mid-jump: the engine takes him on the floor below */
+                f32 fy = 0;
+                facend_clip_release(&j->clip, tileAt(j->clip.x, j->clip.y, j->clip.z, &fy) ? fy / sc() : P3_HALL_FLOOR);
+            }
             if (!j->dead) printf(P3 ": jumper %d (chr 0x%x) down (%s)\n", i, (u32)(u16)j->num, j->st == JS_DONE ? "after landing" : "before the jump");
             j->dead = 1; j->st = JS_DEAD;
             continue;
@@ -410,6 +462,11 @@ static void tickJumpers(s32 dt)
             }
             break;
         case JS_AIR:
+            if (j->useClip) {
+                if (j->clip.ended) { Q.clipEnded++; jumpLand(j, i); }
+                else if (j->t > 8 * TPS) { j->stuck++; printf(P3 ": jumper %d: the clip did not end in 8 s (frame %.1f) - landed\n", i, j->clip.frame); jumpLand(j, i); }
+                break;
+            }
             if (portArkFacendExitDone(c) || j->t > 4 * TPS) { if (j->t > 4 * TPS) j->stuck++; jumpLand(j, i); }
             break;
         default: break;
@@ -430,7 +487,7 @@ static void ownHit(s32 i, const char *why)
     ChrRecord *c = j->c, *a = alecC();
     coord3d dir;
     s32 lethal;
-    if (!liveChr(c)) return;
+    if (!liveChr(c) || j->st != JS_DONE) return;   /* only a landed jumper takes counted hits (mid-jump he is a stunt) */
     j->hits++; j->lastHitT = Q.fightT;
     lethal = j->hits >= FACEND_P3_HITS;
     dir.x = a ? c->prop->pos.x - a->prop->pos.x : 0.0f; dir.y = 0.0f; dir.z = a ? c->prop->pos.z - a->prop->pos.z : 1.0f;
@@ -448,10 +505,11 @@ void facend_p3_alec_fired(ChrRecord *shooter)
     s32 i = Q.fightIdx;
     if (!Q.entered || !shooter || shooter != alecC()) return;
     Q.alecRounds++;
+    if (!Q.crossed && Q.alecRoundsLogged < 6) { Q.alecRoundsLogged++; printf(P3 ": WARNING: Alec fired a round before any jumper was across (stage %s)\n", kStage[Q.stage]); }
     if (Q.stage == P3S_VOLLEY && Q.alecRoundsLogged < 3) { Q.alecRoundsLogged++; printf(P3 ": Alec KF7 round %d at the glass (attack type 0x%x id %d)\n", Q.alecRounds, (u32)shooter->act_attack.attacktype, (s32)shooter->act_attack.entityid); }
     if (i < 0 || i >= Q.nJ) return;
     if (Q.stage != P3S_JUMP && Q.stage != P3S_FIGHT) return;
-    if ((shooter->act_attack.attacktype & TARGET_CHR) == 0 || (s32)(u16)shooter->act_attack.entityid != (s32)(u16)Q.j[i].num) return;
+    if (Q.j[i].st != JS_DONE || (shooter->act_attack.attacktype & TARGET_CHR) == 0 || (s32)(u16)shooter->act_attack.entityid != (s32)(u16)Q.j[i].num) return;
     if (Q.j[i].hits > 0 && Q.fightT - Q.j[i].lastHitT < 10) return;
     ownHit(i, "Alec's KF7 round");
 }
@@ -470,6 +528,7 @@ static void alecFight(ChrRecord *a, s32 dt)
     s32 i = Q.fightIdx;
     if (facend_gun_held(a) != FACEND_GUN_KF7) facend_gun_set(a, FACEND_GUN_KF7, 1, "package 3: Alec fights with the KF7 Soviet");
     if (Q.kills >= FACEND_P3_ALEC_KILLS) { if (a->actiontype == ACT_ATTACK) standStill(a); faceGlass(a); return; }
+    if (!Q.crossed) { alecAimOpening(a, dt); return; }   /* FINALE_SPEC 3.3: aim only until the first jumper is across */
     if (i < 0 || i >= Q.nJ || Q.j[i].st != JS_DONE || !liveChr(Q.j[i].c)) {
         s32 k;
         if (i >= 0 && i < Q.nJ && Q.j[i].killTarget && Q.j[i].st == JS_DEAD && Q.j[i].hits < FACEND_P3_HITS) {
@@ -479,7 +538,17 @@ static void alecFight(ChrRecord *a, s32 dt)
         for (k = 0; k < Q.nJ; k++) if (Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c)) { Q.fightIdx = k; break; }
         if (Q.fightIdx < 0)   /* a target went to Bond: the next landed jumper takes his place, never more than the kill count */
             for (k = 0; k < Q.nJ; k++) if (!Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c) && Q.kills < FACEND_P3_ALEC_KILLS) { Q.j[k].killTarget = 1; Q.fightIdx = k; break; }
-        if (Q.fightIdx < 0) { if (a->actiontype == ACT_ATTACK) standStill(a); faceGlass(a); return; }
+        if (Q.fightIdx < 0) {   /* nobody landed yet: he opens up on the jumper who is across (a stunt: the rounds only flinch him) */
+            s32 sIdx = -1;
+            for (k = 0; k < Q.nJ; k++) if (Q.j[k].crossed && Q.j[k].st == JS_AIR && facend_chr_live(Q.j[k].c)) { sIdx = k; break; }
+            if (sIdx < 0) { if (a->actiontype == ACT_ATTACK && !(a->act_attack.attacktype & TARGET_AIM_ONLY)) standStill(a); if (a->actiontype != ACT_ATTACK) faceGlass(a); return; }
+            if (a->actiontype != ACT_ATTACK || (a->act_attack.attacktype & TARGET_AIM_ONLY) || (s32)(u16)a->act_attack.entityid != (s32)(u16)Q.j[sIdx].num) {
+                if (a->actiontype == ACT_ATTACK) chrStopFiring(a);
+                actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)Q.j[sIdx].num);
+                if (Q.suppressIdx != sIdx + 1) { Q.suppressIdx = sIdx + 1; printf(P3 ": Alec opens fire on jumper %d (chr 0x%x) - across the glass\n", sIdx, (u32)(u16)Q.j[sIdx].num); }
+            }
+            return;
+        }
         Q.fightT = 0;
         chrStopFiring(a);
         actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)Q.j[Q.fightIdx].num);
@@ -489,6 +558,29 @@ static void alecFight(ChrRecord *a, s32 dt)
     Q.fightT += dt;
     if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)Q.j[i].num) actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)Q.j[i].num);
     if (Q.fightT - Q.j[i].lastHitT > 75 && Q.fightT > 75) ownHit(i, "no round landed in 1.25 s: forced");
+}
+
+/* ------------------------------------------------------------------ the clip drive (after the action tick) */
+void facend_p3_stamp(void)
+{
+    s32 i;
+    f32 px, py, pz;
+    if (!Q.entered || Q.stage < P3S_JUMP) return;
+    if (!paneAuth(FACEND_P3_LANE_PANE, &px, &py, &pz)) return;
+    for (i = 0; i < Q.nJ; i++) {
+        P3Jumper *j = &Q.j[i];
+        if (!j->useClip || j->st != JS_AIR || !j->clip.on) continue;
+        if (!j->c || j->c->chrnum != j->num || dying(j->c)) continue;
+        facend_clip_stamp(&j->clip);
+        if (!j->crossed && (j->clip.x - px) * Q.laneIx + (j->clip.z - pz) * Q.laneIz < FACEND_P3_CROSS_IN) {
+            j->crossed = 1;
+            if (!Q.crossed) {
+                Q.crossed = 1; Q.crossJumper = i; Q.crossT = Q.abT; Q.alecRoundsPreCross = Q.alecRounds;
+                printf(P3 ": jumper %d (chr 0x%x) is across the glass (clip frame %.1f, pelvis %.1f %.1f %.1f) - Alec may fire now (%d round(s) before)\n",
+                       i, (u32)(u16)j->num, j->clip.frame, j->clip.x, j->clip.y, j->clip.z, Q.alecRounds);
+            }
+        }
+    }
 }
 
 /* ------------------------------------------------------------------ reset / enter / tick */
@@ -569,6 +661,7 @@ void facend_p3_tick(s32 dt)
         if (Q.fireT > FACEND_P3_FIRE_TIMEOUT) { printf(P3 ": volley ran %d s - the break happens now\n", FACEND_P3_FIRE_TIMEOUT / TPS); forceBreak(4, "volley timeout"); }
         break;
     case P3S_BROKEN:
+        if (a) alecAimOpening(a, dt);
         if (!Q.line) { Q.line = 1; line(FACEND_LINE_P3_GLASS, "the glass is down"); }
         pickJumpers();
         if (!Q.nJ) { stage(P3S_HANDOFF, "nobody left to jump"); break; }
@@ -621,6 +714,10 @@ void facend_p3_info(FacendP3Info *o)
     o->alecKills = Q.kills; o->killedByBond = Q.killedByBond; o->handoff = Q.handoff; o->handoffRefused = Q.handoffRefused; o->line = Q.line;
     for (i = 0; i < Q.nJ; i++) o->alecHitN += Q.j[i].hits;
     o->whatIfGlass = Q.whatIfGlass; o->whatIfSquad = Q.whatIfSquad;
+    o->crossed = Q.crossed; o->crossJumper = Q.crossed ? Q.crossJumper : -1; o->crossT = Q.crossT;
+    o->alecRoundsPreCross = Q.crossed ? Q.alecRoundsPreCross : Q.alecRounds;
+    o->alecRoundsPostCross = Q.crossed ? Q.alecRounds - Q.alecRoundsPreCross : 0;
+    o->alecAimTicks = Q.alecAimTicks; o->clipJumps = Q.clipJumps; o->clipEnded = Q.clipEnded;
 }
 s32 facend_p3_test_bond_breaks(s32 k)
 {

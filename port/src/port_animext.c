@@ -326,6 +326,10 @@ extern void portAnimNatalyaHeliPilotInit(void);
 extern void portAnimNatalyaHeliLookInit(void);
 extern struct ModelAnimation port_anim_alec_vent_climb;
 extern void portAnimAlecVentClimbInit(void);
+extern struct ModelAnimation port_anim_r65_stair_fall, port_anim_r65_rail_fall, port_anim_p3_glass_jump;
+extern void portAnimR65StairFallInit(void);
+extern void portAnimR65RailFallInit(void);
+extern void portAnimP3GlassJumpInit(void);
 extern const short port_anim_guard_flashlight_up_ray[163][6];
 extern const short port_anim_guard_locker_open_door_cdeg[72];
 extern const short port_anim_guard_smoke_lean_thermos[256][3];
@@ -539,6 +543,9 @@ static void init_all_deaths(void)
     portAnimNatalyaHeliPilotInit();
     portAnimNatalyaHeliLookInit();
     portAnimAlecVentClimbInit();
+    portAnimR65StairFallInit();
+    portAnimR65RailFallInit();
+    portAnimP3GlassJumpInit();
 }
 
 struct ModelAnimation *portAnimExtAnim(s32 id)
@@ -709,6 +716,12 @@ struct ModelAnimation *portAnimExtAnim(s32 id)
         return &port_anim_natalya_heli_look;
     case PORT_ANIMEXT_ALEC_VENT_CLIMB:
         return &port_anim_alec_vent_climb;
+    case PORT_ANIMEXT_R65_STAIR_FALL:
+        return &port_anim_r65_stair_fall;
+    case PORT_ANIMEXT_R65_RAIL_FALL:
+        return &port_anim_r65_rail_fall;
+    case PORT_ANIMEXT_P3_GLASS_JUMP:
+        return &port_anim_p3_glass_jump;
     default:
         return NULL;
     }

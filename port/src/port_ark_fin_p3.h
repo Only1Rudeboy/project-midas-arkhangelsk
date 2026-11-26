@@ -4,7 +4,8 @@
  *              (BALCONY_AMBUSH -> GLASS_VOLLEY; the ambush phase falls back to it after its timeout too)
  *   squad      Ourumov's twelve (the v0.3.3 glass squad of port_ark_facend.c) march from the lab pads to their
  *              slots in front of panes 311 / 312, Ourumov behind them; "Fire!" when they are in place
- *   volley     the squad fires at the panes from inside, Alec fires KF7 bursts in from his tank-hall cover;
+ *   volley     the squad fires at the panes from inside; Alec, kneeling in his tank-hall cover, only AIMS his KF7 at
+ *              the glass (TARGET_AIM_ONLY, 0 rounds): he opens fire once the first jumper has crossed the glass;
  *              every round leaves a bullet hole that persists until the pane shatters (port_ark_fin_decals.c)
  *   break      the timed break (15 s of fire), or at once in a What-If
  *   jump       FACEND_P3_JUMPERS soldiers run to the openings and jump through onto the hall floor (sprint,
@@ -19,9 +20,17 @@
 #include "port_animext.h"
 struct ChrRecord;
 
-/* The jump clip: -1 = the stock sprint / roll / stand of the exit helper. An approved Blender / Cascadeur clip
- * replaces this single line (its PORT_ANIMEXT_* id). */
-#define FACEND_P3_JUMP_ANIM        (-1)
+/* The jump clip (GM-9, FINALE_SPEC 3.4): the box-authored Blender 5.3 clip (ark/anim_pipeline/finale_anims): two
+ * strides to the sill, step-vault through the opening, across the catwalk, hand on the railing, over it and down to
+ * the hall floor (land, roll-free absorb, stand up into the idle pose). It plays in place; port_ark_fin_clip.c stamps
+ * the pelvis along its path from the lane spot. -1 = the stock sprint / roll / stand of the exit helper. */
+#define FACEND_P3_JUMP_ANIM        PORT_ANIMEXT_P3_GLASS_JUMP
+#define FACEND_P3_JUMP_FRAMES      120
+#define FACEND_P3_JUMP_SPEED       0.5f
+#define FACEND_P3_LANE_PANE        1       /* every jumper goes through pane 311 (the opening the clip was checked on) */
+#define FACEND_P3_LANE_IN          24.0f   /* lane spot: this far inside the pane plane (auth; the clip origin) */
+#define FACEND_P3_LANE_OFFS        { -16.0f, 16.0f, -48.0f, 48.0f }   /* sideways along the glass (auth): 4 lanes */
+#define FACEND_P3_CROSS_IN         (-4.0f) /* the pelvis this far beyond the pane plane: he has crossed the glass */
 
 #define FACEND_P3_START_DELAY      90      /* ticks in cover with the KF7 before the squad comes */
 #define FACEND_P3_JUMPERS          4       /* soldiers that jump through the openings */
@@ -38,6 +47,7 @@ struct ChrRecord;
 void facend_p3_reset(void);
 void facend_p3_enter(void);
 void facend_p3_tick(s32 dt);
+void facend_p3_stamp(void);                                    /* the jump-clip drive: portArkFacendAlarmHold, after the action tick */
 void facend_p3_alec_fired(struct ChrRecord *shooter);          /* chrlvFireWeaponRelated, via portArkFacendAlecOneShot */
 void facend_p3_note_hit(struct ChrRecord *c, s32 byPlayer);    /* handles_shot_actors, via portArkFacendNoteHit */
 s32  facend_p3_alec_pane(struct ChrRecord *self);              /* the pane (1 / 2) Alec's round aims at, -1 none */
@@ -49,6 +59,7 @@ typedef struct FacendP3Info {
     s32 holes[3], holesCaptured, holesCapped, holesCleared, holeAge;
     s32 jumpers, jumpStarted, jumpLanded, jumpDone, jumpStuck, jumpAssist;
     s32 alecKills, alecHitN, killedByBond, handoff, handoffRefused, line;
+    s32 crossed, crossJumper, crossT, alecRoundsPreCross, alecRoundsPostCross, alecAimTicks, clipJumps, clipEnded;
     s32 whatIfGlass, whatIfSquad;
     f32 landY[FACEND_P3_JUMPERS], landX[FACEND_P3_JUMPERS], landZ[FACEND_P3_JUMPERS];
     s32 landRoom[FACEND_P3_JUMPERS];

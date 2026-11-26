@@ -310,8 +310,16 @@ enum {
     PORT_ANIMEXT_NATALYA_HELI_PILOT,           /* 81 loop SurBunk v4.3.2: seated pilot, hands on cyclic and collective */
     PORT_ANIMEXT_NATALYA_HELI_LOOK,            /* 82 loop SurBunk v4.3.2: the same, head turned to the door */
     PORT_ANIMEXT_ALEC_VENT_CLIMB,              /* 83 finale GM-6: Alec climbs out of the room-60 floor vent */
+    PORT_ANIMEXT_R65_STAIR_FALL,               /* 84 finale GM-9: balcony guard 1 shot, falls backwards down the stairs (in place + path) */
+    PORT_ANIMEXT_R65_RAIL_FALL,                /* 85 finale GM-9: balcony guard 2 shot, over the railing to the hall floor (in place + path) */
+    PORT_ANIMEXT_P3_GLASS_JUMP,                /* 86 finale GM-9: squad soldier out through the glass, over the catwalk rail, ~5.6 m drop */
     PORT_ANIMEXT_ANIM_COUNT
 };
+
+/* GM-9 finale clips play in place; their pelvis X/Z per clip frame (raw mm, clip space: x = his left, z = forward) */
+extern const short port_anim_r65_stair_fall_path[96][3];
+extern const short port_anim_r65_rail_fall_path[96][3];
+extern const short port_anim_p3_glass_jump_path[120][3];
 
 #define PORT_ANIMEXT_GUARD_FIRST  PORT_ANIMEXT_GUARD_LOOKAROUND
 #define PORT_ANIMEXT_GUARD_COUNT  50

@@ -16,10 +16,19 @@
 #include "port_animext.h"
 struct ChrRecord;
 
-/* The death clips. The approved Blender / Cascadeur clips replace these single lines (their ids in port_animext.h). */
-#define FACEND_R65_STAIR_FALL_ANIM  PORT_ANIMEXT_EXPL_TUMBLE_BACK   /* guard 1: tumbles down the balcony stairs */
-#define FACEND_R65_RAIL_FALL_ANIM   PORT_ANIMEXT_EXPL_FWD_KNOCK     /* guard 2: forward over the textured railing */
+/* The death clips (GM-9, FINALE_SPEC 2.6): box-authored Blender 5.3 clips (ark/anim_pipeline/finale_anims). They play
+ * in place; port_ark_fin_clip.c stamps the pelvis along their path tables from these anchors (auth, the clip origin
+ * the BG contact checks were run on) and headings. Another id here (a stock / older clip) falls back to the old
+ * eased stamp. */
+#define FACEND_R65_STAIR_FALL_ANIM  PORT_ANIMEXT_R65_STAIR_FALL     /* guard 1: recoil, heel off the top step, tumbles down the stairs */
+#define FACEND_R65_RAIL_FALL_ANIM   PORT_ANIMEXT_R65_RAIL_FALL      /* guard 2: clutches the hit, over the railing, flat on the hall floor */
 #define FACEND_R65_FALL_SPEED       0.5f
+#define FACEND_R65_G1_ANCHOR_X      1892.0f    /* 14 auth before the top step edge (x 1904), the stair centre line */
+#define FACEND_R65_G1_ANCHOR_Z      (-1253.8f)
+#define FACEND_R65_G2_ANCHOR_X      1836.0f    /* 9.2 auth (0.39 m) behind the railing panel (z -1238.3) */
+#define FACEND_R65_G2_ANCHOR_Z      (-1247.5f)
+#define FACEND_R65_CLIP_BLEND       12.0f      /* clip frames over which his real start blends onto the anchor */
+#define FACEND_R65_G2_GUN_DROP_F    60.0f      /* guard 2's KF7 is knocked loose by the landing (clip frame) */
 
 /* Alec's counted hits per guard (2-3, never a one-shot) */
 #define FACEND_R65_HITS_G1          3
