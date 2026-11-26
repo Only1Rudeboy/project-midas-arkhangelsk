@@ -32,6 +32,7 @@ extern float cosf(float);
 #include "port_ark_fin_p3.h"
 #include "port_ark_fin_p4.h"
 #include "port_ark_fin_p4geo.h"
+#include "port_ark_fin_dec.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -353,6 +354,7 @@ static void blast(void)
     R.blasted = 1; R.blastT = R.absT;
     captureFrame();
     if (!portArkFacendDoorBlown(1)) printf(P4 ": WARNING: the decoder door was not found for the blast\n");
+    facend_dec_blast("package 4: the decoder door is blown");   /* t867u: the plugged-in decoder goes with the door */
     t = tileAt(R.dcx - R.dnx * 6.0f, R.dfo, R.dcz - R.dnz * 6.0f, &fy);
     pos.x = (R.dcx - R.dnx * 3.0f) * s; pos.y = (R.dfo + 12.0f) * s; pos.z = (R.dcz - R.dnz * 3.0f) * s;
     rooms[0] = (u8)(R.dro >= 0 ? R.dro : FACEND_ROOM(61)); rooms[1] = (u8)(R.dri >= 0 ? R.dri : FACEND_ROOM(68)); rooms[2] = 0xFF;

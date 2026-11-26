@@ -45,6 +45,7 @@ extern float sinf(float);
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_p3.h"
 #include "port_ark_fin_clip.h"
+#include "port_ark_fin_dec.h"
 
 extern f32 get_room_data_float2(void);
 extern stagesetup g_CurrentSetup;
@@ -62,6 +63,7 @@ extern void portArkFacendP2Own(s32 on);
 extern s32 portArkFacendP2Seal(const char *why);
 extern void portArkFacendP2Alarm(const char *why);
 extern s32 portArkFacendP2KeepOpen(void);
+extern s32 portArkFacendP2CloseDoor(const char *why);
 
 #define P2 "ark: facend: p2"
 #define TPS 60
@@ -144,6 +146,7 @@ static struct {
     s32 sealed, placed, alarm, sprintTicks, sprintAssist, trigger, trigForced;
     s32 fireIdx, fireT, door69Opened, cover, coverTicks, line, ambushT, timeoutKill;
     s32 inOwn;
+    s32 decGrab, decT;   /* t867u: Alec takes the decoder out of the room-61 plate (1 to the plate, 2 at it, 3 in hand) */
     s32 pickup, pickT, pickCollected, pickGun, pickAssist, glassAsk; f32 pickX, pickZ;
     s32 frameOk; f32 dcx, dcz, dnx, dnz;
     DoorRecord *door69;
@@ -523,7 +526,7 @@ void facend_p2_stamp(void)
 }
 
 /* ------------------------------------------------------------------ reset / arm / every tick */
-void facend_p2_reset(void) { memset(&P, 0, sizeof P); P.fireIdx = -1; }
+void facend_p2_reset(void) { memset(&P, 0, sizeof P); P.fireIdx = -1; facend_dec_reset("package 2 reset"); }
 void facend_p2_arm(void)
 {
     facend_p2_reset();
@@ -577,7 +580,17 @@ s32 facend_p2_wait_tick(ChrRecord *a, s32 dt)
         setAi(a, (const u8 *)kP2Sleep);
         a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
         standStill(a);
-        runTo(a, P2_IN_X, P2_IN_Z, SPEED_RUN);
+        /* t867u: Bond's decoder sits visibly in the room-61 reader plate; Alec pulls it out on his way in. The What-If
+         * (Bond already inside, Alec opens it from his side) has no plate decoder: Alec carries his own in. */
+        if (!P.doorAssist && facend_dec_plug_outside("Bond unlocked the decoder door")) {
+            f32 gx, gz; facend_dec_spot(0, &gx, &gz, NULL, NULL);
+            P.decGrab = 1; P.decT = 0;
+            runTo(a, gx, gz, SPEED_RUN);
+        } else {
+            P.decGrab = 3;
+            facend_dec_alec_take(a, P.doorAssist ? "What-If: Alec opens it from his side" : "no plate decoder");
+            runTo(a, P2_IN_X, P2_IN_Z, SPEED_RUN);
+        }
         stage(PS_ENTER, "decoder door open");
     }
     portArkFacendP2KeepOpen();
@@ -585,6 +598,28 @@ s32 facend_p2_wait_tick(ChrRecord *a, s32 dt)
     P.bondIn = bondInside(); P.alecIn = chrInside(a);
     switch (P.stage) {
     case PS_ENTER:
+        if (P.decGrab == 1 || P.decGrab == 2) {   /* t867u: to the room-61 plate, pull the decoder out, then in */
+            f32 gx, gz, fx, fz;
+            facend_dec_spot(0, &gx, &gz, &fx, &fz);
+            P.decT += dt;
+            if (P.decGrab == 1) {
+                if (distTo(a, gx, gz) < 6.0f || P.decT > 4 * TPS) {
+                    if (P.decT > 4 * TPS) { P.sprintAssist++; printf(P2 ": Alec slow to the room-61 plate (%.1f off) - takes the decoder from here\n", distTo(a, gx, gz)); }
+                    standStill(a); faceXZ(a, fx, fz); P.decGrab = 2; P.decT = 0;
+                    printf(P2 ": Alec at the room-61 plate, reaching for the decoder\n");
+                } else if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, gx, gz, SPEED_RUN); }
+                break;
+            }
+            faceXZ(a, fx, fz);
+            if (P.decT >= 30) {
+                facend_dec_note_ticks(P.decT, -1);
+                facend_dec_alec_take(a, "pulled out of the room-61 plate");
+                P.decGrab = 3;
+                runTo(a, P2_IN_X, P2_IN_Z, SPEED_RUN);
+                stage(PS_ENTER, "decoder in his hand: in through the door");
+            }
+            break;
+        }
         if (distTo(a, P2_IN_X, P2_IN_Z) < 8.0f) { standStill(a); stage(PS_IN_WAIT, "inside, top of the stairs"); break; }
         if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 45) { P.repath = 0; runTo(a, P2_IN_X, P2_IN_Z, SPEED_RUN); }
         if (P.stT > 8 * TPS) {   /* assist through the door frame, never straight through the wall: front -> inside -> top of the stairs */
@@ -631,9 +666,13 @@ static s32 leg(ChrRecord *a, f32 x, f32 z, f32 arrive, s32 limit, s32 dt)
 void facend_p2_enter_seal(void)
 {
     ChrRecord *a = alecC();
-    portArkFacendP2Seal("package 2: Bond and Alec inside");
-    if (!a) { stage(PS_TRIG, "no alec"); return; }
-    runTo(a, P2_PLACE_X, P2_PLACE_Z, SPEED_WALK);
+    f32 gx, gz;
+    /* t867u: the door only closes here; it locks (the seal) the moment Alec plugs the decoder into the room-68 plate */
+    portArkFacendP2CloseDoor("package 2: Bond and Alec inside");
+    if (!a) { portArkFacendP2Seal("package 2: no alec"); stage(PS_TRIG, "no alec"); return; }
+    if (facend_dec_state() != FACEND_DEC_HAND) facend_dec_alec_take(a, "inside without the decoder in hand");
+    facend_dec_spot(1, &gx, &gz, NULL, NULL);
+    runTo(a, gx, gz, SPEED_WALK);
     stage(PS_TO_PLACE, "the door closes behind them");
 }
 void facend_p2_tick_seal(s32 dt)
@@ -645,20 +684,30 @@ void facend_p2_tick_seal(s32 dt)
     if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
     if (!a) { P.trigger = 1; P.trigForced = 1; facend_set_phase(FACEND_PHASE_BALCONY_AMBUSH, "alec lost: ambush anyway"); return; }
     switch (P.stage) {
-    case PS_TO_PLACE:
-        if (distTo(a, P2_PLACE_X, P2_PLACE_Z) < 7.0f || P.stT > 3 * TPS) { standStill(a); faceXZ(a, P.dcx, P.dcz); stage(PS_PLACE, P.stT > 3 * TPS ? "at the door (timeout)" : "at the door"); }
-        else if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, P2_PLACE_X, P2_PLACE_Z, SPEED_WALK); }
-        break;
-    case PS_PLACE:
-        faceXZ(a, P.dcx, P.dcz);
-        if (P.stT == dt || P.stT <= 1) printf(P2 ": Alec places the door decoder on the inside of the decoder door\n");
-        if (P.stT >= 70 && (P.sealed || P.stT > 4 * TPS)) {
+    case PS_TO_PLACE: {
+        f32 gx, gz, fx, fz;
+        facend_dec_spot(1, &gx, &gz, &fx, &fz);
+        if (distTo(a, gx, gz) < 6.0f || P.stT > 3 * TPS) { standStill(a); faceXZ(a, fx, fz); stage(PS_PLACE, P.stT > 3 * TPS ? "at the room-68 plate (timeout)" : "at the room-68 plate"); }
+        else if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, gx, gz, SPEED_WALK); }
+        break; }
+    case PS_PLACE: {
+        f32 fx, fz;
+        facend_dec_spot(1, NULL, NULL, &fx, &fz);
+        faceXZ(a, fx, fz);
+        if (P.stT == dt || P.stT <= 1) printf(P2 ": Alec plugs the door decoder into the reader plate on the bottling-room side\n");
+        if (!P.placed && P.stT >= 36) {   /* t867u: decoder in -> the door locks, the alarm and the beat loop start, same tick */
+            facend_dec_note_ticks(-1, P.stT);
+            facend_dec_alec_plug(a, "the bottling-room plate");
             P.placed = 1;
-            if (!P.alarm) { P.alarm = 1; portArkFacendP2Alarm("bottling room sealed (package 2)"); }
-            runTo(a, P2_LAND_X, P2_LAND_Z, SPEED_SPRINT);
-            stage(PS_LAND, P.sealed ? "decoder on, sealed: sprint" : "decoder on (door not reported locked yet): sprint");
+            portArkFacendP2Seal("package 2: Alec plugged the decoder in");
+            if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
+            if (!P.alarm) { P.alarm = 1; portArkFacendP2Alarm("decoder plugged in: bottling room sealed (package 2)"); }
         }
-        break;
+        if (P.placed && P.stT >= 36 + 24) {
+            runTo(a, P2_LAND_X, P2_LAND_Z, SPEED_SPRINT);
+            stage(PS_LAND, P.sealed ? "decoder in, sealed: sprint" : "decoder in (door not reported locked yet): sprint");
+        }
+        break; }
     case PS_LAND:
         if (leg(a, P2_LAND_X, P2_LAND_Z, 10.0f, 5 * TPS, dt)) { runTo(a, P2_MID_X, P2_MID_Z, SPEED_SPRINT); stage(PS_MID, "U-turn on the landing"); }
         break;

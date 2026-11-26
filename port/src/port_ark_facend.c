@@ -3222,6 +3222,15 @@ s32 portArkFacendP2KeepOpen(void)
     else if (d->openstate != DOORSTATE_OPENING) doorActivate(d, DOORSTATE_OPENING);
     return 1;
 }
+/* t867u: both inside - the door only closes (not locked); the seal comes when Alec plugs the decoder in */
+s32 portArkFacendP2CloseDoor(const char *why)
+{
+    DoorRecord *d = decoderDoor();
+    if (!d || S.phase >= PORT_ARK_FE_SEALED) return 0;
+    if (d->openstate == DOORSTATE_OPENING || (d->openstate != DOORSTATE_CLOSING && d->openPosition > 0.001f)) doorActivate(d, DOORSTATE_CLOSING);
+    printf(FE ": tick %d package 2: the decoder door closes, not locked yet (%s)\n", S.absT, why ? why : "");
+    return 1;
+}
 s32 portArkFacendP2Seal(const char *why)
 {
     DoorRecord *d = decoderDoor();

@@ -112,6 +112,7 @@ static struct {
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
     f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
     s32 fin59, f59Leg, f59Reset0;
+    s32 findec, decPh, decPhT; f32 decPh6[6]; char decPhName[40];   /* GM-11 GE_ARK_FINDEC: decoder photo stops in the finp2 flow */
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
@@ -224,6 +225,9 @@ void portArkCheckInit(int argc, char **argv)
         } }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
         if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the shutter locked from ark_finale (real use/B checks), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
+    {   const char *sd = getenv("GE_ARK_FINDEC");
+        K.findec = (sd && sd[0] && sd[0] != '0');
+        if (K.findec) { b3sSetEnv("GE_ARK_FINP2", "1"); lg("findec spec: the finp2 flow, leg 1, with photo stops on the film door decoder: room-61 plate, Alec's hand, the room-68 plate, live HQ/LQ swap"); } }
     {   const char *s = getenv("GE_ARK_FINP2"), *s3 = getenv("GE_ARK_FINP3"); K.finp2 = (s && s[0] && s[0] != '0');
         K.finp3 = (s3 && s3[0] && s3[0] != '0');
         if (K.finp3) { K.finp2 = 1; lg("finp3 spec: the finp2 flow (Alec: silenced PP7 -> guard 2's KF7 Soviet), then package 3: glass squad, Fire!, Alec's KF7 bursts, persistent holes, the break, the jump, Alec's kills, the handoff; legs: normal, What-If (Bond breaks 311 first, Bond kills the squad mid-jump), What-If (Bond kills the squad before the break), each after a restart"); }
@@ -2120,6 +2124,7 @@ static void finp1Spec(void)
 #include "port_ark_fin_p4geo.h"
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_decals.h"
+#include "port_ark_fin_dec.h"
 static void p2Mark(s32 k, const char *what) { K.p2Mark[k] = K.total - K.p2T0; lg("finp2: leg %d: %s at %.2f s", K.p2Leg + 1, what, K.p2Mark[k] / (f32)TPS); }
 /* ---- package 3 (GE_ARK_FINP3): the glass room 62, after the finp2 flow. Leg 1 normal, leg 2 What-If (Bond breaks
  * pane 311 before Fire!, then Bond kills the squad while they jump), leg 3 What-If (Bond kills the squad before the
@@ -2490,6 +2495,125 @@ static void finp4Cases(void)
     }
 #undef P4X
 }
+/* GM-11 (t867u): the film door decoder - room-61 plate on the unlock, Alec's left hand, the room-68 plate with the
+ * seal + alarm on the same tick, live HQ/LQ swap while seated, gone with the package-4 blast. */
+/* GE_ARK_FINDEC photo stop: Bond to a viewpoint, look, shot; the finp2 script waits (the game runs on) */
+static void decPhoto(f32 x, f32 z, f32 tx, f32 ty, f32 tz, const char *name)
+{
+    if (!K.findec || K.decPh) return;
+    K.decPh = 1; K.decPhT = 0;
+    K.decPh6[0] = x; K.decPh6[1] = z; K.decPh6[2] = tx; K.decPh6[3] = ty; K.decPh6[4] = tz;
+    snprintf(K.decPhName, sizeof K.decPhName, "%s", name);
+}
+static s32 decPhotoTick(void)
+{
+    if (!K.decPh) return 0;
+    g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0;
+    K.decPhT++;
+    if (K.decPh == 1) {   /* the catwalk / corridor floor, not the bottling floor below */
+        f32 fl = 0;
+        if (!placeAt(K.decPh6[0], ARK_FY + 40.0f, K.decPh6[1], &fl) || fl < ARK_FY - 30.0f) issue("findec: no floor for the photo spot %.0f %.0f (%s, floor %.1f)", K.decPh6[0], K.decPh6[1], K.decPhName, fl);
+        K.decPh = 2;
+    }
+    face(K.decPh6[2], K.decPh6[3], K.decPh6[4]);
+    g_CurrentPlayer->speedtheta = 0.0f; g_CurrentPlayer->speedverta = 0.0f;
+    if (K.decPh == 2 && K.decPhT >= 8 && !shotBusy()) { shot(K.decPhName); K.decPh = 3; return 1; }
+    if (K.decPh == 3 && !shotBusy()) { FacendDecInfo d; facend_dec_info(&d); lg("findec: photo %s: decoder %s prop flags 0x%x rbits 0x%x flags2 0x%x regen %d, on screen %d ticks", K.decPhName, facend_dec_state_name(d.state), d.pflags, d.rbits, d.flags2, d.regen, d.onTicks);
+        lg("findec: photo %s from %.0f %.0f at %.1f %.1f %.1f", K.decPhName, K.decPh6[0], K.decPh6[1], K.decPh6[2], K.decPh6[3], K.decPh6[4]); K.decPh = 0; return 0; }
+    if (K.decPhT > 4 * TPS) { issue("findec: photo %s stuck", K.decPhName); K.decPh = 0; }
+    return 1;
+}
+
+static void finDecCheck(FacendP2Info *r)
+{
+    extern s32 portArkFacendDoorLocked(void);
+    extern s32 portArkFacendPhase(void);
+    extern s32 portHqMode(void);
+    extern s32 portHqModeEnvFixed(void);
+    extern f32 portArkFacendDoorOpenPos(void);
+    extern s32 portSwitchOptionSet(const char *key, s32 value);
+    static s32 lt[12], st0, hq0, prev, leg = -1;
+    const char *nm0 = getenv("GE_NOMODELS");
+    const s32 stock = nm0 && nm0[0] && nm0[0] != '0';   /* the ROM decoder model: no *_hq / low-poly OBJ to swap */
+    FacendDecInfo d;
+    char nm[48];
+    facend_dec_info(&d);
+    if (K.sub == 0 || leg != K.p2Leg) { memset(lt, 0, sizeof lt); st0 = 0; prev = d.state; leg = K.p2Leg; if (K.sub == 0 && d.state != FACEND_DEC_NONE) { issue("findec: leg %d: decoder state %s at level start", K.p2Leg + 1, facend_dec_state_name(d.state)); } return; }
+    if (d.state != prev) {
+        lg("findec: leg %d: %s -> %s (sub %d, objs %d, alive %d, p2 stage %s, sealed %d placed %d alarm %d, legacy %d)", K.p2Leg + 1, facend_dec_state_name(prev), facend_dec_state_name(d.state),
+           K.sub, d.objs, d.alive, facend_p2_stage_name(r->stage), r->sealed, r->placed, r->alarm, portArkFacendPhase());
+        if (d.state == FACEND_DEC_SLOT68 && (!r->placed || !r->alarm || portArkFacendPhase() < PORT_ARK_FE_SEALED)) issue("findec: plugged into the room-68 plate without the seal + alarm on the same tick (placed %d alarm %d legacy %d)", r->placed, r->alarm, portArkFacendPhase());
+        if (d.state == FACEND_DEC_HAND && prev != FACEND_DEC_SLOT61) issue("findec: Alec took the decoder without it in the room-61 plate (was %s)", facend_dec_state_name(prev));
+        if (d.state == FACEND_DEC_SLOT68 && prev != FACEND_DEC_HAND) issue("findec: room-68 plate without Alec's hand (was %s)", facend_dec_state_name(prev));
+        if (d.state == FACEND_DEC_GONE && prev != FACEND_DEC_SLOT68) issue("findec: the blast found the decoder %s, want in the room-68 plate", facend_dec_state_name(prev));
+        prev = d.state; st0 = K.total;
+    }
+    if (!lt[0] && (r->alarm || portArkFacendPhase() >= PORT_ARK_FE_SEALED) && d.state != FACEND_DEC_SLOT68 && d.state != FACEND_DEC_GONE) { lt[0] = 1; issue("findec: sealed / alarm before the decoder was plugged in (state %s)", facend_dec_state_name(d.state)); }
+    if (!lt[1] && K.sub >= 7 && K.sub < 20 && portArkFacendDoorOpenPos() > 0.05f && d.state == FACEND_DEC_NONE) { lt[1] = 1; issue("findec: the decoder door is open with no decoder in the room-61 plate"); }
+    switch (d.state) {
+    case FACEND_DEC_SLOT61:
+        if (!lt[2] && K.total - st0 >= 6) {
+            lt[2] = 1;
+            lg("findec: room-61 plate: prop flags 0x%x rooms %d %d %d %d", d.pflags, d.rooms[0], d.rooms[1], d.rooms[2], d.rooms[3]);
+            lg("findec: room-61 plate: objs %d alive %d at %.1f %.1f %.1f, seat err %.2f face %.3f up %.3f, hq %d (mode %d)", d.objs, d.alive, d.x, d.y, d.z, d.seatErr, d.faceDot, d.upDot, d.hq, portHqMode());
+            if (d.objs != 1 || !d.alive) issue("findec: room-61 plate: %d decoder object(s), alive %d, want 1", d.objs, d.alive);
+            if (d.seatErr > 1.0f || d.faceDot < 0.95f || d.upDot < 0.95f) issue("findec: room-61 plate: seat err %.2f face %.3f up %.3f", d.seatErr, d.faceDot, d.upDot);
+            if (d.hq != (stock ? -1 : portHqMode())) issue("findec: room-61 plate: mesh hq %d, mode %d%s", d.hq, portHqMode(), stock ? " (stock: want the ROM model)" : "");
+            if (fabsf(d.x - FACEND_DEC_PLATE_X) > 3.0f || fabsf(d.z - FACEND_DEC_PLATE61_Z) > 4.0f) issue("findec: room-61 decoder at %.1f %.1f, want the plate %.1f %.1f", d.x, d.z, FACEND_DEC_PLATE_X, FACEND_DEC_PLATE61_Z);
+            decPhoto(1872.0f, -560.0f, FACEND_DEC_PLATE_X, FACEND_DEC_PLATE_Y, FACEND_DEC_PLATE61_Z, "findec_slot61");
+        }
+        break;
+    case FACEND_DEC_HAND:
+        if (!lt[3] && K.total - st0 >= 12) {
+            lt[3] = 1;
+            lg("findec: in Alec's hand: alive %d attached %d hand node %d, world objs %d, took %d ticks at the plate", d.alive, d.attached, d.handNode, d.objs, d.takeT);
+            if (!d.alive || !d.attached || !d.handNode) issue("findec: not in Alec's left hand (alive %d attached %d node %d)", d.alive, d.attached, d.handNode);
+            if (d.objs != 0) issue("findec: %d decoder object(s) left in the world with it in Alec's hand", d.objs);
+            if (d.takeT < 20) issue("findec: Alec pulled it out in %d ticks (no visible reach)", d.takeT);
+        }
+        if (!lt[4] && K.total - st0 >= 10) { lt[4] = 1; decPhoto(1924.0f, -543.0f, r->alecX, r->alecY + 4.0f, r->alecZ, "findec_hand"); }
+        if (!lt[8] && facend_phase() >= FACEND_PHASE_SEAL_AND_SPRINT) { lt[8] = 1; decPhoto(1908.0f, -592.0f, r->alecX, r->alecY + 4.0f, r->alecZ, "findec_hand_inside"); }
+        break;
+    case FACEND_DEC_SLOT68:
+        if (!lt[5] && K.total - st0 >= 6) {
+            lt[5] = 1; hq0 = portHqMode();
+            lg("findec: room-68 plate: prop flags 0x%x rooms %d %d %d %d", d.pflags, d.rooms[0], d.rooms[1], d.rooms[2], d.rooms[3]);
+            lg("findec: room-68 plate: objs %d alive %d at %.1f %.1f %.1f, seat err %.2f face %.3f up %.3f, hq %d (mode %d), plug %d ticks, locked %d", d.objs, d.alive, d.x, d.y, d.z, d.seatErr, d.faceDot, d.upDot, d.hq, hq0, d.plugT, portArkFacendDoorLocked());
+            if (d.objs != 1 || !d.alive) issue("findec: room-68 plate: %d decoder object(s), alive %d, want 1", d.objs, d.alive);
+            if (d.seatErr > 1.0f || d.faceDot < 0.95f || d.upDot < 0.95f) issue("findec: room-68 plate: seat err %.2f face %.3f up %.3f", d.seatErr, d.faceDot, d.upDot);
+            if (d.hq != (stock ? -1 : hq0)) issue("findec: room-68 plate: mesh hq %d, mode %d%s", d.hq, hq0, stock ? " (stock: want the ROM model)" : "");
+            if (fabsf(d.x - FACEND_DEC_PLATE_X) > 3.0f || fabsf(d.z - FACEND_DEC_PLATE68_Z) > 4.0f) issue("findec: room-68 decoder at %.1f %.1f, want the plate %.1f %.1f", d.x, d.z, FACEND_DEC_PLATE_X, FACEND_DEC_PLATE68_Z);
+            if (d.attached) issue("findec: still attached to Alec's hand after the plug");
+            decPhoto(1908.0f, -592.0f, FACEND_DEC_PLATE_X, FACEND_DEC_PLATE_Y, FACEND_DEC_PLATE68_Z, "findec_slot68");
+            if (K.p2Leg == 0 && !stock && !portHqModeEnvFixed()) { portSwitchOptionSet("hq_mode", !hq0); lt[6] = 1; }
+        }
+        if (lt[6] == 1 && K.total - st0 >= 66) {
+            lt[6] = 2;
+            facend_dec_info(&d);
+            lg("findec: live swap: mode %d -> mesh hq %d, objs %d alive %d seat err %.2f", portHqMode(), d.hq, d.objs, d.alive, d.seatErr);
+            if (d.hq != !hq0 || d.objs != 1 || !d.alive) issue("findec: live HQ/LQ swap on the plugged decoder: mesh hq %d, want %d (objs %d alive %d)", d.hq, !hq0, d.objs, d.alive);
+            snprintf(nm, sizeof nm, "findec_slot68_%s", hq0 ? "lq" : "hq"); decPhoto(1908.0f, -592.0f, FACEND_DEC_PLATE_X, FACEND_DEC_PLATE_Y, FACEND_DEC_PLATE68_Z, nm);
+            portSwitchOptionSet("hq_mode", hq0);
+        }
+        if (lt[6] == 2 && K.total - st0 >= 130) {
+            lt[6] = 3;
+            facend_dec_info(&d);
+            if (d.hq != hq0) issue("findec: swap back: mesh hq %d, want %d", d.hq, hq0);
+            else lg("findec: swap back to hq %d ok", hq0);
+            if (K.findec) { lt[9] = 1; }
+        }
+        break;
+    case FACEND_DEC_GONE:
+        if (!lt[7] && K.total - st0 >= 6) {
+            lt[7] = 1;
+            lg("findec: after the blast: objs %d, plates 61 %d hand %d 68 %d gone %d", d.objs, d.n61, d.nHand, d.n68, d.nGone);
+            if (d.objs != 0) issue("findec: %d decoder object(s) survived the door blast", d.objs);
+            if (d.n61 != 1 || d.nHand != 1 || d.n68 != 1 || d.nGone != 1) issue("findec: transition counts 61 %d hand %d 68 %d gone %d, want 1 each", d.n61, d.nHand, d.n68, d.nGone);
+        }
+        break;
+    }
+}
+
 static void finp2Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -2517,6 +2641,13 @@ static void finp2Spec(void)
            (u32)r.g2Num, r.out[1], r.arrived[1], r.hits[1], r.dead[1], r.fall[1], portArkFacendPhase());
     if (K.sub >= 1 && portArkFacendGallerySpawned() && !K.p2Gal) { K.p2Gal = 1; issue("finp2: the old gallery wave (pad 132 / door 104) spawned"); }
     if (K.sub >= 1 && portArkFacendPhase() > PORT_ARK_FE_SEALED && facend_phase() < FACEND_PHASE_GLASS_VOLLEY) { issue("finp2: legacy facend phase %d (> sealed) in the film flow", portArkFacendPhase()); finish("finp2 legacy"); return; }
+    finDecCheck(&r);
+    if (K.findec && K.p2Leg == 0) {
+        static s32 doneT;
+        if (decPhotoTick()) return;
+        if (K.sub == 0) doneT = 0;
+        if (facend_dec_state() == FACEND_DEC_SLOT68 && !K.decPh && ++doneT > 150) { finish("findec ok"); return; }
+    }
     {   static s32 wokeLatch;
         if (K.sub == 0) wokeLatch = 0;
         if (K.sub >= 2 && !wokeLatch && facend_phase() < FACEND_PHASE_BALCONY_AMBUSH && (r.woke[0] || r.woke[1])) { wokeLatch = 1; issue("finp2: a nearsighted room-65 guard woke before the trigger (%d %d)", r.woke[0], r.woke[1]); } }

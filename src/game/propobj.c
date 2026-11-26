@@ -13328,6 +13328,13 @@ void chrRenderHeldWeapon(void *renderContext, GUNHAND hand, Gfx **gdl)
                     matrix_4x4_multiply_in_place(renderData.basemtx, &rotationMtx);
                     renderData.basemtx = &rotationMtx;
                 }
+#ifndef TARGET_N64
+                {   /* Facility finale (t867u): the film door decoder in Alec's left hand (port_ark_fin_dec.c) */
+                    extern Mtxf *portArkFinDecoderGrip(ObjectRecord *obj, s32 hand, Mtxf *base);
+                    Mtxf *grip = portArkFinDecoderGrip(weaponObj, hand, renderData.basemtx);
+                    if (grip != NULL) renderData.basemtx = grip;
+                }
+#endif
 
                 renderData.mtxlist = dynAllocate(heldModel->obj->numMatrices * sizeof(Mtxf));
                 instcalcmatrices(&renderData, heldModel);
