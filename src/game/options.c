@@ -7465,16 +7465,23 @@ void portWatchHarnessTick(void)
     static s32 accept = 0;
     static s32 stepped = 0;
 
-    { /* GE_TRAINV3B_WATCH (stills harness only): open the inventory on the newest item */
-        static s32 tvw = -1, tvn;
-        if (tvw < 0) tvw = portTv3bGetenv("GE_TRAINV3B_WATCH") != NULL;
+    { /* GE_TRAINV3B_WATCH (stills harness only): open the inventory on the newest item;
+       * GE_TRAINV3B_WATCH=<n> with n >= 2 picks the n-th newest instead (n-1 items back) */
+        static s32 tvw = -1, tvn, tvback;
+        if (tvw < 0)
+        {
+            extern int atoi(const char *);
+            const char *tve = portTv3bGetenv("GE_TRAINV3B_WATCH");
+            tvw = tve != NULL;
+            tvback = (tve != NULL && atoi(tve) > 1) ? atoi(tve) - 1 : 0;
+        }
         if (tvw && ++tvn == 90)
         {
             portWatchGotoPage(WATCH_INDEX_INVENTORY);
         }
         if (tvw && tvn >= 100 && tvn < 400) /* the page change resets the cursor: hold it */
         {
-            s32 last = bondinvCountTotalItemsInInv() - 1;
+            s32 last = bondinvCountTotalItemsInInv() - 1 - tvback;
             if (last >= 0) { watch_inventory_cursor_pos = (f32) last + 0.5f; g_curWatchItemIndex = last; }
             if (tvn == 100) fprintf(stderr, "trainv3b: watch inventory -> item %d\n", (int) last);
         }

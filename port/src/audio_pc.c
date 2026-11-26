@@ -1240,6 +1240,7 @@ void portAudioPump(void)
             }
         }
         { extern void portTrainPaMix(s16 *buf, u32 samples); portTrainPaMix(frameBuf, samples); }   /* v4k train PA */
+        { extern void portMinePropsMix(s16 *buf, u32 samples); portMinePropsMix(frameBuf, samples); }   /* remote / timed mine ticks (port_mineprops.c) */
 
         { /* always-on: digital proof of synthesis - report the first frame
            * that contains a nonzero sample */
