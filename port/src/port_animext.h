@@ -309,6 +309,7 @@ enum {
     PORT_ANIMEXT_BOND_HELI_CABIN,              /* 80 SurBunk v4.3.1: stands in the cabin, steps to the door, jumps out */
     PORT_ANIMEXT_NATALYA_HELI_PILOT,           /* 81 loop SurBunk v4.3.2: seated pilot, hands on cyclic and collective */
     PORT_ANIMEXT_NATALYA_HELI_LOOK,            /* 82 loop SurBunk v4.3.2: the same, head turned to the door */
+    PORT_ANIMEXT_ALEC_VENT_CLIMB,              /* 83 finale GM-6: Alec climbs out of the room-60 floor vent */
     PORT_ANIMEXT_ANIM_COUNT
 };
 

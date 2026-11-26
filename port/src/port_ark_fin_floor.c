@@ -2,7 +2,15 @@
  * Runtime only: when a room's primary display list is loaded (bg.c -> portArkRoomGdl), the settex words of
  * that room's FLOOR batches are rewritten to another stock ROM texture and the floor vertices get a lighter
  * shade. A batch counts as floor when (almost) all of its triangles are horizontal and lie on the room's
- * lowest walkable level. The ROM and its files are not modified. */
+ * lowest walkable level. The ROM and its files are not modified.
+ * Tile grid (FINALE_SPEC 1.1, "like the film: three perfectly sized tiles"): the floor vertices' texture
+ * coordinates are recomputed from their world position so that one repeat of 901 (one tile, grout on its
+ * s = 0 / t = 0 edges) is a square of T x T:
+ *   - corridors (floor bbox aspect >= 1.5, width 150..450 fac): T = width / 3, the grout on both walls, the
+ *     middle tile on the centreline; along the corridor the grid runs on from a global anchor so two rooms of
+ *     one corridor (58 / 59) continue seamlessly;
+ *   - halls: the room-60 corridor grid (T = 320 / 3 fac, lines at z -2147 + n T and x 10673 +- T/2 + n T) - it
+ *     runs on into 61 / 62 and its middle tile in room 60 is exactly the vent hatch (port_ark_fin_hatch.c). */
 #include <stdio.h>
 #include <string.h>
 #include <ultra64.h>
@@ -11,8 +19,12 @@ extern float fabsf(float);
 extern void *memset(void *, int, size_t);
 #include "bondtypes.h"
 #include "game/bg.h"
+#include "port_ark_geo.h"
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_floor.h"
+extern f32 get_room_data_float1(void);
+extern f32 get_room_data_float2(void);
+extern float floorf(float);
 
 #define FF "ark: facend: floor"
 
@@ -86,6 +98,53 @@ static s32 scan(s32 room, const u8 *dl, s32 len, FFBatch *b, s32 *nb, f32 *floor
     return 1;
 }
 
+/* fac (stock Facility coordinates) <-> BG world */
+#define FF_T60      (320.0f / 3.0f)     /* room 60: z -2147 .. -1827 */
+#define FF_Z0       (-2147.0f)
+#define FF_X0       (10673.0f - FF_T60 * 0.5f)
+static void retile(s32 room, const u8 *vmark, s32 nvtx)
+{
+    Vtx *vt = g_BgRoomInfo[room].vertices;
+    f32 k = get_room_data_float2() * get_room_data_float1(), ox, oz, x0 = 1e30f, x1 = -1e30f, z0 = 1e30f, z1 = -1e30f;
+    f32 T, ax, az, dx, dz, w, l, bs, bt;
+    s32 i, n = 0, shared = 0, corr = 0, alongZ = 0;
+    if (!vt || k <= 0.0f) { printf(FF ": room %d: no room scale - tile grid left stock\n", room); return; }
+    ox = ptr_bgdata_room_fileposition_list[room].pos.x; oz = ptr_bgdata_room_fileposition_list[room].pos.z;
+#define FACX(v) ((f32)ARK_FSX + (((v).ob[0] + ox) / k - (f32)ARK_AX) / (f32)ARK_FA)
+#define FACZ(v) ((f32)ARK_FSZ + (((v).ob[2] + oz) / k - (f32)ARK_AZ) / (f32)ARK_FA)
+    for (i = 0; i < nvtx; i++) {
+        f32 x, z;
+        if (vmark[i] == 3) shared++;
+        if (vmark[i] != 1) continue;
+        x = FACX(vt[i].v); z = FACZ(vt[i].v);
+        x0 = x < x0 ? x : x0; x1 = x > x1 ? x : x1; z0 = z < z0 ? z : z0; z1 = z > z1 ? z : z1;
+        n++;
+    }
+    if (!n) return;
+    dx = x1 - x0; dz = z1 - z0;
+    w = dx < dz ? dx : dz; l = dx < dz ? dz : dx; alongZ = dz > dx;
+    corr = w >= 150.0f && w <= 450.0f && l >= 1.5f * w;
+    if (corr) {
+        T = w / 3.0f;
+        if (alongZ) { ax = x0; az = FF_Z0; } else { ax = FF_X0; az = z0; }
+    } else { T = FF_T60; ax = FF_X0; az = FF_Z0; }
+    bs = floorf((x0 - ax) / T); bt = floorf((z0 - az) / T);   /* whole repeats off: the s16 stays small */
+    for (i = 0; i < nvtx; i++) {
+        f32 s, t;
+        if (vmark[i] != 1) continue;
+        s = ((FACX(vt[i].v) - ax) / T - bs) * 1024.0f;
+        t = ((FACZ(vt[i].v) - az) / T - bt) * 1024.0f;
+        s = s > 32767.0f ? 32767.0f : s; t = t > 32767.0f ? 32767.0f : t;
+        vt[i].v.tc[0] = (s16)(s + (s >= 0 ? 0.5f : -0.5f));
+        vt[i].v.tc[1] = (s16)(t + (t >= 0 ? 0.5f : -0.5f));
+    }
+#undef FACX
+#undef FACZ
+    printf(FF ": room %d (fac %d): floor bbox x %.1f..%.1f z %.1f..%.1f fac, %s width %.1f -> tile %.2f fac (%.3f auth), %.2f tiles across, "
+           "grid x0 %.2f z0 %.2f, %d vertices re-UVed, %d shared kept stock\n", room, room - FACEND_ROOM(0), x0, x1, z0, z1,
+           corr ? (alongZ ? "corridor(z)" : "corridor(x)") : "hall", corr ? w : FF_T60 * 3.0f, T, T * (f32)ARK_FA, (alongZ ? dx : dz) / T, ax, az, n, shared);
+}
+
 s32 facend_floor_room_gdl(s32 room, u8 *dl, s32 len)
 {
     static FFBatch b[FF_MAXB];
@@ -118,6 +177,7 @@ s32 facend_floor_room_gdl(s32 room, u8 *dl, s32 len)
             for (j = 0; j < 3; j++) { s32 cc = vt[k].v.cn[j]; cc = cc + (s32)((255 - cc) * FF_LIFT); vt[k].v.cn[j] = (u8)(cc > 255 ? 255 : cc); }
             nv++;
         }
+        retile(room, vmark, nvtx);
         s_rooms++; s_batches += changed; s_verts += nv;
     }
     printf(FF ": room %d (fac %d): %d of %d batches -> film floor tex %d, %d floor vertices lifted\n", room, room - FACEND_ROOM(0), changed, nb, FF_TEX_FILM, nv);

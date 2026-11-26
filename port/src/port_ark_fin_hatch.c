@@ -1,20 +1,22 @@
-/* Facility Finale package 1.2: square floor vent hatch in the middle of Facility room 60 (runtime 196) with a
- * recessed vent shaft underneath. Runtime geometry only (vertex-coloured quads, no ROM data):
- *   - a steel frame flush around the opening and a slatted lid hinged on its north edge;
- *   - when open, the shaft: four ribbed steel walls fading dark toward the bottom, the bottom and the duct mouth.
+/* Facility Finale package 1.2: square floor vent hatch in the middle of Facility room 60 (runtime 196) with the
+ * vent shaft underneath. Runtime geometry with stock ROM textures (texSelect from the stage pool, nothing copied):
+ *   - the opening is exactly the middle film tile of the corridor (FINALE_SPEC 1.1), flush with its grout;
+ *   - lid: the stock Facility floor grille 240 (slats) on top, steel edges 673, underside 672;
+ *     it lifts 5 auth (0.25 s), slides east by one tile (0.57 s) and settles flat on the next tile, like the
+ *     Dam -> Facility plate (port_ark_rt.c HS_*); it stays there (the vent stays open for bonus 5.1);
+ *   - shaft: the Facility entrance vent duct panels (671 X-braced panel on top, 672 below, 673 lip around the
+ *     opening), vertex-shaded darker toward the bottom, down to the panelled shaft floor.
  * The BG floor of room 60 is drawn over the shaft unless something keeps it out: right before room 60's
  * primary list (bg.c hook portArkRoomPreDraw, BG projection, room matrix) the shaft is drawn first and then an
  * invisible quad at floor level writes depth only, so the floor triangles inside the opening fail the depth test
  * (GL_LESS) and the shaft shows through - no void, no skybox. Chrs in the room are drawn before this (prop pass
- * 0), so Alec inside the shaft stays visible. The lid / frame sit a hair above the floor (no z-fight).
+ * 0), so Alec inside the shaft stays visible. The lid / lip sit a hair above the floor (no z-fight).
  * The hatch has no collision (Bond and Alec walk over it; nothing can trap them). */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
-extern float cosf(float);
-extern float sinf(float);
 extern char *getenv(const char *);
 #include "bondtypes.h"
 #include "game/bg.h"
@@ -23,27 +25,47 @@ extern char *getenv(const char *);
 #include "game/dyn.h"
 #include "game/stan.h"
 #include "game/matrixmath.h"
+#include "game/image.h"
 #include "port_ark_geo.h"
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_hatch.h"
 
 extern f32 get_room_data_float2(void);
 extern Mtx *dynAllocateMatrix(void);
+#include "game/othermodemicrocode.h"
 #define FH "ark: facend: hatch"
 #define FH_FXS 8.0f       /* vertex units per BG unit (sub-unit offsets survive the s16) */
-#define FH_LIFT 0.25f     /* auth: frame / closed lid above the floor */
+#define FH_LIFT 0.25f     /* auth: the resting lid's underside above the floor */
 #define FH_PUNCH 0.12f    /* auth: the depth-only quad above the floor */
+#define FH_LIP 0.55f      /* auth: steel lip just inside the opening (673) */
+#define FH_GAP 0.18f      /* auth: lid smaller than the opening on every side */
+#define FH_TH 0.9f        /* auth: lid thickness */
+
+/* stock textures (ROM ids; loaded into the stage pool by texSelect -> texLoad) */
+enum { FHM_SHADE, FHM_GRILLE, FHM_PANEL_X, FHM_PANEL, FHM_LIPTEX, FHM_N };
+static const u16 kTexId[FHM_N] = { 0, 240, 671, 672, 673 };
+static const u8  kTexW[FHM_N] = { 0, 32, 64, 64, 64 }, kTexFmt[FHM_N] = { 0, G_IM_FMT_CI, G_IM_FMT_I, G_IM_FMT_I, G_IM_FMT_I };
+static const u8  kTexSz[FHM_N] = { 0, G_IM_SIZ_8b, G_IM_SIZ_4b, G_IM_SIZ_4b, G_IM_SIZ_4b };
+static sImageTableEntry s_tex[FHM_N];
+static s32 s_texLod[FHM_N];
+static void texInit(void)
+{
+    s32 i;
+    memset(s_tex, 0, sizeof s_tex); memset(s_texLod, 0, sizeof s_texLod);
+    for (i = 1; i < FHM_N; i++) { s_tex[i].index = kTexId[i]; s_tex[i].width = s_tex[i].height = kTexW[i]; s_tex[i].format = kTexFmt[i]; s_tex[i].depth = kTexSz[i]; }
+}
 
 static struct {
-    s32 armed, state, t, draws, found;
-    f32 ang;              /* degrees */
-    f32 cx, cz, fy;       /* auth */
+    s32 armed, state, t, draws, found, logged;
+    f32 frac, slide, dx, dy;   /* lid offset from closed (auth) */
+    f32 cx, cz, fy;            /* auth */
 } H;
 
-void facend_hatch_reset(void) { memset(&H, 0, sizeof H); }
+void facend_hatch_reset(void) { memset(&H, 0, sizeof H); texInit(); }
 s32 facend_hatch_armed(void) { return H.armed; }
 s32 facend_hatch_state(void) { return H.state; }
-f32 facend_hatch_angle(void) { return H.ang; }
+f32 facend_hatch_open_frac(void) { return H.frac; }
+f32 facend_hatch_slide(void) { return H.slide; }
 s32 facend_hatch_draws(void) { return H.draws; }
 
 static s32 findFloor(void)
@@ -60,8 +82,9 @@ static s32 findFloor(void)
     if (!t || (s32)t->room != FACEND_ROOM_HATCH) { printf(FH ": no room-60 floor under %.1f %.1f (tile room %d)\n", H.cx, H.cz, t ? (s32)t->room : -1); return 0; }
     H.fy = y / s;
     H.found = 1;
-    printf(FH ": centre %.1f %.1f, floor %.2f (room %d), opening %.0f x %.0f auth, shaft %.0f deep\n", H.cx, H.cz, H.fy, (s32)t->room,
-           2 * FACEND_HATCH_HALF, 2 * FACEND_HATCH_HALF, FACEND_HATCH_DEPTH);
+    printf(FH ": centre %.1f %.1f, floor %.2f (room %d), opening %.3f x %.3f auth (= the middle film tile), shaft %.2f deep, "
+           "tex grille %d / panel %d %d / lip %d\n", H.cx, H.cz, H.fy, (s32)t->room, FACEND_HATCH_TILE, FACEND_HATCH_TILE, FACEND_HATCH_DEPTH,
+           kTexId[FHM_GRILLE], kTexId[FHM_PANEL_X], kTexId[FHM_PANEL], kTexId[FHM_LIPTEX]);
     return 1;
 }
 s32 facend_hatch_centre(f32 *x, f32 *floorY, f32 *z)
@@ -76,6 +99,7 @@ s32 facend_hatch_centre(f32 *x, f32 *floorY, f32 *z)
 void facend_hatch_arm(void)
 {
     memset(&H, 0, sizeof H);
+    texInit();
     H.armed = 1;
     findFloor();
     printf(FH ": armed, closed\n");
@@ -84,38 +108,47 @@ void facend_hatch_open(const char *why)
 {
     if (!H.armed || H.state) return;
     H.state = 1; H.t = 0;
-    printf(FH ": opening (%s)\n", why ? why : "");
+    printf(FH ": opening (%s): lift %.1f auth / %d ticks, slide east %.2f auth / %d ticks, settle %d ticks\n", why ? why : "",
+           FACEND_HATCH_LIFT, FACEND_HATCH_LIFT_TICKS, FACEND_HATCH_TILE, FACEND_HATCH_SLIDE_TICKS, FACEND_HATCH_SETTLE_TICKS);
 }
+static f32 sm(f32 u) { if (u <= 0.0f) return 0.0f; if (u >= 1.0f) return 1.0f; return u * u * (3.0f - 2.0f * u); }
 void facend_hatch_tick(s32 dt)
 {
-    f32 u;
+    s32 t;
     if (!H.armed || H.state != 1 || dt <= 0) return;
     H.t += dt;
-    u = (f32)H.t / FACEND_HATCH_OPEN_TICKS;
-    if (u >= 1.0f) { u = 1.0f; H.state = 2; printf(FH ": open (%.0f deg), stays open\n", FACEND_HATCH_OPEN_DEG); }
-    u = 1.0f - (1.0f - u) * (1.0f - u) * (1.0f - u);   /* ease out: a heavy lid thrown up */
-    H.ang = FACEND_HATCH_OPEN_DEG * u;
+    t = H.t;
+    if (t >= FACEND_HATCH_OPEN_TICKS) { t = FACEND_HATCH_OPEN_TICKS; H.state = 2; }
+    H.frac = (f32)t / FACEND_HATCH_OPEN_TICKS;
+    H.slide = sm((f32)(t - FACEND_HATCH_LIFT_TICKS) / FACEND_HATCH_SLIDE_TICKS);
+    H.dx = FACEND_HATCH_TILE * H.slide;
+    if (t <= FACEND_HATCH_LIFT_TICKS) H.dy = FACEND_HATCH_LIFT * sm((f32)t / FACEND_HATCH_LIFT_TICKS);
+    else if (t <= FACEND_HATCH_LIFT_TICKS + FACEND_HATCH_SLIDE_TICKS) H.dy = FACEND_HATCH_LIFT;
+    else H.dy = FACEND_HATCH_LIFT * (1.0f - sm((f32)(t - FACEND_HATCH_LIFT_TICKS - FACEND_HATCH_SLIDE_TICKS) / FACEND_HATCH_SETTLE_TICKS));
+    if (H.state == 2) printf(FH ": open - the lid rests on the east tile (%.2f auth east), the vent stays open\n", H.dx);
 }
 
 /* ------------------------------------------------------------------ geometry */
 #define FH_MAXQ 96
-typedef struct { f32 p[4][3]; u8 c[4][3]; u8 inv; } FHQuad;
+typedef struct { f32 p[4][3]; f32 st[4][2]; u8 c[4][3]; u8 inv, mat; } FHQuad;   /* st: texels */
 static FHQuad s_q[FH_MAXQ];
 static s32 s_nq;
 
-static void q4(const f32 a[3], const f32 b[3], const f32 c[3], const f32 d[3], const u8 ca[3], const u8 cb[3])
-{   /* a, b: first edge with colour ca; c, d: second edge with colour cb */
+/* a, b, c, d in order; colour ca on a/b, cb on c/d; texels (s0,t0) at a, (s1,t0) at b, (s1,t1) at c, (s0,t1) at d */
+static void q4(const f32 a[3], const f32 b[3], const f32 c[3], const f32 d[3], const u8 ca[3], const u8 cb[3], s32 mat, f32 s0, f32 s1, f32 t0, f32 t1)
+{
     FHQuad *q;
     if (s_nq >= FH_MAXQ) return;
     q = &s_q[s_nq++];
     memcpy(q->p[0], a, 12); memcpy(q->p[1], b, 12); memcpy(q->p[2], c, 12); memcpy(q->p[3], d, 12);
     memcpy(q->c[0], ca, 3); memcpy(q->c[1], ca, 3); memcpy(q->c[2], cb, 3); memcpy(q->c[3], cb, 3);
-    q->inv = 0;
+    q->st[0][0] = s0; q->st[0][1] = t0; q->st[1][0] = s1; q->st[1][1] = t0; q->st[2][0] = s1; q->st[2][1] = t1; q->st[3][0] = s0; q->st[3][1] = t1;
+    q->inv = 0; q->mat = (u8)mat;
 }
-static void boxXZ(f32 x0, f32 x1, f32 z0, f32 z1, f32 y, const u8 col[3])
+static void flatXZ(f32 x0, f32 x1, f32 z0, f32 z1, f32 y, const u8 col[3], s32 mat, f32 s0, f32 s1, f32 t0, f32 t1)
 {
     f32 a[3] = { x0, y, z0 }, b[3] = { x1, y, z0 }, c[3] = { x1, y, z1 }, d[3] = { x0, y, z1 };
-    q4(a, b, c, d, col, col);
+    q4(a, b, c, d, col, col, mat, s0, s1, t0, t1);
 }
 static void shade(u8 o[3], const u8 a[3], const u8 b[3], f32 u)
 {
@@ -123,119 +156,82 @@ static void shade(u8 o[3], const u8 a[3], const u8 b[3], f32 u)
     for (i = 0; i < 3; i++) o[i] = (u8)(a[i] + (b[i] - a[i]) * u + 0.5f);
 }
 
-/* the lid: a plate on the hinge (north edge), rotated by ang about the hinge line */
-static void lidPt(f32 x, f32 dz, f32 dy, f32 hz, f32 hy, f32 ca, f32 sa, f32 o[3])
-{
-    o[0] = x;
-    o[1] = hy - dz * sa + dy * ca;
-    o[2] = hz + dz * ca - dy * sa;
-}
+/* the lid: a grille plate the size of the opening (minus the gap), offset (dx, dy) from closed */
 static void buildLid(void)
 {
-    static const u8 top[3] = { 132, 138, 140 }, slat[3] = { 64, 68, 72 }, under[3] = { 52, 54, 57 }, edge[3] = { 92, 96, 100 };
-    f32 L = FACEND_HATCH_HALF + FACEND_HATCH_FRAME * 0.5f, th = 0.9f;
-    f32 hz = H.cz + L, hy = H.fy + FH_LIFT, a = H.ang * 0.0174533f, ca = cosf(a), sa = sinf(a);
-    f32 x0 = H.cx - L, x1 = H.cx + L, P[8][3];
-    s32 k;
-    /* corners: dz in [-2L, 0], dy in [0, th] */
-    lidPt(x0, -2 * L, th, hz, hy, ca, sa, P[0]); lidPt(x1, -2 * L, th, hz, hy, ca, sa, P[1]);
-    lidPt(x1, 0, th, hz, hy, ca, sa, P[2]);      lidPt(x0, 0, th, hz, hy, ca, sa, P[3]);
-    lidPt(x0, -2 * L, 0, hz, hy, ca, sa, P[4]);  lidPt(x1, -2 * L, 0, hz, hy, ca, sa, P[5]);
-    lidPt(x1, 0, 0, hz, hy, ca, sa, P[6]);       lidPt(x0, 0, 0, hz, hy, ca, sa, P[7]);
-    q4(P[0], P[1], P[2], P[3], top, top);        /* top */
-    q4(P[4], P[5], P[6], P[7], under, under);    /* underside */
-    q4(P[0], P[1], P[5], P[4], edge, edge);      /* free edge */
-    q4(P[3], P[0], P[4], P[7], edge, edge);
-    q4(P[1], P[2], P[6], P[5], edge, edge);
-    for (k = 0; k < 6; k++) {   /* six vent slats across the top (dark, a hair proud of it) */
-        f32 d0 = -2 * L + 2 * L * (k + 0.85f) / 6.6f, d1 = d0 + 2 * L * 0.075f, A[3], B[3], C[3], D[3];
-        lidPt(x0 + 1.4f, d0, th + 0.08f, hz, hy, ca, sa, A); lidPt(x1 - 1.4f, d0, th + 0.08f, hz, hy, ca, sa, B);
-        lidPt(x1 - 1.4f, d1, th + 0.08f, hz, hy, ca, sa, C); lidPt(x0 + 1.4f, d1, th + 0.08f, hz, hy, ca, sa, D);
-        q4(A, B, C, D, slat, slat);
-    }
-    {   /* two hinge knuckles */
-        f32 A[3], B[3], C[3], D[3];
-        for (k = 0; k < 2; k++) {
-            f32 xa = k ? x1 - 5.0f : x0 + 2.0f, xb = xa + 3.0f;
-            A[0] = xa; A[1] = hy + 0.05f; A[2] = hz + 0.9f; B[0] = xb; B[1] = A[1]; B[2] = A[2];
-            C[0] = xb; C[1] = hy + 1.3f; C[2] = hz + 0.9f; D[0] = xa; D[1] = C[1]; D[2] = C[2];
-            q4(A, B, C, D, slat, slat);
-        }
-    }
+    static const u8 top[3] = { 200, 204, 206 }, under[3] = { 70, 72, 76 }, edge[3] = { 150, 154, 158 };
+    f32 L = FACEND_HATCH_HALF - FH_GAP, x0 = H.cx + H.dx - L, x1 = H.cx + H.dx + L, z0 = H.cz - L, z1 = H.cz + L;
+    f32 yb = H.fy + FH_LIFT + H.dy, yt = yb + FH_TH, eT = FH_TH / (2 * L) * 64.0f;
+    f32 A[3], B[3], C[3], D[3];
+    flatXZ(x0, x1, z1, z0, yt, top, FHM_GRILLE, 0.0f, 64.0f, 0.0f, 64.0f);         /* top: 2 x 2 grille repeats, slats across x */
+    flatXZ(x0, x1, z0, z1, yb, under, FHM_PANEL, 0.0f, 64.0f, 0.0f, 64.0f);         /* underside */
+#define E4(ax, az, bx, bz) do { A[0] = ax; A[1] = yt; A[2] = az; B[0] = bx; B[1] = yt; B[2] = bz; C[0] = bx; C[1] = yb; C[2] = bz; D[0] = ax; D[1] = yb; D[2] = az; \
+        q4(A, B, C, D, edge, edge, FHM_LIPTEX, 0.0f, 64.0f, 0.0f, eT); } while (0)
+    E4(x0, z0, x1, z0); E4(x1, z0, x1, z1); E4(x1, z1, x0, z1); E4(x0, z1, x0, z0);
+#undef E4
 }
-static void buildFrame(void)
+/* the lip: a thin steel strip on the floor just inside the opening (the shaft walls' top edge), flush with the grout */
+static void buildLip(void)
 {
-    static const u8 fr[3] = { 84, 88, 93 };
-    f32 h = FACEND_HATCH_HALF, w = FACEND_HATCH_FRAME, y = H.fy + FH_LIFT * 0.6f;
-    boxXZ(H.cx - h - w, H.cx + h + w, H.cz + h, H.cz + h + w, y, fr);   /* north */
-    boxXZ(H.cx - h - w, H.cx + h + w, H.cz - h - w, H.cz - h, y, fr);   /* south */
-    boxXZ(H.cx - h - w, H.cx - h, H.cz - h, H.cz + h, y, fr);           /* west */
-    boxXZ(H.cx + h, H.cx + h + w, H.cz - h, H.cz + h, y, fr);           /* east */
+    static const u8 lc[3] = { 150, 152, 156 };
+    f32 h = FACEND_HATCH_HALF, w = FH_LIP, y = H.fy + 0.05f, sT = 64.0f / FACEND_HATCH_TILE, l = w * sT;
+    flatXZ(H.cx - h, H.cx + h, H.cz + h - w, H.cz + h, y, lc, FHM_LIPTEX, 0.0f, 64.0f, 0.0f, l);         /* north */
+    flatXZ(H.cx - h, H.cx + h, H.cz - h, H.cz - h + w, y, lc, FHM_LIPTEX, 0.0f, 64.0f, 0.0f, l);         /* south */
+    flatXZ(H.cx - h, H.cx - h + w, H.cz - h + w, H.cz + h - w, y, lc, FHM_LIPTEX, 0.0f, l, 0.0f, 64.0f); /* west */
+    flatXZ(H.cx + h - w, H.cx + h, H.cz - h + w, H.cz + h - w, y, lc, FHM_LIPTEX, 0.0f, l, 0.0f, 64.0f); /* east */
 }
 static void buildShaft(void)
 {
-    static const u8 top[3] = { 112, 117, 122 }, bot[3] = { 16, 17, 20 }, floorC[3] = { 9, 10, 12 }, duct[3] = { 3, 3, 4 };
-    f32 h = FACEND_HATCH_HALF, y0 = H.fy, y1 = H.fy - FACEND_HATCH_DEPTH;
+    static const u8 top[3] = { 190, 194, 198 }, bot[3] = { 46, 48, 54 }, floorC[3] = { 40, 42, 46 };
+    f32 h = FACEND_HATCH_HALF, y0 = H.fy, y1 = H.fy - FACEND_HATCH_DEPTH, ym = y0 - FACEND_HATCH_TILE;   /* one square X panel, then plain panel */
     f32 cx[4][2] = { { -h, -h }, { -h, h }, { h, h }, { h, -h } };   /* wall corner pairs (x, z offsets): W, N, E, S */
-    s32 w, b, nb = 6;
+    f32 tLow = (ym - y1) / FACEND_HATCH_TILE * 64.0f;
+    s32 w;
     for (w = 0; w < 4; w++) {
         s32 n = (w + 1) & 3;
-        for (b = 0; b < nb; b++) {   /* bands: ribbed panels, darker every other band, fading down */
-            f32 ya = y0 - (y0 - y1) * b / nb, yb = y0 - (y0 - y1) * (b + 1) / nb, A[3], B[3], C[3], D[3];
-            u8 ca[3], cb[3];
-            f32 k = (b & 1) ? 0.82f : 1.0f, ua = (f32)b / nb, ub = (f32)(b + 1) / nb;
-            shade(ca, top, bot, ua); shade(cb, top, bot, ub);
-            ca[0] = (u8)(ca[0] * k); ca[1] = (u8)(ca[1] * k); ca[2] = (u8)(ca[2] * k);
-            cb[0] = (u8)(cb[0] * k); cb[1] = (u8)(cb[1] * k); cb[2] = (u8)(cb[2] * k);
-            if (w == 1 || w == 3) { ca[0] = (u8)(ca[0] * 0.9f); cb[0] = (u8)(cb[0] * 0.9f); ca[1] = (u8)(ca[1] * 0.9f); cb[1] = (u8)(cb[1] * 0.9f); ca[2] = (u8)(ca[2] * 0.9f); cb[2] = (u8)(cb[2] * 0.9f); }
-            A[0] = H.cx + cx[w][0]; A[1] = ya; A[2] = H.cz + cx[w][1];
-            B[0] = H.cx + cx[n][0]; B[1] = ya; B[2] = H.cz + cx[n][1];
-            C[0] = B[0]; C[1] = yb; C[2] = B[2];
-            D[0] = A[0]; D[1] = yb; D[2] = A[2];
-            q4(A, B, C, D, ca, cb);
-        }
+        f32 A[3], B[3], C[3], D[3], side = (w == 1 || w == 3) ? 0.88f : 1.0f;
+        u8 ca[3], cm[3], cb[3];
+        shade(ca, top, bot, 0.0f); shade(cm, top, bot, FACEND_HATCH_TILE / FACEND_HATCH_DEPTH); shade(cb, top, bot, 1.0f);
+        { s32 i; for (i = 0; i < 3; i++) { ca[i] = (u8)(ca[i] * side); cm[i] = (u8)(cm[i] * side); cb[i] = (u8)(cb[i] * side); } }
+        A[0] = H.cx + cx[w][0]; A[1] = y0; A[2] = H.cz + cx[w][1];
+        B[0] = H.cx + cx[n][0]; B[1] = y0; B[2] = H.cz + cx[n][1];
+        C[0] = B[0]; C[1] = ym; C[2] = B[2];
+        D[0] = A[0]; D[1] = ym; D[2] = A[2];
+        q4(A, B, C, D, ca, cm, FHM_PANEL_X, 0.0f, 64.0f, 0.0f, 64.0f);
+        A[1] = B[1] = ym; C[1] = D[1] = y1;
+        q4(A, B, C, D, cm, cb, FHM_PANEL, 0.0f, 64.0f, 0.0f, tLow);
     }
-    boxXZ(H.cx - h, H.cx + h, H.cz - h, H.cz + h, y1, floorC);
-    {   /* the duct mouth low in the west wall (the long vent leads west / back into the level, bonus 5.1) */
-        f32 A[3] = { H.cx - h + 0.15f, y1 + 13.0f, H.cz - 7.0f }, B[3] = { H.cx - h + 0.15f, y1 + 13.0f, H.cz + 7.0f };
-        f32 C[3] = { H.cx - h + 0.15f, y1, H.cz + 7.0f }, D[3] = { H.cx - h + 0.15f, y1, H.cz - 7.0f };
-        q4(A, B, C, D, duct, duct);
-    }
-    {   /* a ladder: rungs on the east wall (Alec's way up) */
-        static const u8 rung[3] = { 70, 72, 70 };
-        s32 r;
-        for (r = 1; r <= 5; r++) {
-            f32 y = y0 - 7.5f * r, A[3] = { H.cx + h - 0.6f, y, H.cz - 4.0f }, B[3] = { H.cx + h - 0.6f, y, H.cz + 4.0f };
-            f32 C[3] = { H.cx + h - 0.6f, y - 0.8f, H.cz + 4.0f }, D[3] = { H.cx + h - 0.6f, y - 0.8f, H.cz - 4.0f };
-            q4(A, B, C, D, rung, rung);
-        }
-    }
+    flatXZ(H.cx - h, H.cx + h, H.cz - h, H.cz + h, y1, floorC, FHM_PANEL, 0.0f, 64.0f, 0.0f, 64.0f);
 }
 static void buildPunch(void)
 {
     static const u8 k0[3] = { 0, 0, 0 };
     f32 h = FACEND_HATCH_HALF;
-    boxXZ(H.cx - h, H.cx + h, H.cz - h, H.cz + h, H.fy + FH_PUNCH, k0);
+    flatXZ(H.cx - h, H.cx + h, H.cz - h, H.cz + h, H.fy + FH_PUNCH, k0, FHM_SHADE, 0, 0, 0, 0);
     s_q[s_nq - 1].inv = 1;
 }
 
-static Gfx *emit(Gfx *gdl, s32 from, s32 to, const f32 o[3], f32 k)
+static s16 s16c(f32 v) { if (v > 32767.0f) v = 32767.0f; if (v < -32768.0f) v = -32768.0f; return (s16)(v + (v >= 0 ? 0.5f : -0.5f)); }
+static Gfx *emit(Gfx *gdl, s32 from, s32 to, const f32 o[3], f32 k, s32 mat, s32 inv)
 {
     s32 i = from;
     while (i < to) {
-        s32 n = to - i > 4 ? 4 : to - i, j, v;
-        Vtx *vt = dynAllocateVertices(n * 4);
-        if (!vt) break;
+        s32 idx[4], n = 0, j, v, m;
+        Vtx *vt;
+        for (; i < to && n < 4; i++) if (s_q[i].mat == mat && s_q[i].inv == inv) idx[n++] = i;
+        if (!n) break;
+        if (!(vt = dynAllocateVertices(n * 4))) break;
         for (j = 0; j < n; j++) for (v = 0; v < 4; v++) {
             Vtx *q = &vt[j * 4 + v];
+            const FHQuad *s = &s_q[idx[j]];
             s32 a;
-            for (a = 0; a < 3; a++) q->v.ob[a] = (s16)((s_q[i + j].p[v][a] * k - o[a]) * FH_FXS + (s_q[i + j].p[v][a] * k - o[a] >= 0 ? 0.5f : -0.5f));
-            q->v.flag = 0; q->v.tc[0] = q->v.tc[1] = 0;
-            q->v.cn[0] = s_q[i + j].c[v][0]; q->v.cn[1] = s_q[i + j].c[v][1]; q->v.cn[2] = s_q[i + j].c[v][2]; q->v.cn[3] = 0xff;
+            for (a = 0; a < 3; a++) q->v.ob[a] = s16c((s->p[v][a] * k - o[a]) * FH_FXS);
+            q->v.flag = 0;
+            q->v.tc[0] = s16c(s->st[v][0] * 32.0f); q->v.tc[1] = s16c(s->st[v][1] * 32.0f);
+            q->v.cn[0] = s->c[v][0]; q->v.cn[1] = s->c[v][1]; q->v.cn[2] = s->c[v][2]; q->v.cn[3] = 0xff;
         }
         gSPVertex(gdl++, osVirtualToPhysical(vt), n * 4, 0);
-        for (j = 0; j < n; j++) gSP2Triangles(gdl++, j * 4, j * 4 + 1, j * 4 + 2, 0, j * 4, j * 4 + 2, j * 4 + 3, 0);
-        i += n;
+        for (m = 0; m < n; m++) gSP2Triangles(gdl++, m * 4, m * 4 + 1, m * 4 + 2, 0, m * 4, m * 4 + 2, m * 4 + 3, 0);
     }
     return gdl;
 }
@@ -243,43 +239,65 @@ static Gfx *emit(Gfx *gdl, s32 from, s32 to, const f32 o[3], f32 k)
 Gfx *portArkRoomPreDraw(Gfx *gdl, s32 room)
 {
     f32 o[3], k, mf[4][4];
-    s32 i, j, nOpa, nInv;
+    s32 i, j, mat;
     Mtx *m;
     if (!H.armed || room != FACEND_ROOM_HATCH || !findFloor()) return gdl;
     k = get_room_data_float2() * get_room_data_float1();   /* auth -> BG */
     if (k <= 0.0f) return gdl;
     o[0] = ptr_bgdata_room_fileposition_list[room].pos.x; o[1] = ptr_bgdata_room_fileposition_list[room].pos.y; o[2] = ptr_bgdata_room_fileposition_list[room].pos.z;
     s_nq = 0;
-    if (H.state) buildShaft();
-    buildFrame();
+    if (H.state) { buildShaft(); buildLip(); }
     buildLid();
-    nOpa = s_nq;
     if (H.state) buildPunch();
-    nInv = s_nq - nOpa;
     if (!(m = dynAllocateMatrix())) return gdl;
     for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) mf[i][j] = i == j ? 1.0f : 0.0f;
     mf[0][0] = mf[1][1] = mf[2][2] = 1.0f / FH_FXS;
     matrix_4x4_f32_to_s32(mf, (s32 (*)[4])m);
     gdl = applyRoomMatrixToDisplayList(gdl, room);
     gSPMatrix(gdl++, osVirtualToPhysical(m), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
-    gDPPipeSync(gdl++);
-    gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
-    gSPClearGeometryMode(gdl++, G_LIGHTING | G_TEXTURE_GEN | G_CULL_BOTH);
-    gSPSetGeometryMode(gdl++, G_SHADE | G_SHADING_SMOOTH | G_ZBUFFER);
-    gDPSetCycleType(gdl++, G_CYC_1CYCLE);
-    gDPSetCombineMode(gdl++, G_CC_SHADE, G_CC_SHADE);
-    gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
-    gdl = emit(gdl, 0, nOpa, o, k);
-    if (nInv > 0) {   /* depth only: keeps room 60's floor out of the opening */
+    for (mat = FHM_N - 1; mat >= 0; mat--) {   /* textured materials first, then the plain shade quads */
+        for (i = 0; i < s_nq; i++) if (s_q[i].mat == mat && !s_q[i].inv) break;
+        if (i >= s_nq) continue;
         gDPPipeSync(gdl++);
+        if (mat != FHM_SHADE) {
+            if (!s_texLod[mat]) {   /* load it now and take its mip levels: a CI texture's palette sits after all of them */
+                struct tex *t;
+                if ((u32)s_tex[mat].index < NUM_TEXTURES) texLoad((s32 *)&s_tex[mat], NULL);
+                t = texFindInPool(kTexId[mat], NULL);
+                if (t && t->maxlod > 1) s_tex[mat].level = (u8)t->maxlod;
+                s_texLod[mat] = 1;
+                printf(FH ": texture %d: %s, %dx%d fmt %d depth %d, %d mip levels\n", kTexId[mat], t ? "in the stage pool" : "NOT in the pool",
+                       t ? t->width : 0, t ? t->height : 0, t ? (s32)t->gbiformat : -1, t ? (s32)t->depth : -1, t ? (s32)t->maxlod : 0);
+            }
+            texSelect(&gdl, &s_tex[mat], 1, 1, 0);   /* 1-cycle, G_RM_AA_ZB_OPA_SURF, the stock ROM texture */
+            gDPSetCombineLERP(gdl++, TEXEL0, 0, SHADE, 0, 0, 0, 0, SHADE, TEXEL0, 0, SHADE, 0, 0, 0, 0, SHADE);
+            gDPSetTextureFilter(gdl++, G_TF_BILERP);
+            gDPSetTexturePersp(gdl++, G_TP_PERSP);
+        } else {
+            gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
+            gDPSetCycleType(gdl++, G_CYC_1CYCLE);
+            gDPSetCombineMode(gdl++, G_CC_SHADE, G_CC_SHADE);
+            gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
+        }
+        gSPClearGeometryMode(gdl++, G_LIGHTING | G_TEXTURE_GEN | G_CULL_BOTH | G_FOG);
+        gSPSetGeometryMode(gdl++, G_SHADE | G_SHADING_SMOOTH | G_ZBUFFER);
+        gdl = emit(gdl, 0, s_nq, o, k, mat, 0);
+    }
+    for (i = 0; i < s_nq; i++) if (s_q[i].inv) break;
+    if (i < s_nq) {   /* depth only: keeps room 60's floor out of the opening */
+        gDPPipeSync(gdl++);
+        gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
+        gDPSetCombineMode(gdl++, G_CC_SHADE, G_CC_SHADE);
         gDPSetRenderMode(gdl++,
             Z_CMP | Z_UPD | IM_RD | CVG_DST_FULL | ZMODE_OPA | FORCE_BL | GBL_c1(G_BL_CLR_IN, G_BL_0, G_BL_CLR_MEM, G_BL_1MA),
             Z_CMP | Z_UPD | IM_RD | CVG_DST_FULL | ZMODE_OPA | FORCE_BL | GBL_c2(G_BL_CLR_IN, G_BL_0, G_BL_CLR_MEM, G_BL_1MA));
-        gdl = emit(gdl, nOpa, s_nq, o, k);
+        gdl = emit(gdl, 0, s_nq, o, k, FHM_SHADE, 1);
     }
     gDPPipeSync(gdl++);
+    gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
     gSPSetGeometryMode(gdl++, G_CULL_BACK);
     gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
+    if (!H.logged) { H.logged = 1; printf(FH ": first draw: %d quads, textures %d/%d/%d/%d via texSelect\n", s_nq, kTexId[1], kTexId[2], kTexId[3], kTexId[4]); }
     H.draws++;
     return gdl;
 }

@@ -189,12 +189,12 @@ s32 facend_state_text(char *buf, s32 cap)
 {
     s32 n;
     if (!buf || cap <= 0) return 0;
-    n = snprintf(buf, cap, "facend sm: phase %s (%d ticks), hatch zone %d, roles alec %d ouru %d sci %d r65 %d/%d glass %d storm %d, resets %d, hatch %d/%.0f",
+    n = snprintf(buf, cap, "facend sm: phase %s (%d ticks), hatch zone %d, roles alec %d ouru %d sci %d r65 %d/%d glass %d storm %d, resets %d, hatch %d/%.2f",
                  facend_phase_name(F.phase), F.phaseT, F.hatchZone,
                  peekNum(FACEND_ROLE_ALEC), peekNum(FACEND_ROLE_OURUMOV), peekNum(FACEND_ROLE_SCIENTIST),
                  peekNum(FACEND_ROLE_R65_GUARD_A), peekNum(FACEND_ROLE_R65_GUARD_B),
                  peekCount(FACEND_ROLE_GLASS_0, FACEND_ROLE_GLASS_LAST), peekCount(FACEND_ROLE_STORM_0, FACEND_ROLE_STORM_LAST), s_resets,
-                 facend_hatch_state(), (double)facend_hatch_angle());
+                 facend_hatch_state(), (double)facend_hatch_open_frac());
     return n > 0 ? n : 0;
 }
 /* bindings held (validated) - for the restart check */

@@ -324,6 +324,8 @@ extern void portAnimBondHeliCabinInit(void);
 extern struct ModelAnimation port_anim_natalya_heli_pilot, port_anim_natalya_heli_look;
 extern void portAnimNatalyaHeliPilotInit(void);
 extern void portAnimNatalyaHeliLookInit(void);
+extern struct ModelAnimation port_anim_alec_vent_climb;
+extern void portAnimAlecVentClimbInit(void);
 extern const short port_anim_guard_flashlight_up_ray[163][6];
 extern const short port_anim_guard_locker_open_door_cdeg[72];
 extern const short port_anim_guard_smoke_lean_thermos[256][3];
@@ -536,6 +538,7 @@ static void init_all_deaths(void)
     portAnimBondHeliCabinInit();
     portAnimNatalyaHeliPilotInit();
     portAnimNatalyaHeliLookInit();
+    portAnimAlecVentClimbInit();
 }
 
 struct ModelAnimation *portAnimExtAnim(s32 id)
@@ -704,6 +707,8 @@ struct ModelAnimation *portAnimExtAnim(s32 id)
         return &port_anim_natalya_heli_pilot;
     case PORT_ANIMEXT_NATALYA_HELI_LOOK:
         return &port_anim_natalya_heli_look;
+    case PORT_ANIMEXT_ALEC_VENT_CLIMB:
+        return &port_anim_alec_vent_climb;
     default:
         return NULL;
     }

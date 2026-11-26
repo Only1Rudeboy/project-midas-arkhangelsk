@@ -5,9 +5,14 @@
 #include <ultra64.h>
 struct ChrRecord;
 
-/* Alec's climb out of the vent. The approved Blender climb replaces this one line (its id in port_animext.h). */
-#define FACEND_ALEC_CLIMB_ANIM      PORT_ANIMEXT_GUARD_WATER_CLIMB_OUT
-#define FACEND_ALEC_CLIMB_LIFT_RAW  850.0f   /* the clip's ledge above its origin (raw model units) */
+/* Alec's climb out of the vent: the box-authored clip (ark/anim_pipeline/src_anims/gen_alec_vent_climb.py,
+ * Blender 5.3 round trip): rise in the shaft, palms on the north / south rim, push up, right knee onto the west
+ * tile, left leg out, stand at the stock idle (pelvis 1083). Origin = the shaft bottom, the rim 1300 raw above. */
+#define FACEND_ALEC_CLIMB_ANIM      PORT_ANIMEXT_ALEC_VENT_CLIMB
+#define FACEND_ALEC_CLIMB_LIFT_RAW  1300.0f  /* the clip's rim (room-60 floor) above its origin (raw model units) */
+#define FACEND_ALEC_CLIMB_START     0.60f    /* hatch slide progress at which Alec starts up (his head clears the floor ~8 ticks later, the lid is clear by then) */
+#define FACEND_ALEC_HOLD_DROP       7.0f     /* auth: extra depth while he waits under the closed grate (gun muzzle below it) */
+#define FACEND_ALEC_HOLD_RAMP       16       /* ticks: eased back to the clip origin at the climb start */
 #define FACEND_ALEC_CLIMB_SPEED     0.5f     /* stock speed for the ext anims */
 
 /* Alec's English lines (runtime subtitles, not a text bank) */

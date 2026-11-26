@@ -4,7 +4,7 @@
  *     alec and put to sleep there (no tank-hall Alec in the film flow); the lab scientist of room 62 is bound as
  *     role scientist; the two stock guards standing on the hatch spot in room 60 (Facility chrs 0x0c / 0x15 on
  *     pads 283 / 292) are cleared - the film corridor is empty. The hatch is drawn closed.
- *   Bond reaches room 60: the lid swings open (stays open); at 60 deg Alec is moved into the shaft and climbs out
+ *   Alec waits in the shaft from ark_finale on (clip frame 0 held). Bond reaches room 60: the lid lifts and slides aside onto the next tile (stays open); Alec climbs out
  *     with FACEND_ALEC_CLIMB_ANIM (his ground held at the clip's origin under the floor), then gets his PP7.
  *   ALEC_LAB_SCIENTIST: Alec runs to door 61/62, opens it, steps into the doorway and fires at the scientist
  *     (kneel fire at TARGET_CHR; his first round there is lethal). What-If: the scientist already dead (Bond) ->
@@ -96,7 +96,7 @@ static const char *const kStage[] = { "none", "parked", "climb", "out", "run_doo
 static struct {
     s32 armed, guardsCleared, stage, stT, repath;
     AIRecord *alecAi0; s32 alecFlags0;
-    s32 climbing, climbDone, climbTicks, climbDur, climbPlaced, climbRepins; f32 climbGround, climbFloor;   /* world */
+    s32 climbing, climbDone, climbTicks, climbDur, climbPlaced, climbRepins, held, heldTicks, heldRepins; f32 climbGround, climbFloor;   /* world */
     s32 sciByAlec, sciDeadLogged, sciByOther, beatLine, labAssist, labForced, doorOpened, pendingSkip;
     s32 waitReached, waitTicks, handedBack, firedCalls, firedOther;
     DoorRecord *door6162;
@@ -201,6 +201,7 @@ static void bindScientist(void)
     else printf(P1 ": no live scientist in room 62 - the lab beat will take the What-If path\n");
     (void)s;
 }
+static s32 parkInShaft(ChrRecord *a);
 void facend_p1_arm(void)
 {
     ChrRecord *a = chrFindByLiteralId(P1_ALEC_CHR);
@@ -213,7 +214,8 @@ void facend_p1_arm(void)
         setAi(a, kP1Sleep);
         standStill(a);
         a->chrflags |= CHRFLAG_INVINCIBLE;
-        stage(AL_PARKED, "asleep in the tank hall until the vent scene");
+        stage(AL_PARKED, "waiting in the room-60 vent shaft");
+        parkInShaft(a);
     } else printf(P1 ": stock Alec 0x%x not live - no vent scene\n", P1_ALEC_CHR);
     Q.armed = 1;
     facend_p2_arm();   /* package 2: the room-65 guards nearsighted, the seal owned by the film flow */
@@ -222,43 +224,58 @@ void facend_p1_arm(void)
 /* ------------------------------------------------------------------ the climb */
 f32 portArkFinaleChrGround(ChrRecord *chr, f32 ground)
 {
-    if (!Q.climbing || !chr || !Q.armed) return ground;
+    f32 drop = 0.0f;
+    if (!(Q.climbing || Q.held) || !chr || !Q.armed) return ground;
     if (chr != facend_role_chr(FACEND_ROLE_ALEC)) return ground;
-    return Q.climbGround;
+    /* while he waits under the closed grate he sits FACEND_ALEC_HOLD_DROP deeper (his raised PP7 stays under it);
+     * the first FACEND_ALEC_HOLD_RAMP ticks of the climb ease him back onto the clip's origin (no pop) */
+    if (Q.held) drop = FACEND_ALEC_HOLD_DROP;
+    else if (Q.climbTicks < FACEND_ALEC_HOLD_RAMP) { f32 u = (f32)Q.climbTicks / FACEND_ALEC_HOLD_RAMP; drop = FACEND_ALEC_HOLD_DROP * (1.0f - u * u * (3.0f - 2.0f * u)); }
+    return Q.climbGround - drop * sc();
 }
 static f32 animUnit(ChrRecord *c) { f32 u = c->model ? c->model->scale * c->model->anim_translation_scale : 0.0f; return u > 0.0f ? u : 0.1f; }
-static void startClimb(ChrRecord *a)
+/* GM-6 (Rudi: "Alec soll bereits im Schacht gespawnt werden"): Alec waits in the shaft from ark_finale on, frozen
+ * in the clip's first pose (head 6 cm under the closed grate, the shaft is not drawn while it is closed), so he
+ * is there the instant the lid slides aside - no pop-in. The clip then plays from that same frame. */
+static void setClipFrame0(ChrRecord *a, ModelAnimation *anim, f32 speed)
+{
+    chrStopFiring(a);
+    modelSetAnimation(a->model, anim, 0, 0.0f, speed, 0.0f);
+    portAnimExtStartLoop(a->model, anim);
+    a->chrflags &= ~CHRFLAG_02000000;
+    a->actiontype = ACT_ANIM;
+    a->act_anim.unk02c = 0; a->act_anim.holdLastFrame = 1; a->act_anim.playSfx = 0; a->act_anim.idleOnEnd = 0; a->act_anim.noTranslate = 0;
+    a->sleep = 0;
+}
+static s32 parkInShaft(ChrRecord *a)
 {
     f32 cx, cy, cz, fy = 0;
     ModelAnimation *anim = portAnimExtAnim(FACEND_ALEC_CLIMB_ANIM);
-    StandTile *t;
-    if (!facend_hatch_centre(&cx, &cy, &cz)) { printf(P1 ": no hatch floor - Alec climb skipped\n"); stage(AL_OUT, "no hatch"); Q.climbDone = 1; return; }
-    /* a little back from the middle (east, the ladder side): the clip carries him forward onto the west lip */
-    if (!placeChr(a, cx + 4.0f, cy, cz)) { printf(P1 ": Alec could not be placed in the hatch\n"); stage(AL_OUT, "no place"); Q.climbDone = 1; return; }
-    t = tileAt(cx, cy, cz, &fy);
-    (void)t;
+    if (!a || !a->model || !facend_hatch_centre(&cx, &cy, &cz)) return 0;
+    /* the shaft centre: the clip's palms reach the north / south rims, its knee and feet the west tile */
+    if (!placeChr(a, cx, cy, cz)) { printf(P1 ": Alec could not be placed in the shaft (retry)\n"); return 0; }
+    tileAt(cx, cy, cz, &fy);
     setsubroty(a->model, atan2f(-1.0f, 0.0f));   /* facing -x: room 61 / the lab */
     Q.climbGround = fy - FACEND_ALEC_CLIMB_LIFT_RAW * animUnit(a);
     Q.climbFloor = fy;
-    Q.climbing = 1; Q.climbTicks = 0;
-    if (!Q.climbPlaced) {   /* tick 1: placed (standing, the ground already held low); tick 2: the clip starts from there */
-        Q.climbPlaced = 1;
-        printf(P1 ": Alec placed in the shaft, climb starts next tick\n");
-        return;
-    }
+    Q.held = 1; Q.heldTicks = 0; Q.climbPlaced = 1;
+    if (anim) setClipFrame0(a, anim, 0.0f);
+    printf(P1 ": Alec waits in the shaft at %.1f %.1f (floor %.2f), clip %d frame 0 held, ground %.2f below the floor\n",
+           cx, cz, cy, FACEND_ALEC_CLIMB_ANIM, (fy - Q.climbGround) / sc());
+    return 1;
+}
+static void startClimb(ChrRecord *a)
+{
+    ModelAnimation *anim = portAnimExtAnim(FACEND_ALEC_CLIMB_ANIM);
+    if (!Q.climbPlaced && !parkInShaft(a)) { printf(P1 ": no hatch floor - Alec climb skipped\n"); stage(AL_OUT, "no hatch"); Q.climbDone = 1; return; }
+    Q.climbing = 1; Q.held = 0; Q.climbTicks = 0;
     if (anim) {
-        chrStopFiring(a);
-        modelSetAnimation(a->model, anim, 0, 0.0f, FACEND_ALEC_CLIMB_SPEED, 0.0f);
-        portAnimExtStartLoop(a->model, anim);
-        a->chrflags &= ~CHRFLAG_02000000;
-        a->actiontype = ACT_ANIM;
-        a->act_anim.unk02c = 0; a->act_anim.holdLastFrame = 1; a->act_anim.playSfx = 0; a->act_anim.idleOnEnd = 0; a->act_anim.noTranslate = 0;
-        a->sleep = 0;
+        setClipFrame0(a, anim, FACEND_ALEC_CLIMB_SPEED);   /* the same frame he was held in: no pop */
         Q.climbDur = (s32)((anim->unk04 - 1) / FACEND_ALEC_CLIMB_SPEED + 0.999f);
     } else Q.climbDur = 90;
-    printf(P1 ": Alec in the shaft at %.1f %.1f (floor %.2f), climb anim %s (id %d, %d ticks), ground %.2f below the floor\n",
-           cx + 4.0f, cz, cy, anim ? "on" : "MISSING (lift only)", FACEND_ALEC_CLIMB_ANIM, Q.climbDur, (fy - Q.climbGround) / sc());
-    stage(AL_CLIMB, "hatch open");
+    printf(P1 ": Alec climb anim %s (id %d, %d ticks) after %d ticks in the shaft, ground %.2f below the floor, prop y %.2f\n", anim ? "on" : "MISSING (lift only)",
+           FACEND_ALEC_CLIMB_ANIM, Q.climbDur, Q.heldTicks, (Q.climbFloor - Q.climbGround) / sc(), a->prop->pos.y / sc());
+    stage(AL_CLIMB, "hatch sliding clear");
 }
 static void endClimb(ChrRecord *a, const char *why)
 {
@@ -288,33 +305,30 @@ void facend_p1_tick_hatch(s32 dt)
     a = alecC();
     switch (Q.stage) {
     case AL_PARKED:
-        if (Q.climbPlaced && a) {   /* placed last tick: start the clip (startClimb's second half) */
-            ModelAnimation *an = portAnimExtAnim(FACEND_ALEC_CLIMB_ANIM);
-            if (an) {
-                chrStopFiring(a);
-                modelSetAnimation(a->model, an, 0, 0.0f, FACEND_ALEC_CLIMB_SPEED, 0.0f);
-                portAnimExtStartLoop(a->model, an);
-                a->chrflags &= ~CHRFLAG_02000000;
-                a->actiontype = ACT_ANIM;
-                a->act_anim.unk02c = 0; a->act_anim.holdLastFrame = 1; a->act_anim.playSfx = 0; a->act_anim.idleOnEnd = 0; a->act_anim.noTranslate = 0;
-                a->sleep = 0;
-                Q.climbDur = (s32)((an->unk04 - 1) / FACEND_ALEC_CLIMB_SPEED + 0.999f);
-            } else Q.climbDur = 90;
-            printf(P1 ": Alec climb anim %s (id %d, %d ticks), ground %.2f below the floor, prop y %.2f\n", an ? "on" : "MISSING (lift only)", FACEND_ALEC_CLIMB_ANIM, Q.climbDur,
-                   (Q.climbFloor - Q.climbGround) / sc(), a->prop->pos.y / sc());
-            stage(AL_CLIMB, "hatch open");
+        if (!a) {
+            if (facend_hatch_state() >= 1 && facend_hatch_slide() >= FACEND_ALEC_CLIMB_START) { printf(P1 ": no live Alec at the hatch - straight on\n"); stage(AL_OUT, "no alec"); Q.climbDone = 1; }
             break;
         }
-        if (facend_hatch_state() >= 1 && facend_hatch_angle() >= 60.0f) {
-            if (a) startClimb(a);
-            else { printf(P1 ": no live Alec at the hatch - straight on\n"); stage(AL_OUT, "no alec"); Q.climbDone = 1; }
+        if (!Q.climbPlaced) parkInShaft(a);
+        else {
+            ModelAnimation *an = portAnimExtAnim(FACEND_ALEC_CLIMB_ANIM);
+            Q.heldTicks += dt;
+            if (a->prop && fabsf(a->prop->pos.y - Q.climbFloor) > 120.0f * sc() && Q.heldRepins < 8) {   /* a stale model root: re-pin into the shaft */
+                Q.heldRepins++;
+                printf(P1 ": held t %d: Alec y %.2f is off the shaft (floor %.2f) - re-pinned (%d)\n", Q.heldTicks, a->prop->pos.y / sc(), Q.climbFloor / sc(), Q.heldRepins);
+                a->prop->pos.y = Q.climbGround + 22.0f * sc();
+                setsuboffset(a->model, &a->prop->pos);
+                a->chrflags |= CHRFLAG_INIT;
+            }
+            if (an && a->model && (objecthandlerGetModelAnim(a->model) != an || a->actiontype != ACT_ANIM)) setClipFrame0(a, an, 0.0f);   /* something took him off the held pose */
         }
+        if (Q.climbPlaced && facend_hatch_state() >= 1 && facend_hatch_slide() >= FACEND_ALEC_CLIMB_START) startClimb(a);
         break;
     case AL_CLIMB: {
         ModelAnimation *anim = portAnimExtAnim(FACEND_ALEC_CLIMB_ANIM);
         s32 on;
         Q.climbTicks += dt;
-        if (!a) { Q.climbing = 0; stage(AL_OUT, "alec lost"); Q.climbDone = 1; break; }
+        if (!a) { Q.climbing = 0; Q.held = 0; stage(AL_OUT, "alec lost"); Q.climbDone = 1; break; }
         on = anim && a->model && objecthandlerGetModelAnim(a->model) == anim && a->actiontype == ACT_ANIM;
         if (a->prop && fabsf(a->prop->pos.y - Q.climbFloor) > 120.0f * sc() && Q.climbRepins < 4) {   /* a stale model root: re-pin into the shaft */
             Q.climbRepins++;

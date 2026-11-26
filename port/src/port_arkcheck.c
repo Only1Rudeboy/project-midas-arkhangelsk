@@ -1954,11 +1954,11 @@ static void finp1Spec(void)
     switch (K.sub) {
     case 0:
         if (K.t < 60) return;
-        lg("finp1: leg %d: level start: machine %s, roles %d, hatch armed %d state %d angle %.0f, legacy %d, resets %d", K.p1Leg + 1, facend_phase_name(facend_phase()),
-           facend_roles_held(), facend_hatch_armed(), facend_hatch_state(), facend_hatch_angle(), portArkFacendPhase(), facend_restart_count());
+        lg("finp1: leg %d: level start: machine %s, roles %d, hatch armed %d state %d open %.2f, legacy %d, resets %d", K.p1Leg + 1, facend_phase_name(facend_phase()),
+           facend_roles_held(), facend_hatch_armed(), facend_hatch_state(), facend_hatch_open_frac(), portArkFacendPhase(), facend_restart_count());
         if (facend_phase() != FACEND_PHASE_IDLE) issue("finp1: leg %d: machine %s at level start, want IDLE", K.p1Leg + 1, facend_phase_name(facend_phase()));
         if (facend_roles_held()) issue("finp1: leg %d: %d role(s) survived the load", K.p1Leg + 1, facend_roles_held());
-        if (facend_hatch_armed() || facend_hatch_state() != 0 || facend_hatch_angle() != 0.0f) issue("finp1: leg %d: hatch not reset (armed %d state %d angle %.0f)", K.p1Leg + 1, facend_hatch_armed(), facend_hatch_state(), facend_hatch_angle());
+        if (facend_hatch_armed() || facend_hatch_state() != 0 || facend_hatch_open_frac() != 0.0f) issue("finp1: leg %d: hatch not reset (armed %d state %d open %.2f)", K.p1Leg + 1, facend_hatch_armed(), facend_hatch_state(), facend_hatch_open_frac());
         if (q.armed || q.alecStage) issue("finp1: leg %d: package-1 state survived the load (armed %d stage %d)", K.p1Leg + 1, q.armed, q.alecStage);
         if (K.p1Leg == 0) K.p1Reset0 = facend_restart_count();
         else if (facend_restart_count() <= K.p1Reset0) issue("finp1: leg %d: no reset since leg 1", K.p1Leg + 1);
@@ -1973,7 +1973,13 @@ static void finp1Spec(void)
         if (!facend_hatch_armed() || facend_hatch_state() != 0) issue("finp1: hatch not armed closed after ark_finale (armed %d state %d)", facend_hatch_armed(), facend_hatch_state());
         if (facend_role_chrnum(FACEND_ROLE_ALEC) < 0) issue("finp1: no Alec role after ark_finale");
         if (facend_role_chrnum(FACEND_ROLE_SCIENTIST) < 0) issue("finp1: no scientist role after ark_finale");
-        if (q.alecRoom == FACEND_ROOM(60) || q.alecRoom == FACEND_ROOM(61)) issue("finp1: Alec already in room %d before the vent scene", q.alecRoom);
+        {   /* GM-6: Alec already waits down in the room-60 shaft (frozen at the climb's first pose) while the grate is closed */
+            f32 hx, hy, hz;
+            if (q.alecRoom != FACEND_ROOM(60)) issue("finp1: Alec in room %d after ark_finale, want waiting in the room-60 shaft", q.alecRoom);
+            else if (facend_hatch_centre(&hx, &hy, &hz) && (q.alecY > hy - 10.0f || fabsf(q.alecX - hx) > 2.0f || fabsf(q.alecZ - hz) > 2.0f))
+                issue("finp1: Alec at %.1f %.1f %.1f, want down in the shaft under %.1f %.1f %.1f", q.alecX, q.alecY, q.alecZ, hx, hy, hz);
+            else lg("finp1: Alec waits in the shaft at %.1f %.1f %.1f (floor %.1f, %.1f below)", q.alecX, q.alecY, q.alecZ, hy, hy - q.alecY);
+        }
         if (K.p1Leg == 1) {   /* What-If 1: Bond was first */
             if (!facend_p1_test_bond_kills_scientist()) issue("finp1: What-If: no scientist to shoot");
             lg("finp1: What-If leg: the scientist is down before Alec is out (sci role %d)", facend_role_chrnum(FACEND_ROLE_SCIENTIST));
@@ -1989,21 +1995,22 @@ static void finp1Spec(void)
         }
         if (K.t > 8 * TPS) { g_PortGotoActive = 0; issue("finp1: Bond did not reach room 60 in 8 s (room %d)", bondRoom()); K.sub = 3; K.t = 0; }
         return;
-    case 3:   /* look down at the vent; the swing; the climb */
-        if (facend_hatch_centre(&cx, &cy, &cz)) face(cx, cy - 6.0f, cz);
+    case 3:   /* look down at the vent; the lift / slide; the climb (GE_ARK_RECVIEW: a flatter view down the corridor to room 61 for the clip) */
+        if (facend_hatch_centre(&cx, &cy, &cz)) { static s32 rv = -1; if (rv < 0) rv = getenv("GE_ARK_RECVIEW") != NULL; if (rv) face(cx - 22.0f, cy + 2.0f, cz); else face(cx, cy - 6.0f, cz); }
         if (facend_hatch_state() >= 1 && !K.p1Mark[1]) p1Mark(1, "hatch opening");
         if (facend_hatch_state() == 2 && !K.p1Mark[2]) { p1Mark(2, "hatch open"); }
         if (q.climbing && !K.p1Mark[3]) p1Mark(3, "Alec climbing");
         if (q.climbing && K.p1Leg == 0 && !shotBusy() && K.midShot < 4 && q.climbTicks >= 50 + K.midShot * 50) { char nm[40]; snprintf(nm, sizeof nm, "finp1_climb_%d", q.climbTicks); K.midShot++; shot(nm);
             lg("finp1: climb t %d: Alec %.1f %.1f %.1f room %d", q.climbTicks, q.alecX, q.alecY, q.alecZ, q.alecRoom); }
         if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) {
+            { static s32 recHold; if (getenv("GE_ARK_RECVIEW") && K.p1Leg == 0 && recHold < 3 * TPS) { recHold++; return; } }   /* clip: Alec walks on down the corridor */
             p1Mark(4, facend_phase_name(facend_phase()));
             if (!K.p1Mark[2]) issue("finp1: left HATCH_APPROACH before the hatch was open");
             if (!q.climbDone) issue("finp1: left HATCH_APPROACH before Alec's climb was done");
-            if (facend_hatch_angle() < 90.0f) issue("finp1: hatch angle %.0f after the climb, want open", facend_hatch_angle());
+            if (facend_hatch_state() != 2 || facend_hatch_slide() < 1.0f) issue("finp1: hatch state %d slide %.2f after the climb, want open (lid on the east tile)", facend_hatch_state(), facend_hatch_slide());
             K.sub = 4; K.t = 0; return;
         }
-        if (K.t > 12 * TPS) { issue("finp1: still HATCH_APPROACH 12 s after room 60 (hatch %d %.0f, alec stage %d climb %d)", facend_hatch_state(), facend_hatch_angle(), q.alecStage, q.climbTicks); K.sub = 4; K.t = 0; }
+        if (K.t > 12 * TPS) { issue("finp1: still HATCH_APPROACH 12 s after room 60 (hatch %d %.2f, alec stage %d climb %d)", facend_hatch_state(), facend_hatch_open_frac(), q.alecStage, q.climbTicks); K.sub = 4; K.t = 0; }
         return;
     case 4:   /* ALEC_LAB_SCIENTIST -> WAIT_DECODER */
         if (shotBusy()) return;
@@ -2039,7 +2046,18 @@ static void finp1Spec(void)
         return;
     case 6: {   /* Bond walks into room 61 (waypoints), looks at Alec */
         f32 d = 0;
-        if (K.frI < K.frN) { d = frSteer(K.frPt[K.frI][0], K.frPt[K.frI][1], 1); if (d < (K.frI == K.frN - 1 ? 8.0f : 12.0f)) K.frI++; }
+        if (K.frI < K.frN) {
+            /* GM-6: Alec waits beside the decoder door, right on the stock route's last leg (pad 467 -> 466): pass him on the door side */
+            f32 tx = K.frPt[K.frI][0], tz = K.frPt[K.frI][1], b[3], ux, uz, l, t, ex, ez;
+            bondAuth(b); ux = tx - b[0]; uz = tz - b[2]; l = sqrtf(ux * ux + uz * uz);
+            if (l > 1.0f && q.alecRoom == FACEND_ROOM(61)) {
+                ux /= l; uz /= l; t = (q.alecX - b[0]) * ux + (q.alecZ - b[2]) * uz;
+                ex = q.alecX - (b[0] + ux * t); ez = q.alecZ - (b[2] + uz * t);
+                if (t > 0.0f && t < l && ex * ex + ez * ez < 12.0f * 12.0f) { tx = q.alecX; tz = q.alecZ + 17.0f; }   /* +z: the corridor side, away from the door wall */
+            }
+            d = frSteer(tx, tz, 1);
+            if (tx == K.frPt[K.frI][0] && tz == K.frPt[K.frI][1] && d < (K.frI == K.frN - 1 ? 8.0f : 12.0f)) K.frI++;
+        }
         if (K.frI >= K.frN || K.t > 15 * TPS) {
             g_PortGotoActive = 0; g_PortGotoStickY = 0;
             bondAuth(p); lg("finp1: Bond at %.1f %.1f room %d (point %d/%d)", p[0], p[2], bondRoom(), K.frI, K.frN);
@@ -2143,7 +2161,18 @@ static void finp2Spec(void)
         return;
     case 4: {   /* Bond walks into room 61 */
         f32 d = 0;
-        if (K.frI < K.frN) { d = frSteer(K.frPt[K.frI][0], K.frPt[K.frI][1], 1); if (d < (K.frI == K.frN - 1 ? 8.0f : 12.0f)) K.frI++; }
+        if (K.frI < K.frN) {
+            /* GM-6: Alec waits beside the decoder door, right on the stock route's last leg (pad 467 -> 466): pass him on the door side */
+            f32 tx = K.frPt[K.frI][0], tz = K.frPt[K.frI][1], b[3], ux, uz, l, t, ex, ez;
+            bondAuth(b); ux = tx - b[0]; uz = tz - b[2]; l = sqrtf(ux * ux + uz * uz);
+            if (l > 1.0f && q.alecRoom == FACEND_ROOM(61)) {
+                ux /= l; uz /= l; t = (q.alecX - b[0]) * ux + (q.alecZ - b[2]) * uz;
+                ex = q.alecX - (b[0] + ux * t); ez = q.alecZ - (b[2] + uz * t);
+                if (t > 0.0f && t < l && ex * ex + ez * ez < 12.0f * 12.0f) { tx = q.alecX; tz = q.alecZ + 17.0f; }   /* +z: the corridor side, away from the door wall */
+            }
+            d = frSteer(tx, tz, 1);
+            if (tx == K.frPt[K.frI][0] && tz == K.frPt[K.frI][1] && d < (K.frI == K.frN - 1 ? 8.0f : 12.0f)) K.frI++;
+        }
         if (K.frI >= K.frN || K.t > 15 * TPS) { g_PortGotoActive = 0; g_PortGotoStickY = 0; bondAuth(p); lg("finp2: Bond in room %d at %.1f %.1f", bondRoom(), p[0], p[2]); K.sub = 5; K.t = 0; K.wp = 0; }
         return; }
     case 5:   /* in front of the decoder door, on its axis, facing it (finreal) */
