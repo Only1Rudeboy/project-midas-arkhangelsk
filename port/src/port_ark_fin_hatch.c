@@ -29,6 +29,7 @@ extern char *getenv(const char *);
 #include "port_ark_geo.h"
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_hatch.h"
+#include "port_ark_fin_p4geo.h"
 
 extern f32 get_room_data_float2(void);
 extern Mtx *dynAllocateMatrix(void);
@@ -241,6 +242,7 @@ Gfx *portArkRoomPreDraw(Gfx *gdl, s32 room)
     f32 o[3], k, mf[4][4];
     s32 i, j, mat;
     Mtx *m;
+    gdl = facend_p4geo_draw(gdl, room);   /* package 4: the belt connection, the shutter, the door slab (rooms 66 / 67 / 68) */
     if (!H.armed || room != FACEND_ROOM_HATCH || !findFloor()) return gdl;
     k = get_room_data_float2() * get_room_data_float1();   /* auth -> BG */
     if (k <= 0.0f) return gdl;

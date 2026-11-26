@@ -17,6 +17,7 @@ extern char *getenv(const char *);
 #include "port_ark_fin_p1.h"
 #include "port_ark_fin_p2.h"
 #include "port_ark_fin_p3.h"
+#include "port_ark_fin_p4.h"
 #include "port_ark_fin_gun.h"
 
 extern s32 portArkLive(void);
@@ -50,6 +51,12 @@ static void enterAmbush(void) { facend_p2_enter_ambush(); }
 static void tickAmbush(s32 dt){ facend_p2_tick_ambush(dt); }
 static void enterGlass(void)  { facend_p3_enter(); }
 static void tickGlass(s32 dt) { facend_p3_tick(dt); }
+static void enterBlast(void)  { facend_p4_enter_blast(); }
+static void tickBlast(s32 dt) { facend_p4_tick_blast(dt); }
+static void enterHostage(void)  { facend_p4_enter_hostage(); }
+static void tickHostage(s32 dt) { facend_p4_tick_hostage(dt); }
+static void enterDone(void)  { facend_p4_enter_done(); }
+static void tickDone(s32 dt) { facend_p4_tick_done(dt); }
 
 static const FacendPhaseRow kPhase[FACEND_PHASE_COUNT] = {
     { FACEND_PHASE_IDLE,               "IDLE",               0, 1, 0, FACEND_PHASE_IDLE, enterIdle,  NULL },
@@ -58,10 +65,10 @@ static const FacendPhaseRow kPhase[FACEND_PHASE_COUNT] = {
     { FACEND_PHASE_WAIT_DECODER,       "WAIT_DECODER",       1, 1, 0, FACEND_PHASE_IDLE, enterWait, tickWait },
     { FACEND_PHASE_SEAL_AND_SPRINT,    "SEAL_AND_SPRINT",    2, 1, 60 * 60, FACEND_PHASE_BALCONY_AMBUSH, enterSeal, tickSeal },
     { FACEND_PHASE_BALCONY_AMBUSH,     "BALCONY_AMBUSH",     2, 1, 150 * 60, FACEND_PHASE_GLASS_VOLLEY, enterAmbush, tickAmbush },   /* Alec in cover with the KF7 -> package 3 (safety: 150 s) */
-    { FACEND_PHASE_GLASS_VOLLEY,       "GLASS_VOLLEY",       3, 1, 0, FACEND_PHASE_IDLE, enterGlass, tickGlass },   /* holds after the jump until package 4 */
-    { FACEND_PHASE_DOOR_BLAST_STORM,   "DOOR_BLAST_STORM",   4, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
-    { FACEND_PHASE_HOSTAGE_FACILITY_X, "HOSTAGE_FACILITY_X", 4, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
-    { FACEND_PHASE_DONE,               "DONE",               0, 1, 0, FACEND_PHASE_DONE, NULL, NULL },
+    { FACEND_PHASE_GLASS_VOLLEY,       "GLASS_VOLLEY",       3, 1, 0, FACEND_PHASE_IDLE, enterGlass, tickGlass },   /* the jump, then the handoff to package 4 */
+    { FACEND_PHASE_DOOR_BLAST_STORM,   "DOOR_BLAST_STORM",   4, 1, 0, FACEND_PHASE_IDLE, enterBlast, tickBlast },   /* its own storm fallback (FACEND_P4_STORM_TIMEOUT) */
+    { FACEND_PHASE_HOSTAGE_FACILITY_X, "HOSTAGE_FACILITY_X", 4, 1, 90 * 60, FACEND_PHASE_DONE, enterHostage, tickHostage },   /* safety: 90 s */
+    { FACEND_PHASE_DONE,               "DONE",               0, 1, 0, FACEND_PHASE_DONE, enterDone, tickDone },
 };
 /* the table must stay in enum order */
 typedef char facend_phase_table_check[(FACEND_PHASE_COUNT == 10 && FACEND_PHASE_DONE == 9) ? 1 : -1];
@@ -149,6 +156,7 @@ void facend_arm_finale(const char *why)
         facend_p1_reset();
         facend_p2_reset();
         facend_p3_reset();
+        facend_p4_reset();
         facend_gun_reset();
     }
     facend_set_phase(FACEND_PHASE_HATCH_APPROACH, why);
@@ -166,6 +174,7 @@ void facend_reset_all(const char *why)
     facend_p1_reset();      /* package 1 (+ the hatch: closed, unarmed) */
     facend_p2_reset();      /* package 2 (the legacy p2 ownership went with portArkFacendReset) */
     facend_p3_reset();      /* package 3 (+ the persistent glass holes; the legacy p3 ownership went with portArkFacendReset) */
+    facend_p4_reset();      /* package 4 (+ the exits' lock, the shutter, the blown door slab) */
     facend_gun_reset();     /* Alec's weapon progression */
     s_resets++;
     printf(FSM ": reset all (%s): phase %s -> IDLE, %d role(s) released, reset #%d\n",
@@ -181,6 +190,7 @@ void facend_tick(s32 dt)
     F.phaseT += dt;
     row = &kPhase[F.phase];
     if (F.phase != FACEND_PHASE_IDLE) facend_p2_tick_any(dt);   /* the nearsighted room-65 guards, kills, falls */
+    facend_p4_tick_any(dt);   /* exits, the shutter, the belt / mouth clamps (no-op in IDLE) */
     if (row->tick) row->tick(dt);
     else if (facend_hatch_armed()) facend_hatch_tick(dt);   /* the open lid stays drawn in later phases */
     row = &kPhase[F.phase];

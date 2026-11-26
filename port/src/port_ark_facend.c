@@ -866,6 +866,7 @@ void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
     s32 i;
     { extern void facend_p2_note_hit(ChrRecord *c, s32 byPlayer); facend_p2_note_hit(c, byPlayer); }   /* finale package 2 */
     { extern void facend_p3_note_hit(ChrRecord *c, s32 byPlayer); facend_p3_note_hit(c, byPlayer); }   /* finale package 3 */
+    { extern void facend_p4_note_hit(ChrRecord *c, s32 byPlayer); facend_p4_note_hit(c, byPlayer); }   /* finale package 4 */
     if (!c || S.phase != PORT_ARK_FE_GALLERY) return;
     for (i = 0; i < 2; i++) {
         s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
@@ -2975,11 +2976,13 @@ static s32 glassSettled(void)
 }
 
 /* Walk from the lab pads. Fire waits until they are in the slots, or 35 s. */
+extern s32 facend_p4_owns_glass(void);   /* port_ark_fin_p4.c */
 static void marchGlass(s32 dt)
 {
     s32 i, n = 0, live = 0, mx = 0;
     f32 s = sc();
     if (S.fireOn || !S.glassPlan) return;
+    if (facend_p4_owns_glass()) return;   /* package 4: the storm drives the glass room's men now */
     S.marchT += dt;
     releaseGlass();
     assignSlots();
@@ -3177,6 +3180,7 @@ static void pinGlass(void)
 {
     s32 i;
     if (S.phase != PORT_ARK_FE_GLASS || S.fireOn) return;
+    if (facend_p4_owns_glass()) return;   /* package 4: the storm drives the glass room's men now */
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         ChrRecord *c = S.glass[i];
         if (!alive(c) || !S.glassArr[i]) continue;
@@ -3344,6 +3348,7 @@ s32 portArkFacendMusicCue(void)
 s32 portArkFacendHostage(void)
 {
     ChrRecord *c = S.nGlass > 0 ? S.glass[0] : NULL;
+    { extern s32 facend_p4_hostage_music(void); if (portArkLive() && facend_p4_hostage_music()) return 1; }   /* package 4: Ourumov has Alec */
     if (!portArkLive() || !c || !c->model || chrIsDead(c) || c->bodynum != BODY_Ourumov) return 0;
     return listId(c->ailist) == FE_AI_OURU;
 }
@@ -3964,3 +3969,50 @@ s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *half
     return 1;
 }
 s32 portArkFacendPaneShootable(s32 k) { return k >= 0 && k < 3 && S.pane[k] && S.pane[k]->prop && (!S.pane[k]->prop->stan || (s32)S.pane[k]->prop->stan->room == s_layRoom); }
+
+/* ---- finale package 4 (port_ark_fin_p4.c) ---- */
+/* a storm soldier (or Ourumov) for package 4: spawned on a free lab pad (rooms 56 / 57, out of sight) with the
+ * sleep list and a KF7 Soviet; package 4 moves him to the rooms behind the decoder door at once */
+ChrRecord *portArkFacendSpawnSoldier(s32 body, s32 chrnum)
+{
+    static s32 rot;
+    s32 k, pad;
+    ChrRecord *c;
+    for (k = 0; k < FE_N_LAB; k++) {
+        pad = kLabPad[(rot + k) % FE_N_LAB];
+        if (!padFree(pad)) continue;
+        rot = (rot + k + 1) % FE_N_LAB;
+        c = spawnBody(body, chrnum, pad, kAiSleep);
+        if (!c) return NULL;
+        arm(c, PROP_CHRKALASH, ITEM_AK47);
+        c->alertness = 255;
+        return c;
+    }
+    return NULL;
+}
+/* the decoder door is blown out of its frame: the seal hold ends, the lock bit goes, the door stands open for good
+ * (the stock instant open of AI_DoorOpenInstant: portal on, bbox, no swing). first = 0 only puts it back open if
+ * anything moved it (Bond cannot close a door that is not there any more). Returns 1 if the door was found. */
+s32 portArkFacendDoorBlown(s32 first)
+{
+    extern s32 g_GlobalTimer;
+    DoorRecord *d = decoderDoor(), *s;
+    if (!d || !d->prop) return 0;
+    if (first) portArkFacendReleaseDoor();
+    else if (d->openstate == DOORSTATE_STATIONARY && d->openPosition >= d->maxFrac - 0.001f) return 1;
+    s = d;
+    do {
+        s->keyflags &= ~(u32)PORT_ARK_FE_LOCK_BIT;
+        s->flags |= PROPFLAG_DOOR_KEEPOPEN;
+        s->speed = 0;
+        s->openPosition = s->maxFrac;
+        s->openedTime = g_GlobalTimer;
+        s->openstate = DOORSTATE_STATIONARY;
+        doorUpdateBbox(s);
+        doorActivatePortal(s);
+        door7F053B10(s);
+        s = s->linkedDoor;
+    } while (s && s != d);
+    if (first) printf(FE ": tick %d decoder door blown open (package 4): lock bit cleared, open for good\n", S.absT);
+    return 1;
+}

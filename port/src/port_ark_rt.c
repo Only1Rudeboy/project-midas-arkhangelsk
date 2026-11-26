@@ -1078,6 +1078,10 @@ void portArkRtTick(void)
         for (s32 k = 0; k < 2; k++) {
             DoorRecord *d = door(kArksExitDoors[k]);
             if (!d || !d->prop) continue;
+            {   /* finale package 4 (4.1 / 4.5): locked from ark_finale, after the hostage shot only unlocked - never opened here */
+                extern s32 facend_p4_exit_door(struct DoorRecord *d, s32 k);
+                if (facend_p4_exit_door(d, k)) continue;
+            }
             if (lock) {
                 d->flags &= ~PROPFLAG_DOOR_KEEPOPEN;
                 if (d->openstate == DOORSTATE_OPENING || (d->openstate == DOORSTATE_STATIONARY && d->openPosition > 0.001f))

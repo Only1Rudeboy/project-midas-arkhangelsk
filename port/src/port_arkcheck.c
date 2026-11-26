@@ -114,6 +114,7 @@ static struct {
     s32 fin59, f59Leg, f59Reset0;
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
+    s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
 extern s32 get_is_ramrom_flag(void);
@@ -221,6 +222,8 @@ void portArkCheckInit(int argc, char **argv)
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
         } }
+    {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
+        if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the shutter locked from ark_finale (real use/B checks), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
     {   const char *s = getenv("GE_ARK_FINP2"), *s3 = getenv("GE_ARK_FINP3"); K.finp2 = (s && s[0] && s[0] != '0');
         K.finp3 = (s3 && s3[0] && s3[0] != '0');
         if (K.finp3) { K.finp2 = 1; lg("finp3 spec: the finp2 flow (Alec: silenced PP7 -> guard 2's KF7 Soviet), then package 3: glass squad, Fire!, Alec's KF7 bursts, persistent holes, the break, the jump, Alec's kills, the handoff; legs: normal, What-If (Bond breaks 311 first, Bond kills the squad mid-jump), What-If (Bond kills the squad before the break), each after a restart"); }
@@ -2101,6 +2104,8 @@ static void finp1Spec(void)
  * out (player-attributed hits); zero stalls, Alec still in cover. Bond is not invincible (health topped). */
 #include "port_ark_fin_p2.h"
 #include "port_ark_fin_p3.h"
+#include "port_ark_fin_p4.h"
+#include "port_ark_fin_p4geo.h"
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_decals.h"
 static void p2Mark(s32 k, const char *what) { K.p2Mark[k] = K.total - K.p2T0; lg("finp2: leg %d: %s at %.2f s", K.p2Leg + 1, what, K.p2Mark[k] / (f32)TPS); }
@@ -2126,6 +2131,13 @@ static void finp3Cases(FacendP2Info *r)
     if (o.entered && o.alecGun != FACEND_GUN_KF7) { static s32 once; if (!once++) issue("finp3: Alec holds %s in package 3, want the KF7 Soviet", facend_gun_name(o.alecGun)); }
     switch (K.sub) {
     case 20:   /* package 2 hands over: GLASS_VOLLEY */
+        if (K.finp4 && K.t == 1) {   /* 4.1: shut and locked since ark_finale */
+            FacendP4Info i4; DoorRecord *d0 = (DoorRecord *)facend_p4_exit(0), *d1 = (DoorRecord *)facend_p4_exit(1);
+            facend_p4_info(&i4);
+            lg("finp4: exits before package 3: mode %d, 57 locked %d open %.2f, 58 locked %d open %.2f, shutter %d", i4.exitMode, i4.exitLocked[0], i4.exitOpen[0], i4.exitLocked[1], i4.exitOpen[1], i4.shutState);
+            if (i4.exitMode != 1 || !d0 || !d1 || i4.exitLocked[0] != 1 || i4.exitLocked[1] != 1 || i4.exitClosed[0] != 1 || i4.exitClosed[1] != 1 || i4.shutState != 0)
+                issue("finp4: the exits are not shut + locked during the finale (mode %d, locked %d/%d, closed %d/%d, shutter %d)", i4.exitMode, i4.exitLocked[0], i4.exitLocked[1], i4.exitClosed[0], i4.exitClosed[1], i4.shutState);
+        }
         if (facend_phase() == FACEND_PHASE_GLASS_VOLLEY && o.entered) {
             f32 fl = 0;
             lg("finp3: leg %d: GLASS_VOLLEY after %.2f s in cover, squad spawned %d", K.p2Leg + 1, K.t / 60.0f, o.squadSpawned);
@@ -2194,9 +2206,10 @@ static void finp3Cases(FacendP2Info *r)
                 if (o.squadLive < 1) issue("finp3: Alec / the flow killed every soldier (want some left)");
                 if (!o.line) issue("finp3: Alec's glass line was not shown");
             }
-            if (!o.handoff || !o.handoffRefused) issue("finp3: no handoff to package 4 (handoff %d refused %d)", o.handoff, o.handoffRefused);
-            if (facend_phase() != FACEND_PHASE_GLASS_VOLLEY) issue("finp3: machine %s after the handoff, want GLASS_VOLLEY (package 4 reserved)", facend_phase_name(facend_phase()));
-            if (!portArkFacendDoorLocked()) issue("finp3: the decoder door is not locked after the glass");
+            if (!o.handoff || o.handoffRefused) issue("finp3: no handoff to package 4 (handoff %d refused %d)", o.handoff, o.handoffRefused);
+            if (facend_phase() < FACEND_PHASE_DOOR_BLAST_STORM) issue("finp3: machine %s after the handoff, want DOOR_BLAST_STORM or later (package 4)", facend_phase_name(facend_phase()));
+            {   FacendP4Info i4; facend_p4_info(&i4);
+                if (!i4.blasted && !portArkFacendDoorLocked()) issue("finp3: the decoder door is not locked after the glass (before the package-4 blast)"); }
             if (K.p2Leg == 0) shot("finp3_handoff");
             K.sub = 23; K.t = 0; return;
         }
@@ -2206,6 +2219,7 @@ static void finp3Cases(FacendP2Info *r)
         if (K.t < 3 * TPS || shotBusy()) return;
         if (o.stage != P3S_HANDOFF) issue("finp3: stage %s after the hold, want handoff", facend_p3_stage_name(o.stage));
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
+        if (K.finp4) { K.sub = 30; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4UseT = 0; K.p4MusOk = 0; K.p4WhatIf = 0; K.p4Kills = 0; K.p4LockBad = 0; K.p4UnlT = 0; K.p4OpenOk = 0; K.p4ShutOk = 0; K.p4T = 0; lg("finp4: leg %d: package 4", K.p2Leg + 1); return; }
         if (K.p2Leg >= 2) { finish("finp3 ok"); return; }
         lg("finp3: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
         set_missionstate(0);
@@ -2217,6 +2231,250 @@ static void finp3Cases(FacendP2Info *r)
         return;
     }
     (void)r;
+}
+/* ---- package 4 (GE_ARK_FINP4): after the finp3 flow. Leg 1 normal: the exits shut + locked (a real use/B on door 57
+ * and on the shutter changes nothing), the blast, the storm (Bond's hits on Ourumov / Alec: both stay up), the full
+ * hostage countdown, Facility X, the shot, the exits only unlocked (shut for 5 s, then Bond opens door 57 and the
+ * shutter with use/B). Leg 3 (after a restart, the finp3 squad-wipe leg): Bond kills storm soldiers (reinforcements),
+ * goes back up into room 61, camps in room 65 and hits Ourumov during the countdown (the execution comes at once). */
+#define P4_VIEW_X  2000.0f
+#define P4_VIEW_Z  (-1125.0f)
+static s32 p4Front(DoorRecord *d)
+{   /* Bond in front of door d on the hall side (the floor spot nearest the hall), facing it; 1 = placed */
+    static const f32 kOff[4][2] = { { 0, 15 }, { 0, -15 }, { 15, 0 }, { -15, 0 } };
+    f32 s = SC(), dx, dy, dz, best = 1e30f, bx = 0, bz = 0, fl = 0;
+    s32 k, ok = 0;
+    if (!d || !d->prop) return 0;
+    dx = d->prop->pos.f[0] / s; dy = d->prop->pos.f[1] / s; dz = d->prop->pos.f[2] / s;
+    for (k = 0; k < 4; k++) {
+        f32 x = dx + kOff[k][0], z = dz + kOff[k][1], fy = 0, h;
+        coord3d q; StandTile *t;
+        q.x = x * s; q.y = (ARK_DY + 40.0f) * s; q.z = z * s;
+        if (!(t = stanFindTileBelowPos(&q, NULL, &fy)) || fabsf(fy / s - (f32)ARK_DY) > 8.0f) continue;
+        h = (x - 1950.0f) * (x - 1950.0f) + (z + 1100.0f) * (z + 1100.0f);
+        if (h < best) { best = h; bx = x; bz = z; ok = 1; }
+    }
+    if (!ok || !placeAt(bx, ARK_DY + 40.0f, bz, &fl)) return 0;
+    face(dx, dy, dz);
+    return 1;
+}
+static s32 p4ShutterSpot(void)
+{
+    static const f32 kSpot[3][2] = { { 1594.0f, -1252.0f }, { 1537.0f, -1252.0f }, { 1594.0f, -1240.0f } };
+    f32 fl = 0, x, y, z;
+    s32 k;
+    facend_p4_shutter_centre(&x, &y, &z);
+    for (k = 0; k < 3; k++) if (placeAt(kSpot[k][0], ARK_DY + 40.0f, kSpot[k][1], &fl) && fabsf(fl - (f32)ARK_DY) < 8.0f) { face(x, ARK_DY + 25.0f, z); return 1; }
+    return 0;
+}
+static void finp4Cases(void)
+{
+    extern s32 g_PortTrainUse;
+    extern void set_missionstate(s32 state);
+    extern void bossRunTitleStage(void);
+    extern s32 portArkMusicPhase(void);
+    extern s32 portArkFacendHostage(void);
+    FacendP4Info i;
+    DoorRecord *d;
+    f32 fl = 0;
+    s32 st = K.t - K.p4StepT;
+    char tx[480];
+    if (K.p4UseT > 0) { g_PortTrainUse = 1; K.p4UseT--; } else g_PortTrainUse = 0;
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    facend_p4_info(&i);
+    K.p4T++;
+    if (K.t > 0 && (K.t % (5 * TPS)) == 0)
+        lg("finp4: t %d sub %d stage %s (%d) | blast %d expl %d door %d slab %d/%d | storm surv %d spawned %d live %d arrived %d dead %d reinf %d assist %d engaged %d | ouru 0x%x inv %d arrived %d hits %d/%d | alec hits %d/%d dead %d | hostage %d t %d lines %d exec %d early %d | music %d phase %d | exits mode %d locked %d/%d closed %d/%d open %.2f/%.2f | shutter %d %.2f uses %d/%d | room61 %d room65 %d clamps %d/%d",
+           K.t, K.sub, facend_p4_stage_name(i.stage), i.stT, i.blasted, i.explosion, i.doorOpen, i.slab, i.slabLanded, i.stormSurvivors, i.stormSpawned, i.stormLive, i.stormArrived, i.stormDead, i.reinforcements, i.stormAssist, i.stormEngaged,
+           (u32)i.ouruNum, i.ouruInvincible, i.ouruArrived, i.ouruHitsStorm, i.ouruHitsHostage, i.alecHitsStorm, i.alecHitsHostage, i.alecDead, i.hostage, i.hostageT, i.lines, i.executed, i.execEarly,
+           i.music, portArkMusicPhase(), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState, i.shutFrac, i.shutUsesLocked, i.shutUses,
+           i.bondRoom61, i.bondRoom65, i.clampsBelt, i.clampsShutter);
+    /* 4.1 / 4.5: shut + locked until the shot */
+    if (i.unlockT < 0 && (i.exitMode != 1 || i.exitLocked[0] != 1 || i.exitLocked[1] != 1 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || i.shutState != 0)) {
+        if (!K.p4LockBad++) issue("finp4: an exit is not shut + locked before the shot (stage %s, mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, shutter %d)",
+                                  facend_p4_stage_name(i.stage), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState);
+    }
+    switch (K.sub) {
+    case 30:   /* DOOR_BLAST_STORM: real use/B on the locked door 57 and on the locked shutter */
+        if (K.p4Step == 0) {
+            if (facend_phase() < FACEND_PHASE_DOOR_BLAST_STORM) { if (K.t > 5 * TPS) { issue("finp4: no DOOR_BLAST_STORM after the handoff (machine %s)", facend_phase_name(facend_phase())); finish("finp4 start"); } return; }
+            d = (DoorRecord *)facend_p4_exit(0);
+            if (!p4Front(d)) { issue("finp4: no spot in front of door 57"); K.p4Step = 3; K.p4StepT = K.t; return; }
+            lg("finp4: leg %d: Bond in front of the locked door 57 - use/B", K.p2Leg + 1);
+            K.p4Step = 1; K.p4StepT = K.t; return;
+        }
+        if (K.p4Step == 1) {
+            d = (DoorRecord *)facend_p4_exit(0);
+            if (d && d->prop) face(d->prop->pos.f[0] / SC(), d->prop->pos.f[1] / SC(), d->prop->pos.f[2] / SC());
+            if (st == 10) K.p4UseT = 3;
+            if (st == 75) {
+                lg("finp4: door 57 after use/B: open %.2f, locked %d, state %d", i.exitOpen[0], i.exitLocked[0], d ? d->openstate : -1);
+                if (i.exitOpen[0] > 0.01f || i.exitLocked[0] != 1) issue("finp4: the locked door 57 opened on use/B (open %.2f locked %d)", i.exitOpen[0], i.exitLocked[0]);
+                if (!p4ShutterSpot()) { issue("finp4: no spot at the shutter"); K.p4Step = 3; K.p4StepT = K.t; return; }
+                lg("finp4: Bond at the locked shutter - use/B");
+                K.p4Step = 2; K.p4StepT = K.t;
+            }
+            return;
+        }
+        if (K.p4Step == 2) {
+            if (st == 10) K.p4UseT = 3;
+            if (st == 50) {
+                lg("finp4: shutter after use/B: state %d frac %.2f, locked uses %d", i.shutState, i.shutFrac, i.shutUsesLocked);
+                if (i.shutUsesLocked < 1) issue("finp4: use/B at the locked shutter was not seen");
+                if (i.shutState != 0 || i.shutFrac > 0.0f) issue("finp4: the locked shutter moved (state %d frac %.2f)", i.shutState, i.shutFrac);
+                K.p4Step = 3; K.p4StepT = K.t;
+            }
+            return;
+        }
+        if (!placeAt(P4_VIEW_X, ARK_DY + 40.0f, P4_VIEW_Z, &fl)) issue("finp4: no floor for Bond's view spot");
+        K.sub = 31; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4WhatIf = 0;
+        return;
+    case 31:   /* the blast, the storm */
+        if (K.p4WhatIf < 2) face(1905.0f, ARK_FY + 20.0f, -590.0f);
+        if (!i.blasted) { if (K.t > 8 * TPS) { issue("finp4: the decoder door did not blow in 8 s (stage %s)", facend_p4_stage_name(i.stage)); finish("finp4 blast"); } return; }
+        if (!K.p4Step) { K.p4Step = 1; K.p4StepT = K.t; lg("finp4: leg %d: BLAST at %.2f s", K.p2Leg + 1, K.t / 60.0f); }
+        if (K.p4Step == 1 && st == 40) {
+            lg("finp4: blast: explosion %d, door open %d, slab %d, storm survivors %d spawned %d, ouru 0x%x (spawned %d, invincible %d)", i.explosion, i.doorOpen, i.slab, i.stormSurvivors, i.stormSpawned, (u32)i.ouruNum, i.ouruSpawned, i.ouruInvincible);
+            if (!i.explosion) issue("finp4: no explosion at the decoder door");
+            if (!i.doorOpen) issue("finp4: the decoder door is still in its frame after the blast");
+            if (portArkFacendDoorLocked()) issue("finp4: the decoder door still reports locked after the blast");
+            if (!i.slab) issue("finp4: no door slab flew");
+            if (i.ouruNum < 0 || !i.ouruInvincible) issue("finp4: no immortal Ourumov in the storm (chr %d, invincible %d)", i.ouruNum, i.ouruInvincible);
+            if (K.p2Leg == 0 && !shotBusy()) shot("finp4_blast");
+            K.p4Step = 2; K.p4StepT = K.t;
+        }
+        if (K.p2Leg == 0 && K.p4Step == 2 && st == 4 * TPS) {
+            lg("finp4: What-If: Bond hits Ourumov and Alec during the storm");
+            if (!facend_p4_test_bond_hits(0)) issue("finp4: What-If: no Ourumov to hit");
+            if (!facend_p4_test_bond_hits(1)) issue("finp4: What-If: no Alec to hit");
+        }
+        if (K.p2Leg == 0 && K.p4Step == 2 && st == 4 * TPS + 30) {
+            ChrRecord *o = facend_p4_ourumov();
+            lg("finp4: What-If storm hits: Ourumov %d (live %d invincible %d), Alec %d (alive %d)", i.ouruHitsStorm, o != NULL, i.ouruInvincible, i.alecHitsStorm, facend_role_chr(FACEND_ROLE_ALEC) != NULL);
+            if (i.ouruHitsStorm < 1 || i.alecHitsStorm < 1) issue("finp4: What-If: Bond's storm hits not seen (Ourumov %d, Alec %d)", i.ouruHitsStorm, i.alecHitsStorm);
+            if (!o || !i.ouruInvincible) issue("finp4: What-If: Ourumov did not stay up / immortal after Bond's hit");
+            if (!facend_role_chr(FACEND_ROLE_ALEC)) issue("finp4: What-If: Alec went down from Bond's storm hit");
+            K.p4Step = 3;
+        }
+        if (K.p2Leg != 0 && K.p4Step == 2) {
+            if (!K.p4Kills && st >= 2 * TPS && i.stormLive >= 2) { K.p4Kills = facend_p4_test_bond_kills(2); lg("finp4: What-If: Bond kills %d storm soldier(s) fast", K.p4Kills); }
+            if (K.p4WhatIf == 0 && st >= 4 * TPS) {
+                K.p4WhatIf = 1;
+                if (!placeAt(1950.0f, ARK_FY + 40.0f, -480.0f, &fl)) issue("finp4: What-If: no floor in room 61");
+                else { face(1910.0f, ARK_FY + 20.0f, -570.0f); lg("finp4: What-If: Bond runs back up into room 61"); }
+            }
+            if (K.p4WhatIf == 1 && st >= 9 * TPS) {
+                K.p4WhatIf = 2;
+                if (i.bondRoom61 < 1) issue("finp4: What-If: Bond in room 61 not seen (room %d)", bondRoom());
+                if (!placeAt(1850.0f, ARK_FY + 40.0f, -1335.0f, &fl)) issue("finp4: What-If: no floor in room 65");
+                else lg("finp4: What-If: Bond camps in room 65 (room %d)", bondRoom());
+            }
+            if (K.p4WhatIf == 2 && st >= 10 * TPS && st < 10 * TPS + 2 && i.bondRoom65 < 1) issue("finp4: What-If: Bond in room 65 not seen (room %d)", bondRoom());
+        }
+        if (facend_phase() == FACEND_PHASE_HOSTAGE_FACILITY_X) {
+            lg("finp4: leg %d: HOSTAGE after %.2f s of storm: survivors %d spawned %d reinf %d live %d arrived %d dead %d assist %d engaged %d, Ourumov arrived %d, music flag %d hostage %d",
+               K.p2Leg + 1, K.t / 60.0f, i.stormSurvivors, i.stormSpawned, i.reinforcements, i.stormLive, i.stormArrived, i.stormDead, i.stormAssist, i.stormEngaged, i.ouruArrived, i.music, portArkFacendHostage());
+            if (i.stormSurvivors + i.stormSpawned < FACEND_P4_STORM_N) issue("finp4: only %d soldier(s) in the storm, want %d", i.stormSurvivors + i.stormSpawned, FACEND_P4_STORM_N);
+            if (!i.ouruArrived) issue("finp4: Ourumov not behind Alec at the hostage moment");
+            if (i.stormArrived < 1) issue("finp4: no storm soldier around Alec at the hostage moment");
+            if (!i.music || !portArkFacendHostage()) issue("finp4: the Facility X cue is off at the hostage moment (flag %d, hook %d)", i.music, portArkFacendHostage());
+            if (K.p2Leg != 0 && K.p4Kills > 0 && i.reinforcements < 1) issue("finp4: What-If: no reinforcement after Bond killed %d storm soldier(s)", K.p4Kills);
+            if (K.p2Leg != 0 && i.bondRoom65 < 1) issue("finp4: What-If: the room-65 camp was not seen");
+            if (i.slabLanded != 1) issue("finp4: the door slab did not come to rest");
+            K.p4Mus0 = portArkMusicPhase(); K.p4MusOk = 0;
+            if (K.p2Leg == 0) shot("finp4_hostage");
+            K.sub = 32; K.t = 0; K.p4Step = 0; K.p4StepT = 0; return;
+        }
+        if (K.t > 75 * TPS) { issue("finp4: no hostage moment 75 s after the blast (stage %s, live %d arrived %d, Ourumov arrived %d)", facend_p4_stage_name(i.stage), i.stormLive, i.stormArrived, i.ouruArrived); finish("finp4 storm"); }
+        return;
+    case 32: {   /* the countdown */
+        ChrRecord *o = facend_p4_ourumov();
+        if (K.p2Leg == 0 && o && o->prop) face(o->prop->pos.f[0] / SC(), ARK_DY + 25.0f, o->prop->pos.f[2] / SC());
+        if (!K.p4MusOk && portArkMusicPhase() == 2) { K.p4MusOk = 1; lg("finp4: Facility X plays %.2f s into the hostage moment", K.t / 60.0f); }
+        if (K.p2Leg != 0 && K.t == 3 * TPS) {
+            lg("finp4: What-If: Bond (room %d) hits Ourumov during the countdown", bondRoom());
+            if (!facend_p4_test_bond_hits(0)) issue("finp4: What-If: no Ourumov to hit in the countdown");
+        }
+        if (i.executed) {
+            lg("finp4: leg %d: the shot after %.2f s of countdown: lines %d, early %d, Ourumov hits %d, Alec hits %d, music %s",
+               K.p2Leg + 1, i.hostageT / 60.0f, i.lines, i.execEarly, i.ouruHitsHostage, i.alecHitsHostage, K.p4MusOk ? "Facility X" : "not yet X");
+            if (K.p2Leg == 0) {
+                if (i.execEarly) issue("finp4: the execution came early without a hit");
+                if (i.lines < 12) issue("finp4: only %d hostage lines, want the full countdown (12)", i.lines);
+                if (i.hostageT < 1400) issue("finp4: the countdown ran only %d ticks", i.hostageT);
+                if (!K.p4MusOk) issue("finp4: no Facility X during the countdown (music phase %d, was %d)", portArkMusicPhase(), K.p4Mus0);
+            } else {
+                if (!i.execEarly || i.ouruHitsHostage < 1) issue("finp4: What-If: Bond's countdown hit did not bring the execution (early %d, hits %d)", i.execEarly, i.ouruHitsHostage);
+                if (i.hostageT > 3 * TPS + 30) issue("finp4: What-If: the execution came %d ticks after Bond's hit", i.hostageT - 3 * TPS);
+            }
+            K.sub = 33; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4UnlT = -1; return;
+        }
+        if (K.t > 40 * TPS) { issue("finp4: no shot 40 s into the hostage moment (t %d, lines %d)", i.hostageT, i.lines); finish("finp4 countdown"); }
+        return; }
+    case 33:   /* after the shot: unlocked, still shut; then Bond opens them */
+        if (K.p4UnlT < 0 && i.unlockT >= 0) {
+            K.p4UnlT = K.t;
+            lg("finp4: exits unlocked %.2f s after the shot (Alec dead %d)", K.t / 60.0f, i.alecDead);
+            if (K.p2Leg == 0 && !shotBusy()) shot("finp4_shot");
+        }
+        if (K.p4UnlT < 0) { if (K.t > 4 * TPS) { issue("finp4: the exits were not unlocked 4 s after the shot"); K.p4UnlT = K.t; } return; }
+        if (K.t - K.p4UnlT <= 5 * TPS) {   /* Rudi: unlocked - they do not open by themselves */
+            if (i.exitMode != 2 || i.exitLocked[0] != 0 || i.exitLocked[1] != 0 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || i.shutState != 1) {
+                if (!K.p4LockBad++) issue("finp4: after the shot the exits must be unlocked AND still shut (mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, shutter %d)",
+                                          i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState);
+            }
+            if (K.t - K.p4UnlT == 5 * TPS) {
+                ChrRecord *o = facend_p4_ourumov();
+                lg("finp4: 5 s after the unlock: doors open %.2f / %.2f (shut), shutter %d, machine %s, Alec dead %d, Ourumov %s (invincible %d)",
+                   i.exitOpen[0], i.exitOpen[1], i.shutState, facend_phase_name(facend_phase()), i.alecDead, o ? "up" : "down", i.ouruInvincible);
+                if (!i.alecDead) issue("finp4: Alec is not down after the shot");
+                if (facend_phase() != FACEND_PHASE_DONE) issue("finp4: machine %s 5 s after the shot, want DONE", facend_phase_name(facend_phase()));
+                if (o && i.ouruInvincible) issue("finp4: Ourumov is still immortal after the shot");
+                K.p4Step = 0; K.p4StepT = K.t;
+            }
+            return;
+        }
+        if (K.p2Leg != 0) { K.sub = 34; K.t = 0; return; }
+        if (K.p4Step == 0) {
+            if (!p4Front((DoorRecord *)facend_p4_exit(0))) { issue("finp4: no spot in front of door 57 (after the shot)"); K.sub = 34; K.t = 0; return; }
+            lg("finp4: Bond opens the unlocked door 57 (use/B)");
+            K.p4Step = 1; K.p4StepT = K.t; return;
+        }
+        if (K.p4Step == 1) {
+            if (st == 10) K.p4UseT = 3;
+            if (st == 70) {
+                lg("finp4: door 57 after use/B: open %.2f, opened-after flag %d", i.exitOpen[0], i.exitOpenedAfter[0]);
+                if (i.exitOpen[0] <= 0.05f && !i.exitOpenedAfter[0]) issue("finp4: the unlocked door 57 did not open on use/B (open %.2f)", i.exitOpen[0]);
+                if (!p4ShutterSpot()) { issue("finp4: no spot at the shutter (after the shot)"); K.sub = 34; K.t = 0; return; }
+                K.p4Step = 2; K.p4StepT = K.t;
+            }
+            return;
+        }
+        if (K.p4Step == 2) {
+            if (st == 10) K.p4UseT = 3;
+            if (st == 10 + FACEND_P4_SHUTTER_TICKS + 30) {
+                lg("finp4: shutter after use/B: state %d frac %.2f uses %d", i.shutState, i.shutFrac, i.shutUses);
+                if (i.shutState != 3 || i.shutUses < 1) issue("finp4: the unlocked shutter did not roll up on use/B (state %d frac %.2f)", i.shutState, i.shutFrac);
+                if (!shotBusy()) shot("finp4_shutter_open");
+                K.sub = 34; K.t = 0;
+            }
+        }
+        return;
+    case 34:   /* leg end */
+        if (K.t < 40 || shotBusy()) return;
+        if (facend_state_text(tx, (s32)sizeof tx)) lg("%s", tx);
+        lg("finp4: belt connection drawn %d frame(s), shutter %d, slab %d; Bond kept off the belt %d time(s)", facend_p4geo_draws(0), facend_p4geo_draws(1), facend_p4geo_draws(2), i.clampsBelt);
+        if (facend_p4geo_draws(0) < 1) issue("finp4: the belt connection was never drawn");
+        if (K.p2Leg >= 2) { finish("finp4 ok"); return; }
+        lg("finp4: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
+        set_missionstate(0);
+        bossRunTitleStage();
+        mission_failed_or_aborted = TRUE;
+        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p3Placed = 0;
+        K.p2Leg = 2; K.rstLeg++; K.rstCalls = 0;   /* leg 3: the finp3 squad-wipe leg + the package-4 What-Ifs */
+        next(P_RSTWAIT);
+        return;
+    }
 }
 static void finp2Spec(void)
 {
@@ -2261,6 +2519,10 @@ static void finp2Spec(void)
         {   FacendP3Info t3; facend_p3_info(&t3);
             if (t3.entered || t3.stage || t3.jumpers || t3.holesCaptured || t3.handoff) issue("finp3: leg %d: package-3 state survived the load (entered %d stage %d jumpers %d holes %d handoff %d)", K.p2Leg + 1, t3.entered, t3.stage, t3.jumpers, t3.holesCaptured, t3.handoff);
             if (facend_decals_count(NULL)) issue("finp3: leg %d: %d persistent hole(s) survived the load", K.p2Leg + 1, facend_decals_count(NULL)); }
+        {   FacendP4Info t4; facend_p4_info(&t4);
+            if (t4.entered || t4.stage || t4.blasted || t4.hostage || t4.executed || t4.music || t4.shutState || t4.unlockT >= 0 || t4.exitMode)
+                issue("finp4: leg %d: package-4 state survived the load (entered %d stage %d blasted %d hostage %d executed %d music %d shutter %d unlocked %d exit mode %d)",
+                      K.p2Leg + 1, t4.entered, t4.stage, t4.blasted, t4.hostage, t4.executed, t4.music, t4.shutState, t4.unlockT >= 0, t4.exitMode); }
         portConsoleRunLine("ark_finale");
         K.p2T0 = K.total; K.p2SealT = 0; K.p2BeatOk = 0; K.p2FallShot = 0; K.p2Gal = 0;
         K.sub = 1; K.t = 0; return;
@@ -2445,6 +2707,9 @@ static void finp2Spec(void)
         return;
     case 20: case 21: case 22: case 23:
         finp3Cases(&r);
+        return;
+    case 30: case 31: case 32: case 33: case 34:
+        finp4Cases();
         return;
     }
 }

@@ -745,3 +745,29 @@ s32 facend_p3_test_bond_kills_squad(void)
     printf(P3 ": TEST: Bond kills %d squad soldier(s)\n", n);
     return n;
 }
+
+/* ------------------------------------------------------------------ package 4 */
+/* after the handoff package 3's tick stops; package 4 calls this every tick: a jumper still in the air lands, the
+ * landed ones keep fighting (package 4 changes their list) */
+void facend_p3_tail(s32 dt)
+{
+    if (!Q.entered) return;
+    Q.stT += dt;
+    tickJumpers(dt);
+}
+/* jumper i if he is landed and alive, else NULL */
+ChrRecord *facend_p3_jumper(s32 i)
+{
+    P3Jumper *j;
+    if (!Q.entered || i < 0 || i >= Q.nJ) return NULL;
+    j = &Q.j[i];
+    if (j->st != JS_DONE || !j->c || j->c->chrnum != j->num || !liveChr(j->c)) return NULL;
+    return j->c;
+}
+s32 facend_p3_is_jumper(ChrRecord *c)
+{
+    s32 i;
+    if (!c) return 0;
+    for (i = 0; i < Q.nJ; i++) if (Q.j[i].c == c && Q.j[i].num == c->chrnum) return 1;
+    return 0;
+}

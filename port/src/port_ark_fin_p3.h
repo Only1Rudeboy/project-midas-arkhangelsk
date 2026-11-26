@@ -68,4 +68,8 @@ void facend_p3_info(FacendP3Info *o);
 const char *facend_p3_stage_name(s32 st);
 s32  facend_p3_test_bond_breaks(s32 k);        /* What-If test: Bond's round breaks pane k (1 = 311, 2 = 312) */
 s32  facend_p3_test_bond_kills_squad(void);    /* What-If test: Bond kills every live squad soldier */
+/* package 4 */
+void facend_p3_tail(s32 dt);                    /* after the handoff: a jumper still in the air lands */
+struct ChrRecord *facend_p3_jumper(s32 i);      /* landed live jumper i, else NULL (i < FACEND_P3_JUMPERS) */
+s32  facend_p3_is_jumper(struct ChrRecord *c);
 #endif

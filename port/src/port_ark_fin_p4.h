@@ -1,0 +1,72 @@
+/* Facility Finale package 4 (FINALE_SPEC 4.1 - 4.6): the decoder-door blast, the storm, the hostage moment.
+ * Runtime only; the stock setup and the ROM are untouched.
+ *   4.1  exits: the runway doors 57 / 58 (full-setup propdefs 385 / 386) and the roller shutter over the conveyor
+ *        tunnel (room 70, drawn by port_ark_fin_p4geo.c - stock prop 70 is a monitor, not a door) are shut and
+ *        locked from the finale's start (ark_finale arms package 1) - stock door lock (keyflags 0x80, the stock
+ *        "locked" message on use/B), guards cannot operate them.
+ *   4.2  DOOR_BLAST_STORM: shortly after package 3's handoff the decoder door 61 / 68 blows: a stock explosion
+ *        (FX, sound, damage) in its frame, the door is gone from the frame (opened for good, Bond cannot close it)
+ *        and its slab flies onto the catwalk.
+ *   4.3  the storm: up to FACEND_P4_STORM_N soldiers (the glass squad's survivors in room 62, topped up from the
+ *        rooms behind - fast reinforcements while Bond kills them) and Ourumov (immortal until the shot) run the
+ *        green path down into the tank hall and close in around Alec.
+ *   4.4  HOSTAGE_FACILITY_X: Ourumov behind Alec, his gun on him; Facility X takes over from the finale beat.
+ *   4.5  the stock hostage lines (LarkE: "Throw down your weapons... You are surrounded!", Alec's "Finish the job,
+ *        James!", "You have ten seconds...", Nine .. Two, "One... Kill him!"), then the apparent shot on Alec.
+ *        After the shot the exits are only UNLOCKED (Rudi 26.11.2026: "die oeffnen nicht von selber oder gehen auf,
+ *        sondern sind einfach unlocked") - they stay shut until Bond opens them with use/B.
+ *   4.6  What-Ifs: Bond's hits on Ourumov / Alec during the storm (both stay up, logged), Bond's hit on either
+ *        during the countdown (the execution comes at once, like the stock list), Bond back up in room 61 (the
+ *        storm engages him there, Ourumov carries on), Bond camping in room 65 (the countdown runs out). */
+#ifndef PORT_ARK_FIN_P4_H
+#define PORT_ARK_FIN_P4_H
+#include <ultra64.h>
+struct ChrRecord;
+struct DoorRecord;
+
+#define FACEND_P4_BLAST_DELAY      150        /* ticks after the handoff: the decoder door blows */
+#define FACEND_P4_STORM_N          5          /* soldiers in the storm */
+#define FACEND_P4_STORM_SPAWNS     10         /* spawned soldiers at most (survivors + reinforcements) */
+#define FACEND_P4_REINF_GAP        75         /* ticks between two reinforcements */
+#define FACEND_P4_STORM_READY      3          /* soldiers in place (with Ourumov) for the hostage moment */
+#define FACEND_P4_STORM_TIMEOUT    (60 * 60)  /* fallback: the hostage moment comes anyway */
+#define FACEND_P4_SHOT_TO_DONE     150        /* after the shot: phase DONE */
+#define FACEND_P4_SHUTTER_TICKS    70         /* roll-up time */
+#define FACEND_P4_USE_REACH        42.0f      /* auth: use/B reach for the shutter */
+
+void facend_p4_reset(void);
+void facend_p4_enter_blast(void);
+void facend_p4_tick_blast(s32 dt);
+void facend_p4_enter_hostage(void);
+void facend_p4_tick_hostage(s32 dt);
+void facend_p4_enter_done(void);
+void facend_p4_tick_done(s32 dt);
+void facend_p4_tick_any(s32 dt);                            /* every finale tick (phase != IDLE): exits, shutter, clamps */
+void facend_p4_note_hit(struct ChrRecord *c, s32 byPlayer);  /* handles_shot_actors, via portArkFacendNoteHit */
+s32  facend_p4_hostage_music(void);                          /* 1 from the hostage moment on: Facility X */
+s32  facend_p4_owns_glass(void);                             /* 1 from the storm on: the legacy glass march / pin stand down */
+/* the exit doors 57 / 58 (port_ark_rt.c): 0 = not the finale (legacy handling), 1 = handled here */
+s32  facend_p4_exit_door(struct DoorRecord *d, s32 k);
+s32  facend_p4_exit_mode(void);                              /* 0 legacy, 1 locked, 2 unlocked */
+
+enum { P4S_NONE, P4S_BLAST_WAIT, P4S_STORM, P4S_HOSTAGE, P4S_SHOT, P4S_DONE };
+typedef struct FacendP4Info {
+    s32 entered, stage, stT, blasted, blastT, doorOpen, explosion, slab, slabLanded;
+    s32 stormSurvivors, stormSpawned, stormLive, stormArrived, stormDead, reinforcements, stormAssist, stormEngaged;
+    s32 ouruNum, ouruSpawned, ouruArrived, ouruInvincible, ouruHitsStorm, ouruHitsHostage, alecHitsStorm, alecHitsHostage;
+    s32 hostage, hostageT, lines, lastLine, executed, execEarly, execT, alecDead, alecDeadT, music;
+    s32 exitMode, exitLocked[2], exitClosed[2], exitOpenedAfter[2], exitUseLocked, unlockT;
+    f32 exitOpen[2];
+    s32 shutState, shutUsesLocked, shutUses; f32 shutFrac;
+    s32 bondRoom61, bondRoom65, clampsBelt, clampsShutter;
+    s32 jumpersFight;
+} FacendP4Info;
+void facend_p4_info(FacendP4Info *o);
+const char *facend_p4_stage_name(s32 st);
+/* tests (What-Ifs): a player hit on Ourumov / Alec (through handles_shot_actors, as Bond's round) */
+s32 facend_p4_test_bond_hits(s32 who);                       /* 0 Ourumov, 1 Alec; 1 if a live chr was hit */
+struct ChrRecord *facend_p4_ourumov(void);
+s32 facend_p4_test_bond_kills(s32 n);                        /* What-If: Bond kills up to n live storm soldiers */
+struct DoorRecord *facend_p4_exit(s32 k);                    /* door 57 (k 0) / 58 (k 1) as last seen, NULL before */
+s32 facend_p4_shutter_centre(f32 *x, f32 *y, f32 *z);         /* auth: the mouth centre on the hall floor side */
+#endif
