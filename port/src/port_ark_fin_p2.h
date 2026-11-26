@@ -7,8 +7,8 @@
  *                        sprints down the stairs (U-turn on the landing) and south through 68 -> 67 -> 66. At the
  *                        green circle (stock plan 9850 / -4150) -> BALCONY_AMBUSH.
  *   BALCONY_AMBUSH       prop 69 opens, guard 1 runs to the top of the balcony stairs, guard 2 to the railing; Alec
- *                        fires bursts on the move (FACEND_R65_HITS_G1 / _G2 hits, never a one-shot); guard 1 tumbles
- *                        down the stairs, guard 2 goes over the railing onto the hall floor; Alec takes cover in the
+ *                        drops each with exactly one PP7 round (GM-18): guard 2 first, over the railing onto the
+ *                        hall floor, then guard 1, down the stairs; he takes the KF7 and cover in the
  *                        rear third of the tanks facing the glass room 62 (ready for package 3). */
 #ifndef PORT_ARK_FIN_P2_H
 #define PORT_ARK_FIN_P2_H
@@ -30,9 +30,14 @@ struct ChrRecord;
 #define FACEND_R65_CLIP_BLEND       12.0f      /* clip frames over which his real start blends onto the anchor */
 #define FACEND_R65_G2_GUN_DROP_F    60.0f      /* guard 2's KF7 is knocked loose by the landing (clip frame) */
 
-/* Alec's counted hits per guard (2-3, never a one-shot) */
-#define FACEND_R65_HITS_G1          3
-#define FACEND_R65_HITS_G2          2
+/* GM-18 (5.6, Rudi t884u): Alec's PP7 drops each room-65 guard with exactly ONE round - one shot, one clean hit,
+ * the death / fall at once, no second round. Order: the railing guard (guard 2) first, over the railing; then the
+ * stairs guard (guard 1), down the stairs. The round is aimed straight at the guard (port_ark_alec.c hook), the
+ * kill lands on it, the stock bullet ends on him (spark) and is spared so the dying guard is not hit twice. */
+#define FACEND_R65_HITS_G1          1
+#define FACEND_R65_HITS_G2          1
+#define FACEND_R65_FIRST_GUARD      1          /* guard index Alec shoots first: guard 2, the railing fall */
+#define FACEND_R65_ROUND_WAIT       120        /* no round in this long at the target: a forced (logged) kill */
 
 /* The green trigger circle, stock plan coordinates (FINALE_SPEC 2.5). auth = ARK_AX + ARK_FA * (x - ARK_FSX),
  * ARK_AZ + ARK_FA * (z - ARK_FSZ) -> x 1881.1, z -865.7 (bottling floor, room 68, the main corridor). */
@@ -77,6 +82,9 @@ void facend_p2_tick_any(s32 dt);                  /* every phase from HATCH_APPR
 void facend_p2_stamp(void);                       /* after the action tick: the two falls (position) */
 void facend_p2_alec_fired(struct ChrRecord *shooter);        /* chrlvFireWeaponRelated, via portArkFacendAlecOneShot */
 void facend_p2_note_hit(struct ChrRecord *c, s32 byPlayer);  /* handles_shot_actors, via portArkFacendNoteHit */
+struct PropRecord;
+struct PropRecord *facend_p2_alec_round(struct ChrRecord *self, f32 *from, f32 *dir);   /* GM-18: each real round (portArkAlecShot) */
+s32  facend_p2_alec_spare(struct ChrRecord *self, struct ChrRecord *victim);          /* GM-18: 1 = the stock hit is skipped (killed by the round already) */
 
 /* read-only state for the smoke spec / console */
 typedef struct FacendP2Info {
@@ -93,6 +101,11 @@ typedef struct FacendP2Info {
     s32 talkN, talkAt[FACEND_P2_TALK_N];       /* talk lines shown (g_GlobalTimer of each) */
     s32 fateTick, plugTick, settle, talkWaitShut; /* "Fate." and the plug (g_GlobalTimer), settle steps, ticks waited for the door */
     f32 spotErr, faceErr;                      /* at the talk start: Alec to his plate spot (auth), heading off the plate (deg) */
+    /* GM-18 */
+    s32 rounds[2], alecRounds, extraRounds, strayRounds;   /* Alec's real PP7 rounds: at each guard, all in the ambush, at a dying guard, at nobody */
+    s32 killOrder[2], killN, killT[2];          /* guard index of the 1st / 2nd kill, ambush tick of each guard's death */
+    s32 coverT, prestaged;                      /* ambush tick Alec first reached cover; glass squad pre-staged at the plug */
+    s32 kill2GT, coverGT;                       /* g_GlobalTimer of the second kill / the first cover (the P3 timing) */
 } FacendP2Info;
 void facend_p2_info(FacendP2Info *o);
 const char *facend_p2_stage_name(s32 st);

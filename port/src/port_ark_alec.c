@@ -354,6 +354,11 @@ void portArkAlecTick(void)
 PropRecord *portArkAlecShot(ChrRecord *self, coord3d *from, coord3d *dir)
 {
     s_forced = NULL; s_forcedRail = 0; s_eval = NULL;
+    {   /* GM-18: the finale's balcony ambush - Alec's one round per room-65 guard flies straight at him (port_ark_fin_p2.c) */
+        extern PropRecord *facend_p2_alec_round(ChrRecord *self, f32 *from, f32 *dir);
+        PropRecord *fp = facend_p2_alec_round(self, from ? from->f : NULL, dir ? dir->f : NULL);
+        if (fp) return fp;
+    }
     if (!self || self->chrnum != ALEC_CHR || !portArkLive() || !portArkFull()) return NULL;
     if (!inFight(self)) { A.otherShots++; return NULL; }
     A.shots++;
@@ -408,6 +413,10 @@ void portArkAlecAfterHit(ChrRecord *self, ChrRecord *victim, s32 wasDead)
  * leave for the arrest; when they are all he can see, his stock rounds still fly at them, harmlessly) */
 s32 portArkAlecSpare(ChrRecord *self, ChrRecord *victim)
 {
+    {   /* GM-18: a room-65 guard Alec's one round already killed takes no second (stock) hit */
+        extern s32 facend_p2_alec_spare(ChrRecord *self, ChrRecord *victim);
+        if (facend_p2_alec_spare(self, victim)) return 1;
+    }
     if (!self || self->chrnum != ALEC_CHR || !victim || !boostOn(self)) return 0;
     if (!squadLocked(victim) || chrIsDead(victim)) return 0;
     A.spared++;

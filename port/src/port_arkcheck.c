@@ -2240,7 +2240,7 @@ static void finp1Spec(void)
  * vent, the scientist, Alec at the decoder door). Then pad input like a player: Bond walks to the decoder door, fires the
  * decoder (Z), walks in. Leg 1: both inside -> SEAL_AND_SPRINT (door shut + locked, alarm, beat), Alec sprints the green
  * path (landing U-turn, foot of the stairs, south), BALCONY_AMBUSH at the green circle, prop 69, both room-65 guards out,
- * Alec's counted hits (FACEND_R65_HITS_G1 / _G2), guard 1 down the stairs, guard 2 over the railing onto the hall floor,
+ * Alec's one round per guard (GM-18: railing guard 2 first, then stairs guard 1), guard 1 down the stairs, guard 2 over the railing onto the hall floor,
  * Alec in cover in the rear third of the tanks; abort to the title. Leg 2 (What-If): full reset checked, Bond opens the
  * door and waits in room 61 (Alec calls him, nothing seals), then walks in; Bond kills both guards himself once they are
  * out (player-attributed hits); zero stalls, Alec still in cover. Bond is not invincible (health topped). */
@@ -2327,7 +2327,14 @@ static void finp3Cases(FacendP2Info *r)
         if (K.p2Leg == 2 && !K.p3WhatIf && o.stage <= P3S_VOLLEY && o.squadSpawned && K.t > 3 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond kills the whole squad before the break"); facend_p3_test_bond_kills_squad(); }
         if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && !K.p3Shot && holes >= 6 && !shotBusy()) { K.p3Shot = 1; shot("finp3_volley"); }
         if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && K.p3Shot == 1 && holes >= 40 && !shotBusy()) { K.p3Shot = 2; shot("finp3_holes"); }
-        if (o.fireOn && !K.p3Fire) { K.p3Fire = 1; lg("finp3: Fire! - squad %d spawned, %d live", o.squadSpawned, o.squadLive); if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
+        if (o.fireOn && !K.p3Fire) { K.p3Fire = 1; lg("finp3: Fire! - squad %d spawned, %d live", o.squadSpawned, o.squadLive);
+            if (r->kill2GT > 0 && K.p2Leg == 0) {   /* GM-18 (5.7): the second room-65 kill -> "Fire!" */
+                s32 k2 = g_GlobalTimer - r->kill2GT, cf = r->coverGT > 0 ? g_GlobalTimer - r->coverGT : -1;
+                lg("finp3: GM-18 timing: second kill -> Fire! %d ticks (%.2f s), cover -> Fire! %d ticks (%.2f s), prestaged %d", k2, k2 / 60.0f, cf, cf / 60.0f, r->prestaged);
+                if (!r->prestaged) issue("finp3: the glass squad was not pre-staged at the plug");
+                if (k2 > 12 * TPS) issue("finp3: %.2f s from the second room-65 kill to Fire!, want <= 12 s", k2 / 60.0f);
+                if (cf > 3 * TPS) issue("finp3: %.2f s from Alec's cover to Fire!, want <= 3 s", cf / 60.0f);
+            } if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
         if (o.stage >= P3S_BROKEN) {
             lg("finp3: leg %d: glass down (why %d) after %.2f s: Alec aim sweeps %d shots %d hits %d, holes max %d (captured %d, capped %d, cleared %d, oldest %.1f s), squad live %d",
                K.p2Leg + 1, o.breakWhy, K.t / 60.0f, o.alecBursts, o.alecShots, o.alecHits, K.p3HoleMax, o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge / 60.0f, o.squadLive);
@@ -2793,7 +2800,12 @@ static void finp2Spec(void)
            K.t, K.sub, st, facend_p2_stage_name(r.stage), r.alecX, r.alecY, r.alecZ, r.alecRoom, (u32)r.g1Num, r.out[0], r.arrived[0], r.hits[0], r.dead[0], r.fall[0],
            (u32)r.g2Num, r.out[1], r.arrived[1], r.hits[1], r.dead[1], r.fall[1], portArkFacendPhase());
     if (K.sub >= 1 && portArkFacendGallerySpawned() && !K.p2Gal) { K.p2Gal = 1; issue("finp2: the old gallery wave (pad 132 / door 104) spawned"); }
-    if (K.sub >= 1 && portArkFacendPhase() > PORT_ARK_FE_SEALED && facend_phase() < FACEND_PHASE_GLASS_VOLLEY) { issue("finp2: legacy facend phase %d (> sealed) in the film flow", portArkFacendPhase()); finish("finp2 legacy"); return; }
+    if (K.sub >= 1 && portArkFacendPhase() > PORT_ARK_FE_SEALED && facend_phase() < FACEND_PHASE_GLASS_VOLLEY
+        && !(portArkFacendPhase() == PORT_ARK_FE_GLASS && portArkFacendP3Prestaged() && portArkFacendP3FireHeld() && !portArkFacendFireOn())) {   /* GM-18: the pre-staged squad (Fire! held) is allowed */ issue("finp2: legacy facend phase %d (> sealed) in the film flow", portArkFacendPhase()); finish("finp2 legacy"); return; }
+    if (K.finp3 && K.p2Leg == 1 && !K.p3WhatIf) {   /* GM-18: Fire! now comes 40 ticks after package 3 starts - Bond's glass What-If goes in on its first squad tick */
+        FacendP3Info o3; facend_p3_info(&o3);
+        if (o3.entered && o3.stage == P3S_SQUAD) { K.p3WhatIf = 1; lg("finp3: What-If: Bond shoots pane 311 before Fire!"); if (!facend_p3_test_bond_breaks(1)) issue("finp3: What-If: pane 311 could not be broken"); }
+    }
     finDecCheck(&r);
     if (K.findec && K.p2Leg == 0) {
         static s32 doneT;
@@ -2966,8 +2978,13 @@ static void finp2Spec(void)
             if (K.p2Leg != 1) {
                 if (r.killer[0] != 1 || r.killer[1] != 1) issue("finp2: killers %d %d, want Alec (1) for both", r.killer[0], r.killer[1]);
                 if (r.hits[0] != FACEND_R65_HITS_G1 || r.hits[1] != FACEND_R65_HITS_G2) issue("finp2: Alec hits %d / %d, want %d / %d", r.hits[0], r.hits[1], FACEND_R65_HITS_G1, FACEND_R65_HITS_G2);
-                if (r.hits[0] < 2 || r.hits[1] < 2) issue("finp2: a one-shot kill");
-                if (r.forced[0] + r.forced[1] > 0) lg("finp2: note: %d forced hit(s) (no round landed in time)", r.forced[0] + r.forced[1]);
+                /* GM-18 (5.6): exactly one real round per guard, it hits, no extra / stray round; railing guard first, then the stairs guard */
+                lg("finp2: GM-18 one-shot: rounds g1 %d g2 %d, Alec rounds %d (extra %d, stray %d), forced %d, kill order %d then %d (guard %d then %d), kill ticks g1 %d g2 %d",
+                   r.rounds[0], r.rounds[1], r.alecRounds, r.extraRounds, r.strayRounds, r.forced[0] + r.forced[1], r.killOrder[0], r.killOrder[1], r.killOrder[0] + 1, r.killOrder[1] + 1, r.killT[0], r.killT[1]);
+                if (r.rounds[0] != 1 || r.rounds[1] != 1) issue("finp2: Alec's rounds %d / %d at the guards, want exactly 1 / 1", r.rounds[0], r.rounds[1]);
+                if (r.alecRounds != 2 || r.extraRounds || r.strayRounds) issue("finp2: Alec fired %d round(s) in the ambush (extra %d, stray %d), want 2", r.alecRounds, r.extraRounds, r.strayRounds);
+                if (r.forced[0] + r.forced[1] > 0) issue("finp2: %d forced kill(s) (no round fired in time)", r.forced[0] + r.forced[1]);
+                if (r.killOrder[0] != FACEND_R65_FIRST_GUARD || r.killOrder[1] != 1 - FACEND_R65_FIRST_GUARD) issue("finp2: kill order guard %d then %d, want the railing guard (2) then the stairs guard (1)", r.killOrder[0] + 1, r.killOrder[1] + 1);
             } else {
                 if (r.killer[0] != 2 || r.killer[1] != 2) issue("finp2: What-If: killers %d %d, want Bond (2) for both", r.killer[0], r.killer[1]);
                 if (!r.line) issue("finp2: What-If: Alec's line for Bond's kills was not shown");
@@ -2990,7 +3007,7 @@ static void finp2Spec(void)
         return;
     case 12:  /* Alec in cover in the rear third of the tanks */
         face(r.alecX, r.alecY + 10.0f, r.alecZ);
-        if (r.cover && r.coverTicks > 60) {
+        if (r.cover && (r.coverTicks > 60 || (r.coverTicks >= FACEND_P3_START_DELAY && facend_phase() >= FACEND_PHASE_GLASS_VOLLEY))) {   /* GM-18: package 3 takes over after 20 ticks */
             p2Mark(12, "Alec in cover");
             lg("finp2: Alec in cover at %.1f %.1f %.1f room %d (%.1f from the spot), assists %d", r.alecX, r.alecY, r.alecZ, r.alecRoom, r.coverDist, r.sprintAssist);
             if (r.coverDist > 10.0f) issue("finp2: Alec %.1f from the cover spot", r.coverDist);
@@ -2999,6 +3016,8 @@ static void finp2Spec(void)
             if (facend_phase() != FACEND_PHASE_BALCONY_AMBUSH && facend_phase() != FACEND_PHASE_GLASS_VOLLEY) issue("finp2: machine %s at the end, want BALCONY_AMBUSH / GLASS_VOLLEY", facend_phase_name(facend_phase()));
             lg("finp2: KF7 pickup: done %d at %.1f %.1f, %d prop(s) taken, assists %d, Alec's gun %s", r.pickup, r.pickX, r.pickZ, r.pickCollected, r.pickAssist, facend_gun_name(r.alecGun));
             if (r.g2Num >= 0 && !r.pickup) issue("finp2: Alec did not pick up guard 2's KF7");
+            if (K.p2Leg == 0 && r.pickAssist) issue("finp2: the KF7 pickup needed %d assist(s) (glide / placed), want a clean run to the body", r.pickAssist);
+            if (r.kill2GT > 0 && r.coverGT > 0) lg("finp2: GM-18 timing: second kill -> cover %d ticks (%.2f s), ambush tick %d, prestaged %d", r.coverGT - r.kill2GT, (r.coverGT - r.kill2GT) / 60.0f, r.coverT, r.prestaged);
             if (r.alecGun != FACEND_GUN_KF7) issue("finp2: Alec holds %s in cover, want the KF7 Soviet", facend_gun_name(r.alecGun));
             if (r.g2Num >= 0 && r.pickCollected < 1) issue("finp2: guard 2's KF7 was not collected (a second gun stays on the floor)");
             if (!portArkFacendDoorLocked()) issue("finp2: the decoder door is not locked at the end");
@@ -3010,7 +3029,7 @@ static void finp2Spec(void)
     case 13:
         if (K.t < 40 || shotBusy()) return;
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
-        if (K.finp3) { K.sub = 20; K.t = 0; K.p3T = 0; K.p3Shot = 0; K.p3Fire = 0; K.p3HoleMax = 0; memset(K.p3Hole, 0, sizeof K.p3Hole); K.p3WhatIf = 0; lg("finp3: leg %d: package 3", K.p2Leg + 1); return; }
+        if (K.finp3) { K.sub = 20; K.t = 0; K.p3T = 0; K.p3Shot = 0; K.p3Fire = 0; K.p3HoleMax = 0; memset(K.p3Hole, 0, sizeof K.p3Hole); if (K.p2Leg != 1) K.p3WhatIf = 0; lg("finp3: leg %d: package 3", K.p2Leg + 1); return; }
         if (K.p2Leg >= 1) { finish("finp2 ok"); return; }
         lg("finp2: leg 1 done (machine %s, roles %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held());
         set_missionstate(0); musAbortCheck();

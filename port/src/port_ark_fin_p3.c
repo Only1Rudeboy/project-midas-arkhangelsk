@@ -646,6 +646,7 @@ void facend_p3_tick(s32 dt)
     if (a) alecCover(a, dt);
     switch (Q.stage) {
     case P3S_SQUAD:
+        if (Q.stT >= FACEND_P3_FIRE_BEAT) portArkFacendP3Release("package 3: Alec in cover, the beat is over");   /* GM-18: the pre-staged squad's Fire! */
         whatIfs();
         if (portArkFacendGlassBroken()) { stage(P3S_BROKEN, "glass down"); break; }
         if (portArkFacendFireOn()) { Q.fireT = 0; stage(P3S_VOLLEY, "Fire!"); break; }

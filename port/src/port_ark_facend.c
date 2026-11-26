@@ -272,7 +272,8 @@ static struct {
     s32 paneBrkT[3], paneByShot[3], safetyN, armBreak, paneTurn[PORT_ARK_FE_N_GLASS];
     f32 farBest[PORT_ARK_FE_N_GLASS]; s32 farStuck[PORT_ARK_FE_N_GLASS], farRescue[PORT_ARK_FE_N_GLASS];
     s32 p2own, p2alarm;   /* finale package 2 (port_ark_fin_p2.c) owns the seal, the alarm and the beat cue; no gallery */
-    s32 p3own, alecShots, alecHits;   /* finale package 3 (port_ark_fin_p3.c) owns Alec in the glass phase; his KF7 rounds on the panes */
+    s32 p3own, alecShots, alecHits;
+    s32 fireHold, prestaged;   /* GM-18 (5.7): the glass squad pre-staged at the plug - marches in, "Fire!" held until package 3 lets go */   /* finale package 3 (port_ark_fin_p3.c) owns Alec in the glass phase; his KF7 rounds on the panes */
 } S;
 
 static const char *phaseName(s32 p)
@@ -2979,10 +2980,12 @@ static s32 glassSettled(void)
 extern s32 facend_p4_owns_glass(void);   /* port_ark_fin_p4.c */
 static void marchGlass(s32 dt)
 {
-    s32 i, n = 0, live = 0, mx = 0;
+    s32 i, n = 0, live = 0, mx = 0, q;
     f32 s = sc();
     if (S.fireOn || !S.glassPlan) return;
     if (facend_p4_owns_glass()) return;   /* package 4: the storm drives the glass room's men now */
+    /* GM-18 (5.7): the pre-staged march helps its stragglers twice as early, four times once package 3 wants "Fire!" */
+    q = S.prestaged ? (S.fireHold ? 2 : 4) : 1;
     S.marchT += dt;
     releaseGlass();
     assignSlots();
@@ -3014,12 +3017,12 @@ static void marchGlass(s32 dt)
             s32 inRoom = c->prop->stan && (s32)c->prop->stan->room == s_layRoom;
             if (S.farBest[i] <= 0.0f || rd + 8.0f < S.farBest[i]) { S.farBest[i] = rd; S.farStuck[i] = 0; }
             else if (!inRoom) S.farStuck[i] += dt;
-            if (!inRoom && S.farStuck[i] > 4 * 60 && S.farRescue[i] == 0) {
+            if (!inRoom && S.farStuck[i] > 4 * 60 / q && S.farRescue[i] == 0) {
                 S.farRescue[i] = 1;
                 printf(FE ": tick %d glass chr %d no headway for %d ticks at %.0f %.0f (room %d), new route\n", S.absT, i,
                        S.farStuck[i], c->prop->pos.x / s, c->prop->pos.z / s, c->prop->stan ? (s32)c->prop->stan->room : -1);
                 orderRally(c);
-            } else if (!inRoom && S.farStuck[i] > 8 * 60 && S.farRescue[i] == 1) {
+            } else if (!inRoom && S.farStuck[i] > 8 * 60 / q && S.farRescue[i] == 1) {
                 f32 along = s_gapHi + 10.0f;
                 S.farRescue[i] = 2;
                 if (moveChrAuth(c, s_layPx + s_layIx * along, s_layY, s_layPz + s_layIz * along)) {
@@ -3074,14 +3077,14 @@ static void marchGlass(s32 dt)
         }
         /* v0.3.3: close to his slot and pinned on a bench corner or a neighbour for 1.5 s:
          * walk him the last few steps straight in instead of sending him elsewhere. */
-        if (i != 0 && S.glassStuck[i] > 90 && dist < 60.0f && c->prop->stan && (s32)c->prop->stan->room == s_layRoom) {
+        if (i != 0 && S.glassStuck[i] > 90 / q && dist < 60.0f && c->prop->stan && (s32)c->prop->stan->room == s_layRoom) {
             s_assist[i] = 1;
             S.glassStuck[i] = 0;
             printf(FE ": tick %d glass chr %d walked straight in to slot %d (%.0f auth, pinned close to it)\n",
                    S.absT, i, goal, dist);
             continue;
         }
-        if (i != 0 && S.glassStuck[i] > 3 * 60) {
+        if (i != 0 && S.glassStuck[i] > 3 * 60 / q) {
             printf(FE ": tick %d glass chr %d stuck %d ticks on slot %d, retargeting\n",
                    S.absT, i, S.glassStuck[i], goal);
             S.glassStuck[i] = 0;
@@ -3101,8 +3104,8 @@ static void marchGlass(s32 dt)
                    S.absT, mx, mx / 60.0f);
         if (glassSettled()) S.faceHold += dt;
         /* Everyone on his exact slot, the pane facing held long enough for the squad shot, then Fire. */
-        if (S.faceHold >= 30) cueFire();
-    } else if (S.marchT >= FE_MARCH_LIMIT) {
+        if (S.faceHold >= 30 && !S.fireHold) cueFire();
+    } else if (S.marchT >= FE_MARCH_LIMIT && !S.fireHold) {
         printf(FE ": tick %d glass march timeout, %d/%d in position\n", S.absT, n, live);
         cueFire();
     }
@@ -3262,6 +3265,30 @@ s32 portArkFacendP2Seal(const char *why)
 /* ---- finale package 3 (port_ark_fin_p3.c): the film flow drives the glass phase. The squad march, Ourumov's "Fire!",
  * the volley and the timed break are this module's v0.3.3 machinery; package 3 owns Alec (cover, KF7 bursts), the
  * persistent holes, the jump and the handoff. Cleared with S on every level load. */
+/* GM-18 (5.7, Rudi t884u): the squad's march from the lab pads takes ~21 s; started at package 3 it left dead air
+ * after the room-65 kills. Package 2 pre-stages it the moment Alec plugs the decoder in (the alarm): the twelve and
+ * Ourumov march into glass room 62 behind the bulletproof panes while Alec sprints, fights and takes cover, and
+ * "Fire!" is held until package 3 releases it (portArkFacendP3Release). */
+s32 portArkFacendP3Prestage(const char *why)
+{
+    if (S.phase >= PORT_ARK_FE_GLASS || S.phase < PORT_ARK_FE_SEALED) return 0;
+    S.p3own = 1;
+    S.fireHold = 1;
+    S.prestaged = 1;
+    S.phase = PORT_ARK_FE_GLASS;
+    fillGlass();
+    armPanes();
+    printf(FE ": tick %d glass squad pre-staged (%s): marching in from the lab pads, Fire! held for package 3\n", S.absT, why ? why : "");
+    return 1;
+}
+void portArkFacendP3Release(const char *why)
+{
+    if (!S.fireHold) return;
+    S.fireHold = 0;
+    printf(FE ": tick %d Fire! hold released (%s, march %d ticks, faceHold %d)\n", S.absT, why ? why : "", S.marchT, S.faceHold);
+}
+s32 portArkFacendP3Prestaged(void) { return S.prestaged; }
+s32 portArkFacendP3FireHeld(void) { return S.fireHold; }
 s32 portArkFacendP3Begin(const char *why)
 {
     if (S.phase >= PORT_ARK_FE_GLASS) { S.p3own = 1; return 0; }

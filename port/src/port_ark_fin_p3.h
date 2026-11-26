@@ -32,7 +32,8 @@ struct ChrRecord;
 #define FACEND_P3_LANE_OFFS        { -16.0f, 16.0f, -48.0f, 48.0f }   /* sideways along the glass (auth): 4 lanes */
 #define FACEND_P3_CROSS_IN         (-4.0f) /* the pelvis this far beyond the pane plane: he has crossed the glass */
 
-#define FACEND_P3_START_DELAY      90      /* ticks in cover with the KF7 before the squad comes */
+#define FACEND_P3_START_DELAY      20      /* GM-18 (5.7): ticks in cover with the KF7 before package 3 (was 90) */
+#define FACEND_P3_FIRE_BEAT        40      /* GM-18 (5.7): package 3 start -> Ourumov's "Fire!" (the pre-staged squad is in place) */
 #define FACEND_P3_JUMPERS          4       /* soldiers that jump through the openings */
 #define FACEND_P3_ALEC_KILLS       2       /* of them Alec drops (not all) */
 #define FACEND_P3_HITS             2       /* counted hits per kill (2-3, never a one-shot) */

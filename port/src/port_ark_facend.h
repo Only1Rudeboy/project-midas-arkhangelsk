@@ -164,6 +164,10 @@ void portArkFacendP2Alarm(const char *why);
 /* finale package 3 (port_ark_fin_p3.c) */
 struct ObjectRecord;
 s32  portArkFacendP3Begin(const char *why);        /* the glass squad (march, Fire, volley); package 3 owns Alec from here */
+s32  portArkFacendP3Prestage(const char *why);     /* GM-18: package 2 starts the squad's march at the plug, Fire! held */
+void portArkFacendP3Release(const char *why);      /* GM-18: package 3 lets Ourumov call Fire! */
+s32  portArkFacendP3Prestaged(void);
+s32  portArkFacendP3FireHeld(void);
 void portArkFacendP3ForceBreak(const char *why);   /* What-If / safety: the panes break now (-> PORT_ARK_FE_BROKEN) */
 struct ObjectRecord *portArkFacendPaneObj(s32 k);  /* 0 pane 293 (corridor window), 1 pane 311, 2 pane 312 */
 struct ChrRecord *portArkFacendGlassChr(s32 i);    /* 0 Ourumov, 1..12 the squad */
