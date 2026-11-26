@@ -84,6 +84,46 @@ s32 portPitonGlove(void)
     return portSwitch("piton_gloves") > 0;
 }
 
+/* hq_mode pairs: <base>.obj is the low-poly mesh (HQ Mode = Original), <base>_hq.obj
+ * the dense one (HQ Mode = HQ); a missing _hq file falls back to <base>.obj.
+ * The world props (chr*) and the held models (G*Z) of the three mines and the
+ * door decoder. port_models.c portModelHqLive swaps loaded ones on a switch.
+ * A row may draw OBJs named after something else (column 1/2 instead of the
+ * model's base name) and only on one level (ark = Arkhangelsk only): the bomb
+ * case is the 6-minute bomb there (port_bomb6m.c), the stock case elsewhere. */
+#define PORT_HQ_OBJS 10
+static const struct { const char *base, *lq, *hq; s32 ark; } kHqObj[PORT_HQ_OBJS] = {
+    { "chrremotemine", "chrremotemine", "chrremotemine_hq", 0 }, { "remotemine", "remotemine", "remotemine_hq", 0 },
+    { "chrtimedmine",  "chrtimedmine",  "chrtimedmine_hq", 0 },  { "timedmine",  "timedmine",  "timedmine_hq", 0 },
+    { "chrproximitymine", "chrproximitymine", "chrproximitymine_hq", 0 }, { "proximitymine", "proximitymine", "proximitymine_hq", 0 },
+    { "chrdoordecoder", "chrdoordecoder", "chrdoordecoder_hq", 0 }, { "doordecoder", "doordecoder", "doordecoder_hq", 0 },
+    { "chrbombcase", "chrbomb6m", "chrbomb6m_hq", 1 }, { "bombcase", "bomb6m", "bomb6m_hq", 1 },
+};
+
+static s32 hqRow(const char *base)
+{
+    extern s32 portArkLive(void);
+    s32 i;
+    if (base == NULL) return -1;
+    for (i = 0; i < PORT_HQ_OBJS; i++)
+        if (strcmp(base, kHqObj[i].base) == 0) return (!kHqObj[i].ark || portArkLive()) ? i : -1;
+    return -1;
+}
+
+/** port_models.c: 1 = <base> has an hq_mode pair (kHqObj) and swaps live */
+s32 portModelHqSwitchable(const char *base)
+{
+    return hqRow(base) >= 0;
+}
+
+/** port_models.c (live swap): the low-poly OBJ name of a switchable model,
+ *  "<name>" for Data/Models/<name>.obj / <name>_hq.obj; NULL = not switchable */
+const char *portModelHqLqName(const char *base)
+{
+    s32 i = hqRow(base);
+    return i >= 0 ? kHqObj[i].lq : NULL;
+}
+
 /** port_models.c: the OBJ to try for a model base name, NULL = <base>.obj */
 const char *portModelVariant(const char *base)
 {
@@ -91,6 +131,17 @@ const char *portModelVariant(const char *base)
     /* v0.3.1: the Arkhangelsk laser plate (the Train hatch's model) - own steel plate, Arkhangelsk only */
     if (strcmp(base, "hatchdoor") == 0 && portArkLive()) return "ark_plate";
     if (portPitonOn() && strcmp(base, "pitongun") == 0 && portPitonGlove()) return "pitongun_glove";
+    /* mine props (port_mineprops.c), the door decoder and (Arkhangelsk) the
+     * 6-minute bomb: the dense meshes with hq_mode, else the low-poly OBJ */
+    {
+        extern s32 portHqMode(void);
+        s32 i = hqRow(base);
+        if (i >= 0)
+        {
+            if (portHqMode()) return kHqObj[i].hq;
+            return strcmp(kHqObj[i].lq, base) != 0 ? kHqObj[i].lq : NULL;
+        }
+    }
     return NULL;
 }
 

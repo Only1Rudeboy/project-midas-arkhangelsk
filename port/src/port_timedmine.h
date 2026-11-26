@@ -20,6 +20,29 @@ void portTimedMineReset(void);
  * explode, with weapon->timer set to 0 so the stock propExplode path runs. */
 s32 portTimedMineAdvance(struct PropRecord *prop, struct WeaponObjRecord *w);
 
+/* Read-only (port_mineprops.c countdown ring): 1 while this module runs the
+ * mine's fuse, with the ticks left, the current fuse length (6:00 / 3:00 /
+ * 0:10 in ticks) and the step (0, 1, 2). 0 = not one of its mines (stock fuse,
+ * not armed, exploded); the outputs are then left untouched. Any may be NULL. */
+s32 portTimedMineInfo(const struct WeaponObjRecord *w, s32 *remain, s32 *fuse, s32 *step);
+
+/* Rudi (t175u): the countdown runs in TIMEDMINE_TICKS ticks over whatever
+ * fuse is running (6:00, 3:00 after the first B, 0:10 after the second; a
+ * press starts the count again at 0). Tick k (1..30) falls at a fixed
+ * fraction of the fuse, the gaps shrinking geometrically (the first one 16
+ * times as long as the last); tick 30 is the moment the mine goes off. The
+ * countdown ring shows TIMEDMINE_TICKS - ticks done segments and each tick
+ * is one tick sound, so one segment goes dark per tick: 30 -> 29 -> ... -> 0. */
+#define TIMEDMINE_TICKS 30
+/* ticks done (0..30) after fuse - remain of fuse ticks have run (60 Hz) */
+s32 portTimedMineTicksDone(s32 fuse, s32 remain);
+/* seconds from tick k-1 to tick k (k = 1..30; tick 0 = the start) */
+f32 portTimedMineTickGap(s32 fuse, s32 k);
+/* countdown ticks played so far on the mine's current fuse (0..30; one per
+ * frame at most, so a slow frame never skips a segment), -1 = not a mine
+ * of this module. The ring shows 30 - this. */
+s32 portTimedMineTicks(const struct WeaponObjRecord *w);
+
 /* B / use. 1 if a mine in front of Bond was stepped. */
 s32 portTimedMineTryUse(void);
 
@@ -32,5 +55,8 @@ s32 portTimedMineHarnessStep(void);
 s32 portTimedMineHarnessExploded(void);
 /* Beeps since the last fuse start / press, with the first and the latest interval (s). */
 s32 portTimedMineHarnessBeeps(f32 *first, f32 *last);
+/* dev harness (showcase): jump a module mine's countdown to remain ticks of
+ * its current fuse. 1 = done. */
+s32 portTimedMineHarnessSetRemain(const struct WeaponObjRecord *w, s32 remain);
 
 #endif

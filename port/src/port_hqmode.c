@@ -15,6 +15,10 @@
  *              port_textures.c   Data/Textures/Train on the Train stage
  *              port_trainpatch.c s_tpHq (level latch) + v4f live switch
  *              port_watch_hq.c   the HQ Seamaster watch model (all levels)
+ *              port_pitongun.c   kHqObj: the three mines + the door decoder
+ *                                + (Arkhangelsk) the 6-minute bomb
+ *                                (<base>_hq.obj / low-poly <base>.obj, live
+ *                                swap of loaded models: port_models.c)
  *            Rows (all the same switch, key hq_mode):
  *              port_options.c    TOGGLET "HQ Mode" Original / HQ
  *              front.c           GRAFIK sheet row
@@ -37,6 +41,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <PR/ultratypes.h>
+/* include/ shadows the hosted <string.h> for C files: declare what is used */
+extern int strcmp(const char *, const char *);
 
 extern int portSwitch(const char *key);
 
@@ -61,12 +67,16 @@ struct PortHqUser {
     void (*apply)(s32 on);
 };
 
+extern void portModelHqLive(s32 on);   /* port_models.c: the mines + door decoder, live */
 #define PORT_HQ_MAXUSERS 16
 static struct PortHqUser kPortHqUsers[PORT_HQ_MAXUSERS] = {
     { "train_textures", 25, "Data/Textures/Train pictures + room 53-55 material lists (live, port_trainpatch.c v4f)", NULL },
     { "watch_hq",       -1, "HQ Seamaster watch model on the watch menu (read per draw)", NULL },
+    { "mine_props",     -1, "Remote/Timed/Proximity mine OBJs (world chr*mine + held *mine): low-poly <-> *_hq, live on placed / held mines (port_models.c portModelHqLive)", portModelHqLive },
+    { "door_decoder",   -1, "Door decoder OBJs (chrdoordecoder + doordecoder): low-poly <-> *_hq, live (port_models.c portModelHqLive)", portModelHqLive },
+    { "bomb6m",         -1, "Arkhangelsk 6-minute bomb OBJs on the bomb case (chrbomb6m + bomb6m): low-poly <-> *_hq, live (port_models.c portModelHqLive)", portModelHqLive },
 };
-static s32 sHqUsers = 2;
+static s32 sHqUsers = 5;
 static s32 sHqLast = -1;
 
 /** Register a future HQ user (1 = added; an existing name updates its callback). */

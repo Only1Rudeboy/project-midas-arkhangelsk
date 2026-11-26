@@ -1757,7 +1757,7 @@ static void facendSpec(void)
  * Returns 1 while it owns the run (the route is not walked). */
 static s32 mineHarness(void)
 {
-    static s32 on = -1, t, phase, mod, rem0, firstBeepT = -1;
+    static s32 on = -1, t, phase, mod, rem0, firstBeepT = -1, t30;
     const char *e;
     extern void portTimedMineHarnessDrop(void);
     extern void portTimedMineHarnessPress(void);
@@ -1765,6 +1765,7 @@ static s32 mineHarness(void)
     extern s32 portTimedMineHarnessStep(void);
     extern s32 portTimedMineHarnessExploded(void);
     extern s32 portTimedMineHarnessBeeps(f32 *first, f32 *last);
+    extern s32 portTimedMineHarnessTicks30(void);
     s32 r, st, n; f32 b1, bl;
     if (on < 0) { e = getenv("GE_ARK_MINE"); on = (e && e[0] && e[0] != '0') ? 1 : 0; }
     if (!on || K.facend) return 0;   /* the facility-ending spec owns the run */
@@ -1785,10 +1786,15 @@ static s32 mineHarness(void)
         phase = mod ? 1 : 8; t = 0; return 1;
     case 1:   /* let the 6:00 fuse run 3 s: it must count down and beep */
         if (t < 3 * TPS) return 1;
+        /* t175u: on the new Timed Mine OBJ the countdown is 30 ticks over the
+         * fuse (the first one 34.8 s into 6:00, 0.97 s into 0:10, the 30th =
+         * the explosion); the stock model keeps the 2 s -> 0.05 s beep curve */
+        t30 = portTimedMineHarnessTicks30();
         n = portTimedMineHarnessBeeps(&b1, &bl);
-        lg("mine: 6:00 fuse after 3 s remain %d beeps %d first %.3f s", r, n, b1);
+        lg("mine: 6:00 fuse after 3 s remain %d beeps %d first %.3f s (%s)", r, n, b1, t30 ? "new OBJ: 30-tick countdown" : "stock model: beep curve");
         if (r > 6 * 60 * TPS - 3 * TPS + 2 || r < 6 * 60 * TPS - 3 * TPS - 20) issue("mine: 6:00 fuse not counting (remain %d after 3 s)", r);
-        if (n != 1) issue("mine: 6:00 fuse %d beep(s) in the first 3 s, want 1 (first beep ~2 s after the throw)", n);
+        if (!t30 && n != 1) issue("mine: 6:00 fuse %d beep(s) in the first 3 s, want 1 (first beep ~2 s after the throw)", n);
+        if (t30 && n != 0) issue("mine: 6:00 fuse %d tick(s) in the first 3 s, want 0 (tick 1 at 34.8 s)", n);
         portTimedMineHarnessPress();
         r = portTimedMineHarnessRemain(); st = portTimedMineHarnessStep();
         lg("mine: press 1 remain %d step %d (want 3:00, step 1)", r, st);
@@ -1816,9 +1822,15 @@ static s32 mineHarness(void)
             n = portTimedMineHarnessBeeps(&b1, &bl);
             lg("mine: exploded %.2f s after press 2, 0:10 fuse beeps %d, first %.3f s, last %.3f s", t / (f32)TPS, n, b1, bl);
             if (t < 10 * TPS - 30 || t > 10 * TPS + 30) issue("mine: exploded %.2f s after press 2, want 10 s", t / (f32)TPS);
-            if (n < 15) issue("mine: only %d beeps in the 0:10 fuse (want >= 15)", n);
-            lg("mine: first beep %.2f s after press 2 (want ~2 s: the curve restarts on the press)", firstBeepT / (f32)TPS);
-            if (firstBeepT < 2 * TPS - 6 || firstBeepT > 2 * TPS + 6) issue("mine: first beep %.2f s after press 2, want 2 s", firstBeepT / (f32)TPS);
+            if (t30) {
+                lg("mine: first tick %.2f s after press 2 (want ~0.97 s: the 30-tick countdown restarts on the press)", firstBeepT / (f32)TPS);
+                if (n != 30) issue("mine: %d ticks in the 0:10 fuse, want exactly 30 (one per ring segment)", n);
+                if (firstBeepT < 58 - 6 || firstBeepT > 58 + 6) issue("mine: first tick %.2f s after press 2, want 0.97 s", firstBeepT / (f32)TPS);
+            } else {
+                if (n < 15) issue("mine: only %d beeps in the 0:10 fuse (want >= 15)", n);
+                lg("mine: first beep %.2f s after press 2 (want ~2 s: the curve restarts on the press)", firstBeepT / (f32)TPS);
+                if (firstBeepT < 2 * TPS - 6 || firstBeepT > 2 * TPS + 6) issue("mine: first beep %.2f s after press 2, want 2 s", firstBeepT / (f32)TPS);
+            }
             if (bl > 0.12f) issue("mine: last beep interval %.3f s, want <= 0.12 s", bl);
             phase = 9; finish(K.issues ? "mine failed" : "mine ok"); return 1;
         }

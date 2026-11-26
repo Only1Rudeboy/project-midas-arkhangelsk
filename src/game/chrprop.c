@@ -1827,6 +1827,10 @@ bool bond_interact_object(void)
         extern s32 portTimedMineTryUse(void);
         if (portTimedMineTryUse()) return FALSE;
     }
+    {   /* 6-minute bomb: B in use range presses the plunger, 06.00 -> 03.00 (port_bomb6m.c) */
+        extern s32 portBomb6mTryUse(void);
+        if (portBomb6mTryUse()) return FALSE;
+    }
 #endif
     prop = propFindForInteract();
     tickop = TICKOP_NONE;

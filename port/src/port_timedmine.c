@@ -14,6 +14,7 @@
 #include "game/lv.h"
 #include <stdlib.h>
 #include "port_timedmine.h"
+#include "port_mineprops.h"
 
 extern ALBank *g_musicSfxBufferPtr;
 extern s32 g_ClockTimer;
@@ -44,6 +45,7 @@ typedef struct {
     s32 beepHold;
     ALSoundState *beep;
     s32 exploded;
+    s32 ticks;      /* countdown ticks done on the current fuse (0..TIMEDMINE_TICKS) */
 } Mine;
 
 static Mine s_mine[MINE_N];
@@ -102,6 +104,7 @@ static Mine *findMine(WeaponObjRecord *w, s32 make)
     s_mine[free].beepHold = 0;
     s_mine[free].beep = NULL;
     s_mine[free].exploded = 0;
+    s_mine[free].ticks = 0;
     return &s_mine[free];
 }
 
@@ -116,6 +119,46 @@ static f32 beepSeconds(s32 fuse, s32 remain)
     if (u < 0.0f) u = 0.0f;
     if (u > 1.0f) u = 1.0f;
     return 2.0f * powf(0.05f / 2.0f, u);
+}
+
+/* the 30-tick countdown (t175u): elapsed fraction of the fuse at tick k,
+ * geometric gaps from TM_GAP_RATIO x the last one down to the last one */
+#define TM_GAP_RATIO 16.0f
+static f32 s_tickAt[TIMEDMINE_TICKS + 1];
+
+static void tickTable(void)
+{
+    static s32 done;
+    f32 r, rn;
+    s32 k;
+    if (done) return;
+    r = powf(1.0f / TM_GAP_RATIO, 1.0f / (f32)(TIMEDMINE_TICKS - 1));
+    rn = powf(r, (f32)TIMEDMINE_TICKS);
+    for (k = 0; k <= TIMEDMINE_TICKS; k++)
+        s_tickAt[k] = (1.0f - powf(r, (f32)k)) / (1.0f - rn);
+    s_tickAt[0] = 0.0f;
+    s_tickAt[TIMEDMINE_TICKS] = 1.0f;
+    done = 1;
+}
+
+s32 portTimedMineTicksDone(s32 fuse, s32 remain)
+{
+    s32 el, k = 0;
+    if (fuse <= 0 || remain <= 0) return TIMEDMINE_TICKS;   /* tick 30: the explosion */
+    el = fuse - remain;
+    if (el <= 0) return 0;
+    tickTable();
+    /* ticks 1..29 on the first 60 Hz tick at or past their fraction */
+    while (k < TIMEDMINE_TICKS - 1 && el >= (s32)(s_tickAt[k + 1] * (f32)fuse + 0.5f)) k++;
+    return k;
+}
+
+f32 portTimedMineTickGap(s32 fuse, s32 k)
+{
+    if (k < 1) k = 1;
+    if (k > TIMEDMINE_TICKS) k = TIMEDMINE_TICKS;
+    tickTable();
+    return (s_tickAt[k] - s_tickAt[k - 1]) * (f32)fuse / (f32)MINE_SEC;
 }
 
 static void beepStop(Mine *m)
@@ -133,6 +176,25 @@ static void beepTick(Mine *m, s32 dt)
         m->beepHold -= dt;
         if (m->beepHold <= 0) beepStop(m);
     }
+    if (portMinePropsTimedOwns(m->w)) {
+        /* the new mine OBJ (t175u): one tick per countdown segment, 30 over
+         * the fuse; the ring (port_mineprops.c) reads the same count */
+        s32 k = portTimedMineTicksDone(m->fuse, m->remain);
+        if (k <= m->ticks) return;
+        /* never two at once: on a slow frame (several 60 Hz ticks) the late,
+         * close ticks follow one per frame, so the ring always steps by one */
+        if (k > m->ticks + 1)
+            printf("mine: countdown %d ticks behind, catching up one per frame\n", k - m->ticks);
+        k = ++m->ticks;
+        sec = portTimedMineTickGap(m->fuse, k);
+        beepStop(m);
+        portMinePropsTimedTick(m->w, m->remain, sec, k);
+        printf("mine: tick %d/%d ring %d/%d remain %.2f s gap %.3f s\n", k, TIMEDMINE_TICKS,
+               TIMEDMINE_TICKS - k, TIMEDMINE_TICKS, (f32)m->remain / (f32)MINE_SEC, sec);
+        if (s_beepN == 0) s_beepFirst = sec;
+        s_beepLast = sec; s_beepN++;
+        return;
+    }
     m->beepWait -= dt;
     if (m->beepWait > 0) return;
     sec = beepSeconds(m->fuse, m->remain);
@@ -142,10 +204,35 @@ static void beepTick(Mine *m, s32 dt)
     /* The beep is cut when the next one is due, so it shortens with the gap. */
     m->beepHold = ticks;
     beepStop(m);
+    /* stock model / models off: the stock beep on the old curve */
     m->beep = sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, BEEP_SFX, NULL);
     printf("mine: beep interval %.3f s\n", sec);
     if (s_beepN == 0) s_beepFirst = sec;
     s_beepLast = sec; s_beepN++;
+}
+
+s32 portTimedMineInfo(const WeaponObjRecord *w, s32 *remain, s32 *fuse, s32 *step)
+{
+    s32 i;
+    if (!w) return 0;
+    for (i = 0; i < MINE_N; i++) {
+        Mine *m = &s_mine[i];
+        if (m->w != w || !mineLive(m)) continue;
+        if (remain) *remain = m->remain;
+        if (fuse) *fuse = m->fuse;
+        if (step) *step = m->step;
+        return 1;
+    }
+    return 0;
+}
+
+s32 portTimedMineTicks(const WeaponObjRecord *w)
+{
+    s32 i;
+    if (!w) return -1;
+    for (i = 0; i < MINE_N; i++)
+        if (s_mine[i].w == w && mineLive(&s_mine[i])) return s_mine[i].ticks;
+    return -1;
 }
 
 s32 portTimedMineOnThrown(WeaponObjRecord *w)
@@ -161,6 +248,7 @@ s32 portTimedMineOnThrown(WeaponObjRecord *w)
     m->remain = kFuseTicks[0];
     m->step = 0;
     m->exploded = 0;
+    m->ticks = 0;
     m->beepWait = (s32)(beepSeconds(m->fuse, m->remain) * (f32)MINE_SEC);
     printf("mine: fuse start variant %s (%d ticks)\n", kFuseName[0], m->remain);
     s_beepN = 0;
@@ -175,12 +263,30 @@ s32 portTimedMineAdvance(PropRecord *prop, WeaponObjRecord *w)
     m = findMine(w, 0);
     if (!m || m->exploded) return 0;   /* not thrown under this module: stock fuse */
     if (!m->prop) m->prop = prop;
+    /* Rudi (t168u): shot (or caught in a blast). propobj.c objApplyDamage
+     * zeroes the weapon timer of a damaged mine; this module rewrites the
+     * timer from its own fuse every tick, which used to undo that - so a
+     * zeroed timer while the fuse still runs means: go off now. */
+    if (w->timer == 0 && m->remain > 0) {
+        beepStop(m);
+        printf("mine: damaged (shot / blast) with %d ticks left -> explodes\n", m->remain);
+        m->remain = 0;
+        m->exploded = 1; m->w = NULL; m->prop = NULL;
+        s_exploded++;
+        return 0;
+    }
     dt = g_ClockTimer > 0 ? g_ClockTimer : 0;
     m->remain -= dt;
     if (m->remain < 0) m->remain = 0;
     beepTick(m, dt);
     if (m->remain > 0) {
         w->timer = m->remain;
+        return 1;
+    }
+    if (m->ticks < TIMEDMINE_TICKS && portMinePropsTimedOwns(m->w)) {
+        /* t175u: the 30th tick and the explosion share one frame; hold the
+         * last frame(s) until the catch-up ticks have all been played */
+        w->timer = 1;
         return 1;
     }
     beepStop(m);
@@ -243,6 +349,7 @@ static s32 stepMine(Mine *m, const char *how)
     m->fuse = kFuseTicks[m->step];
     m->remain = kFuseTicks[m->step];
     if (m->w) m->w->timer = m->remain;
+    m->ticks = 0;   /* t175u: the ring starts full again, 30 ticks over the new fuse */
     m->beepWait = (s32)(beepSeconds(m->fuse, m->remain) * (f32)MINE_SEC);
     beepStop(m);
     printf("mine: %s -> %s remain %d ticks\n", how, kFuseName[m->step], m->remain);
@@ -271,6 +378,7 @@ extern s32 get_cur_playernum(void);
 
 static WeaponObjRecord *s_harnessW;
 static PropRecord *s_harnessP;
+s32 portTimedMineHarnessStockLeft(void);
 
 void portTimedMineHarnessDrop(void)
 {
@@ -328,11 +436,29 @@ s32 portTimedMineHarnessExploded(void)
     return s_exploded;
 }
 
+s32 portTimedMineHarnessSetRemain(const WeaponObjRecord *w, s32 remain)
+{
+    Mine *m = findMine((WeaponObjRecord *)w, 0);
+    if (!m || !mineLive(m) || remain < 1 || remain > m->fuse) return 0;
+    m->remain = remain;
+    m->w->timer = remain;
+    m->ticks = portTimedMineTicksDone(m->fuse, remain);   /* no catch-up ticks */
+    printf("mine: harness set remain %d ticks -> %d/%d ticks done\n", remain, m->ticks, TIMEDMINE_TICKS);
+    return 1;
+}
+
 s32 portTimedMineHarnessBeeps(f32 *first, f32 *last)
 {
     if (first) *first = s_beepFirst;
     if (last) *last = s_beepLast;
     return s_beepN;
+}
+
+/* 1 while the harness mine shows the new Timed Mine OBJ: its countdown runs
+ * the 30-tick schedule (t175u) instead of the stock-model beep curve. */
+s32 portTimedMineHarnessTicks30(void)
+{
+    return portTimedMineHarnessStockLeft() && portMinePropsTimedOwns(s_harnessW);
 }
 
 /* 1 while the harness mine is still an armed timed mine (stock-fuse check). */
