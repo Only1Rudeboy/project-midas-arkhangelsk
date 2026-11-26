@@ -29,14 +29,14 @@
 - [x] 1.6 Real-Input-Smoke-Test Paket 1 + Restart-Test + Git-Checkpoint (26.11.2026: GE_ARK_FINP1 finp1_d3 PASS inkl. Abort/Restart + What-If-Leg; fin59/finreal_d3a/fincon_d3 PASS; Build Linux+Win 0 Warnungen)
 
 ### Paket 2 – Versiegelung, Alecs Sprint & Raum-65-Wachen
-- [ ] 2.1 Beide (Bond + Alec) durch Decoder-Tür drinnen -> Tür schließt von selbst -> Alec setzt Decoder innen -> Bottling Room versiegelt -> Alarm + dynamischer Beat-Loop
-- [ ] 2.2 Alte Galerie-Wachen bei Pad 132 (Galerie-Tür 104) entfernt
-- [ ] 2.3 Zwei Original-Wachen in Raum 65 sehr kurzsichtig eingestellt (sehen Bond nicht aus der Ferne)
-- [ ] 2.4 Alec sprintet den grünen Pfad runter (Treppe bei Decoder-Tür mit U-Turn -> geradeaus nach Süden durch 68/67/66)
-- [ ] 2.5 Trigger am grünen Kreis (ca. x 9850, z −4150): beide Raum-65-Wachen kommen durch Prop 69 auf den Balkon
-- [ ] 2.6 Alec erschießt beide im schnellen Laufen (2–3 Schüsse pro Wache, kein One-Shot): Wache 1 kugelt Balkon-Treppe runter, Wache 2 fällt sauber (Kollision + Blender/Cascadeur-Animation nach `.blend`-Freigabe) über das Texturgeländer in die Halle
-- [ ] 2.7 Alec geht leicht links ins hintere Drittel der Tanks in Deckung/Schussposition
-- [ ] 2.8 What-If-Tests Paket 2 (Bond tötet Raum-65-Wachen selbst, Bond bleibt oben) + Smoke-Test + Restart-Test + Git-Checkpoint
+- [x] 2.1 Beide (Bond + Alec) durch Decoder-Tür drinnen -> Tür schließt von selbst -> Alec setzt Decoder innen -> Bottling Room versiegelt -> Alarm + dynamischer Beat-Loop (26.11.2026: `port_ark_fin_p2.c` – Tür wird offen gehalten bis beide drin sind, dann zu + verriegelt, Decoder innen, Alarm + Beat über Legacy-Helfer; Bond bleibt in 61: Alec ruft, nichts versiegelt)
+- [x] 2.2 Alte Galerie-Wachen bei Pad 132 (Galerie-Tür 104) entfernt (26.11.2026: Galerie-Paar per SuppressSpawn gehalten, Fate-Galerie-Start im ark_finale-Fluss aus)
+- [x] 2.3 Zwei Original-Wachen in Raum 65 sehr kurzsichtig eingestellt (sehen Bond nicht aus der Ferne) (26.11.2026: chr 0x59 / 0x5a, Sicht ×0,02, Gehör 0, wachen auf bei Treffer / Bond in Raum 65 / Bond < 60)
+- [x] 2.4 Alec sprintet den grünen Pfad runter (Treppe bei Decoder-Tür mit U-Turn -> geradeaus nach Süden durch 68/67/66) (26.11.2026: Sprint-Legs Treppe 1 -> U-Turn Podest -> Treppe 2 -> U-Turn -> Süd über den Boden)
+- [x] 2.5 Trigger am grünen Kreis (ca. x 9850, z −4150): beide Raum-65-Wachen kommen durch Prop 69 auf den Balkon (26.11.2026: stock 9850/−4150 -> auth 1881,2/−865,7, Radius 30; Prop 69 öffnet, G1 Treppe, G2 Geländer, Kampfbereitschaft zurück)
+- [~] 2.6 Alec erschießt beide im schnellen Laufen (2–3 Schüsse pro Wache, kein One-Shot): Wache 1 kugelt Balkon-Treppe runter, Wache 2 fällt sauber (Kollision + Blender/Cascadeur-Animation nach `.blend`-Freigabe) über das Texturgeländer in die Halle (26.11.2026: Logik + Kollision fertig – Alec Feuer-und-Lauf (Sprint-Leg -> Kniestoß-Salve), G1 3 / G2 2 Treffer, nie One-Shot; Fall-Hooks `FACEND_R65_STAIR_FALL_ANIM` / `FACEND_R65_RAIL_FALL_ANIM` mit Platzhalter-Clips; wartet auf `.blend`-Freigabe)
+- [x] 2.7 Alec geht leicht links ins hintere Drittel der Tanks in Deckung/Schussposition (26.11.2026: Deckung 2005/−1054, Blick auf Glas 311/312)
+- [x] 2.8 What-If-Tests Paket 2 (Bond tötet Raum-65-Wachen selbst, Bond bleibt oben) + Smoke-Test + Restart-Test + Git-Checkpoint (26.11.2026: Smoke `GE_ARK_FINP2` 2 Legs inkl. Abort/Restart + What-Ifs; finp2/finp1/fin59/finreal_d3a/fincon_d3 PASS; ark_finale_door unverändert)
 
 ### Paket 3 – Glasraum-Salve & Sprung durchs Glas
 - [ ] 3.1 Zeitgesteuerter Start von Ourumovs Glasraum-Auftritt nach Paket 2 (unabhängig von platzierten Minen)

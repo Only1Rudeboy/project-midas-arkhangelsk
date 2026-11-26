@@ -1,0 +1,807 @@
+/* Facility Finale package 2 (FINALE_SPEC 2.1 - 2.7). Runtime only; the stock setup and the ROM are untouched.
+ * See port_ark_fin_p2.h for the flow. Coordinates are auth units (the Facility placement of port_ark_setup.c,
+ * measured 26.11.2026 from the live setup and the room geometry, /workspace/ge/ark/plans):
+ *   decoder door 61/68   centre 1910.2 / -569.6 (upper floor, y -32 stock); catwalk inside z -583 .. -639
+ *   decoder stairs       flight 1 x 1892..1916 south from z -670 down to the landing z -726..-757 (y -257 stock),
+ *                        U-turn, flight 2 x 1860..1885 north down to z -639..-670 (y -481), flight 3 x 1829..1854
+ *                        south onto the bottling floor (y -577 stock = auth -6717.25) at z ~ -690
+ *   green circle         stock 9850 / -4150 -> 1881.1 / -865.7 (bottling floor, room 68)
+ *   south balcony        room 66, y 0 stock (auth -6605.5): x 1780..1904, z -1238.3 (railing, overlooks the hall)
+ *                        .. -1269.3 (wall of room 65); prop 69 (door, pad 113 1841.8 / -1252) in that wall at
+ *                        x 1826..1851; the balcony stairs go down west from x 1904 (z -1238..-1269) to the
+ *                        landing x 1978..2010 (y -288 stock), U-turn, and back east to the hall at x ~1904, z -1200..-1232
+ *   room-65 guards       stock chr 0x59 (1873.4 / -1333.9) and 0x5a (1821.5 / -1349.6), room 65 (runtime 201)
+ *   tanks                2 columns x 2040.5 / 2114.9, 5 rows z -775.8 .. -1098.5 (radius 27.5); the rear third is
+ *                        rows 4-5; Alec's cover spot is east of column 1 between rows 4 and 5 */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <ultra64.h>
+extern void *memset(void *, int, size_t);
+extern char *getenv(const char *);
+extern float atan2f(float, float);
+extern float sqrtf(float);
+extern float fabsf(float);
+extern float sinf(float);
+#include "bondtypes.h"
+#include "bondconstants.h"
+#include "bondaicommands.h"
+#include "game/chr.h"
+#include "game/chrai.h"
+#include "game/chraction.h"
+#include "game/player.h"
+#include "game/bondview.h"
+#include "game/propobj.h"
+#include "game/stan.h"
+#include "game/loadobjectmodel.h"
+#include "game/model.h"
+#include "game/initanitable.h"
+#include "port_animext.h"
+#include "port_ark_geo.h"
+#include "port_ark_facend.h"
+#include "port_ark_finale_sm.h"
+#include "port_ark_fin_p1.h"
+#include "port_ark_fin_p2.h"
+
+extern f32 get_room_data_float2(void);
+extern stagesetup g_CurrentSetup;
+extern s32 g_GlobalTimer;
+extern void chrDetectRooms(ChrRecord *self);
+extern void modelSetAnimation(Model *model, ModelAnimation *anim, s32 flip, f32 start, f32 speed, f32 merge);
+extern void setsubroty(Model *model, f32 angle);
+extern void setsuboffset(Model *model, coord3d *offset);
+extern s32 plot_course_for_actor(ChrRecord *self, coord3d *arg1, StandTile *stan, SPEED speed);
+extern void chrStopFiring(ChrRecord *self);
+extern f32 portArkFacendDoorOpenPos(void);
+extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+extern s32 portArkFacendDoorLocked(void);
+extern void portArkFacendP2Own(s32 on);
+extern s32 portArkFacendP2Seal(const char *why);
+extern void portArkFacendP2Alarm(const char *why);
+extern s32 portArkFacendP2KeepOpen(void);
+
+#define P2 "ark: facend: p2"
+#define TPS 60
+#define AUTHX(sx) ((f32)(ARK_AX + ARK_FA * ((sx) - ARK_FSX)))
+#define AUTHZ(sz) ((f32)(ARK_AZ + ARK_FA * ((sz) - ARK_FSZ)))
+#define P2_ALEC_CHR     0x83
+#define P2_IN_X         1904.0f    /* Alec waits inside: the top of flight 1 */
+#define P2_IN_Z         (-652.0f)
+#define P2_PLACE_X      1902.0f    /* just inside the decoder door: the decoder goes on here */
+#define P2_PLACE_Z      (-592.0f)
+#define P2_LAND_X       1903.0f    /* the landing of the decoder stairs (first U-turn) */
+#define P2_LAND_Z       (-742.0f)
+#define P2_MID_X        1872.0f    /* foot of flight 2 (second U-turn) */
+#define P2_MID_Z        (-655.0f)
+#define P2_BOT_X        1842.0f    /* foot of flight 3, the bottling floor */
+#define P2_BOT_Z        (-702.0f)
+#define P2_FIRE_X       1881.0f    /* south of the circle, still in the main corridor: line to the balcony */
+#define P2_FIRE_Z       (-960.0f)
+#define P2_FIRE2_X      1893.0f
+#define P2_FIRE2_Z      (-1000.0f)
+#define P2_COVER_X      2005.0f    /* rear third of the tanks, slightly left (west) of the corridor */
+#define P2_COVER_Z      (-1054.0f)
+#define P2_GLASS_X      1665.0f    /* between panes 311 / 312 of room 62 (stock ~8720 / -2560) */
+#define P2_GLASS_Z      (-558.0f)
+#define P2_G1_X         1896.0f    /* top of the balcony stairs */
+#define P2_G1_Z         (-1254.0f)
+#define P2_G2_X         1836.0f    /* right against the railing */
+#define P2_G2_Z         (-1243.0f)
+#define P2_RAIL_Z       (-1238.3f) /* the balcony railing line */
+#define P2_RAIL_LAND_Z  (-1214.0f) /* guard 2 lands here on the hall floor */
+#define P2_STAIR_END_X  1986.0f    /* guard 1 ends on the balcony-stair landing */
+#define P2_HALL_FLOOR   ((f32)ARK_DY)        /* -6717.25: bottling floor (y -577 stock) */
+#define P2_BALC_FLOOR   ((f32)ARK_FY)        /* -6605.51: balcony / upper floor (y 0 stock) */
+#define P2_DOOR69_X     1838.8f
+#define P2_DOOR69_Z     (-1262.0f)
+#define P2_SIGHT        60.0f      /* the nearsighted guards notice Bond only this close */
+#define P2_STAIR_T      80
+#define P2_RAIL_T       66
+
+#define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
+static const u8 kP2Sleep[] = { label(0x00) ai_sleep goto_first(0x00) ai_list_end };
+/* kneel fire: Bond, then Alec (port_ark_facend.c kAiFight; kneel fire is the command that really fires) */
+static const u8 kP2Fight[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_BOND), 0, 0x02)
+    label(0x01)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_CHR), FE_T(P2_ALEC_CHR), 0x03)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
+    label(0x03)
+    ai_sleep
+    if_guard_is_firing(0x13)
+    goto_first(0x00)
+    label(0x13)
+    goto_first(0x03)
+    ai_list_end
+};
+
+enum { PS_NONE, PS_ENTER, PS_IN_WAIT, PS_TO_PLACE, PS_PLACE, PS_LAND, PS_MID, PS_BOT, PS_TRIG, PS_RUN, PS_FIRE, PS_RUN2, PS_COVER_RUN, PS_COVER };
+static const char *const kStage[] = { "none", "enter", "in_wait", "to_place", "place", "landing", "mid", "bottom", "to_circle", "run", "fire", "run2", "to_cover", "cover" };
+
+typedef struct P2Guard {
+    ChrRecord *c; s16 num, bound;
+    AIRecord *ai0; s32 flags0; f32 vis0, hear0;
+    s32 blind, woke, out, arrived, outT, assist;
+    s32 hits, forced, lastHitT, lastBy, killer, dead, boosted; f32 realMax;
+    s32 fall, fallT, animSet; f32 x0, y0, z0, x1, y1, z1, yPeak;
+} P2Guard;
+
+static struct {
+    s32 armed, stage, stT, repath, legT;
+    s32 doorSeen, doorAssist, alecIn, bondIn, calls, lastCall, waitTicks;
+    s32 sealed, placed, alarm, sprintTicks, sprintAssist, trigger, trigForced;
+    s32 fireIdx, fireT, door69Opened, cover, coverTicks, line, ambushT, timeoutKill;
+    s32 inOwn;
+    s32 frameOk; f32 dcx, dcz, dnx, dnz;
+    DoorRecord *door69;
+    P2Guard g[2];
+} P;
+
+static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
+static void setAi(ChrRecord *c, const u8 *ai) { if (!c) return; c->ailist = (AIRecord *)ai; c->aioffset = 0; c->sleep = 0; c->chrflags |= CHRFLAG_00040000; }
+static void authOf(ChrRecord *c, f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = c->prop->pos.x / s; *y = c->prop->pos.y / s; *z = c->prop->pos.z / s; }
+static f32 distTo(ChrRecord *c, f32 x, f32 z) { f32 ax, ay, az; authOf(c, &ax, &ay, &az); return sqrtf((ax - x) * (ax - x) + (az - z) * (az - z)); }
+static void faceXZ(ChrRecord *c, f32 x, f32 z)
+{
+    f32 ax, ay, az;
+    if (!c || !c->model || !c->prop) return;
+    authOf(c, &ax, &ay, &az);
+    if ((x - ax) * (x - ax) + (z - az) * (z - az) > 1e-4f) setsubroty(c->model, atan2f(x - ax, z - az));
+}
+static StandTile *tileAt(f32 x, f32 yAuth, f32 z, f32 *fyWorld)
+{
+    coord3d q; f32 s = sc(), y = 0; StandTile *t;
+    q.x = x * s; q.y = (yAuth + 40.0f) * s; q.z = z * s;
+    t = stanFindTileBelowPos(&q, NULL, &y);
+    if (fyWorld) *fyWorld = y;
+    return t;
+}
+static s32 runTo(ChrRecord *c, f32 x, f32 z, SPEED sp)
+{
+    f32 fy = 0, ax, ay, az; coord3d to; StandTile *t;
+    if (!facend_chr_live(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    t = tileAt(x, ay, z, &fy);
+    if (!t) { printf(P2 ": runTo %.0f %.0f: no floor\n", x, z); return 0; }
+    to.x = x * sc(); to.y = fy; to.z = z * sc();
+    return plot_course_for_actor(c, &to, t, sp);
+}
+/* put a chr on the floor at (x, z), probing down from yAuth + 40 */
+static s32 placeChr(ChrRecord *c, f32 x, f32 yAuth, f32 z)
+{
+    f32 fy = 0, s = sc(); StandTile *t;
+    if (!c || !c->prop) return 0;
+    if (!(t = tileAt(x, yAuth, z, &fy))) return 0;
+    c->prop->pos.x = x * s; c->prop->pos.y = fy + 22.0f * s; c->prop->pos.z = z * s;
+    c->prop->stan = t;
+    chrDetectRooms(c);
+    if (c->model) setsuboffset(c->model, &c->prop->pos);
+    c->chrflags |= CHRFLAG_INIT;
+    return 1;
+}
+/* assist: a run-speed step toward (x, z) on the floor under him (logged by the caller) */
+static s32 glideStep(ChrRecord *c, f32 x, f32 z, f32 step)
+{
+    f32 ax, ay, az, dx, dz, d;
+    if (!facend_chr_live(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    dx = x - ax; dz = z - az; d = sqrtf(dx * dx + dz * dz);
+    if (d <= step) return placeChr(c, x, ay - 22.0f, z);
+    faceXZ(c, x, z);
+    return placeChr(c, ax + dx / d * step, ay - 22.0f, az + dz / d * step);
+}
+static void standStill(ChrRecord *c)
+{
+    if (!c || !c->model) return;
+    chrStopFiring(c);
+    if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 12.0f);
+}
+static ChrRecord *alecC(void) { return facend_role_chr(FACEND_ROLE_ALEC); }
+static void stage(s32 st, const char *why)
+{
+    printf(P2 ": alec %s -> %s (%s, %d ticks)\n", kStage[P.stage], kStage[st], why ? why : "", P.stT);
+    P.stage = st; P.stT = 0; P.repath = 0; P.legT = 0;
+}
+const char *facend_p2_stage_name(s32 st) { return (st >= 0 && st <= PS_COVER) ? kStage[st] : "?"; }
+static s32 bondRoom(void) { return (g_CurrentPlayer && g_CurrentPlayer->prop && g_CurrentPlayer->prop->stan) ? (s32)g_CurrentPlayer->prop->stan->room : -1; }
+static void bondAuthP(f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = g_CurrentPlayer->prop->pos.x / s; *y = g_CurrentPlayer->prop->pos.y / s; *z = g_CurrentPlayer->prop->pos.z / s; }
+/* the decoder-door frame, taken at arm time while the door is shut (it slides when it opens) */
+static s32 doorFrame(void)
+{
+    f32 cy;
+    if (P.frameOk) return 1;
+    if (portArkFacendDoorOpenPos() > 0.001f) return 0;
+    if (!portArkFacendRealDoor(&P.dcx, &cy, &P.dcz, &P.dnx, &P.dnz, NULL, NULL, NULL, NULL, NULL)) return 0;
+    P.frameOk = 1;
+    printf(P2 ": decoder door frame %.1f %.1f, inside normal %.2f %.2f\n", P.dcx, P.dcz, P.dnx, P.dnz);
+    return 1;
+}
+static f32 sideOf(f32 x, f32 z) { return (x - P.dcx) * P.dnx + (z - P.dcz) * P.dnz; }
+static s32 bondInside(void)
+{
+    f32 x, y, z; s32 r = bondRoom();
+    if (!P.frameOk || !g_CurrentPlayer || !g_CurrentPlayer->prop) return 0;
+    bondAuthP(&x, &y, &z);
+    return r != FACEND_ROOM(61) && r >= FACEND_ROOM(62) && r <= FACEND_ROOM(70) && sideOf(x, z) > 22.0f;
+}
+static s32 chrInside(ChrRecord *c)
+{
+    f32 x, y, z; s32 r;
+    if (!P.frameOk || !facend_chr_live(c)) return 0;
+    r = c->prop->stan ? (s32)c->prop->stan->room : -1;
+    authOf(c, &x, &y, &z);
+    return r != FACEND_ROOM(61) && sideOf(x, z) > 22.0f;
+}
+static void line(const char *l, const char *why)
+{
+    hudmsgTopShow((char *)l);
+    printf(P2 ": line (%s): %s", why, l);
+}
+
+/* ------------------------------------------------------------------ guards: binding, the nearsighted watch, damage */
+static ChrRecord *gC(s32 i)
+{
+    P2Guard *g = &P.g[i];
+    if (!g->bound || !g->c || g->c->chrnum != g->num || !g->c->model || !g->c->prop) return NULL;
+    return g->c;
+}
+ChrRecord *facend_p2_guard(s32 i) { return (i == 0 || i == 1) ? gC(i) : NULL; }
+s32 facend_p2_guard_spot(s32 i, f32 *x, f32 *z) { if (i < 0 || i > 1) return 0; *x = i ? P2_G2_X : P2_G1_X; *z = i ? P2_G2_Z : P2_G1_Z; return 1; }
+static s32 gDying(ChrRecord *c) { return !c || chrIsDead(c) || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD || c->actiontype == ACT_PREARGH || (c->hidden & CHRHIDDEN_REMOVE); }
+static s32 gLive(s32 i) { ChrRecord *c = gC(i); return c && !gDying(c); }
+static void bindGuards(void)
+{
+    s32 i, n = 0, idx[8];
+    for (i = 0; i < g_NumChrSlots && n < 8; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        if (!facend_chr_live(c) || !c->prop->stan || (s32)c->prop->stan->room != FACEND_ROOM(65)) continue;
+        if ((s32)(u16)c->chrnum == P2_ALEC_CHR) continue;
+        idx[n++] = i;
+    }
+    if (n >= 2) {   /* guard 1 = the one nearer the balcony stairs (larger x, west), guard 2 the other */
+        s32 a = idx[0], b = idx[1];
+        if (g_ChrSlots[b].prop->pos.x > g_ChrSlots[a].prop->pos.x) { s32 t = a; a = b; b = t; }
+        idx[0] = a; idx[1] = b;
+    }
+    for (i = 0; i < 2; i++) {
+        P2Guard *g = &P.g[i];
+        ChrRecord *c;
+        if (i >= n) { printf(P2 ": room-65 guard %d missing (%d live chrs in room 65)\n", i + 1, n); continue; }
+        c = &g_ChrSlots[idx[i]];
+        if (!facend_role_bind(i ? FACEND_ROLE_R65_GUARD2 : FACEND_ROLE_R65_GUARD1, c, i ? "room-65 guard 2 (railing)" : "room-65 guard 1 (balcony stairs)")) continue;
+        g->c = c; g->num = c->chrnum; g->bound = 1;
+        g->ai0 = c->ailist; g->flags0 = (s32)c->chrflags; g->vis0 = c->visionrange; g->hear0 = c->hearingscale;
+        g->realMax = c->maxdamage > 0.5f ? c->maxdamage : 4.0f;
+        c->visionrange = g->vis0 * 0.02f; c->hearingscale = 0.0f;
+        setAi(c, kP2Sleep);
+        g->blind = 1;
+        { f32 x, y, z; authOf(c, &x, &y, &z);
+          printf(P2 ": room-65 guard %d = chr 0x%x at %.1f %.1f %.1f: nearsighted (vision %.2f -> %.2f, hearing %.2f -> 0, list held)\n", i + 1, (u32)(u16)c->chrnum, x, y, z, g->vis0, c->visionrange, g->hear0); }
+    }
+}
+static void restoreSight(s32 i, const char *why)
+{
+    P2Guard *g = &P.g[i];
+    ChrRecord *c = gC(i);
+    if (!g->blind) return;
+    g->blind = 0;
+    if (!c) return;
+    c->visionrange = g->vis0; c->hearingscale = g->hear0 > 0.0f ? g->hear0 : 1.0f;
+    printf(P2 ": room-65 guard %d (chr 0x%x) back to normal sight / hearing (%s)\n", i + 1, (u32)(u16)g->num, why);
+}
+static void wake(s32 i, const char *why)
+{
+    P2Guard *g = &P.g[i];
+    ChrRecord *c = gC(i);
+    if (!g->blind) return;
+    restoreSight(i, why);
+    g->woke = 1;
+    if (c && !gDying(c) && g->ai0) {
+        c->ailist = g->ai0; c->aioffset = 0; c->sleep = 0;
+        c->chrflags &= ~CHRFLAG_00040000; c->chrflags |= (g->flags0 & CHRFLAG_00040000);
+        c->alertness = 255;
+    }
+}
+static void boost(s32 i)
+{
+    P2Guard *g = &P.g[i]; ChrRecord *c = gC(i);
+    if (!c || g->boosted) return;
+    g->realMax = c->maxdamage > 0.5f ? c->maxdamage : g->realMax;
+    c->maxdamage = 1000.0f; g->boosted = 1;
+}
+static void unboost(s32 i, s32 clamp)
+{
+    P2Guard *g = &P.g[i]; ChrRecord *c = gC(i);
+    if (!c || !g->boosted) return;
+    c->maxdamage = g->realMax; g->boosted = 0;
+    if (clamp && c->damage > g->realMax * 0.75f) c->damage = g->realMax * 0.6f;
+}
+static s32 guardIdx(ChrRecord *c) { s32 i; for (i = 0; i < 2; i++) if (c && gC(i) == c) return i; return -1; }
+void facend_p2_note_hit(ChrRecord *c, s32 byPlayer)
+{
+    s32 i;
+    if (!P.armed || (i = guardIdx(c)) < 0) return;
+    if (byPlayer) { unboost(i, 0); P.g[i].lastBy = 2; return; }
+    if (P.inOwn) { P.g[i].lastBy = 1; return; }
+    boost(i);               /* a stray round (Alec's stock round, another guard): never a kill - Alec's count decides */
+    if (P.g[i].lastBy != 2) P.g[i].lastBy = 3;
+}
+static void ownHit(s32 i, s32 lethal, const char *why)
+{
+    ChrRecord *c = gC(i), *a = alecC();
+    P2Guard *g = &P.g[i];
+    coord3d dir;
+    if (!c || gDying(c)) return;
+    dir.x = a ? c->prop->pos.x - a->prop->pos.x : 0.0f; dir.y = 0.0f; dir.z = a ? c->prop->pos.z - a->prop->pos.z : 1.0f;
+    c->chrflags &= ~CHRFLAG_INVINCIBLE;
+    if (lethal) { unboost(i, 0); c->damage = g->realMax; }
+    else { boost(i); }
+    P.inOwn = 1;
+    handles_shot_actors(c, HIT_CHEST, &dir, (a && a->act_attack.attack_item) ? a->act_attack.attack_item : ITEM_WPPK, 0);
+    P.inOwn = 0;
+    g->lastBy = 1;
+    printf(P2 ": Alec hit %d/%d on guard %d (chr 0x%x)%s (%s)\n", g->hits, i ? FACEND_R65_HITS_G2 : FACEND_R65_HITS_G1, i + 1, (u32)(u16)g->num, lethal ? " - lethal" : "", why);
+}
+static void countHit(s32 i, const char *why)
+{
+    P2Guard *g = &P.g[i];
+    s32 need = i ? FACEND_R65_HITS_G2 : FACEND_R65_HITS_G1;
+    g->hits++; g->lastHitT = P.fireT;
+    ownHit(i, g->hits >= need, why);
+}
+void facend_p2_alec_fired(ChrRecord *shooter)
+{
+    s32 i;
+    ChrRecord *c;
+    if (!P.armed || facend_phase() != FACEND_PHASE_BALCONY_AMBUSH || P.stage != PS_FIRE || !shooter || shooter != alecC()) return;
+    i = P.fireIdx;
+    if (i < 0 || i > 1 || !(c = gC(i)) || gDying(c)) return;
+    if ((shooter->act_attack.attacktype & TARGET_CHR) == 0 || (s32)(u16)shooter->act_attack.entityid != (s32)(u16)c->chrnum) return;
+    if (P.g[i].hits > 0 && P.fireT - P.g[i].lastHitT < 10) return;   /* the burst's next round: the hit reaction plays first */
+    countHit(i, "Alec's round");
+}
+s32 facend_p2_test_bond_kills(s32 i)
+{
+    ChrRecord *c = (i == 0 || i == 1) ? gC(i) : NULL;
+    coord3d dir;
+    if (!c || gDying(c)) return 0;
+    unboost(i, 0);
+    c->chrflags &= ~CHRFLAG_INVINCIBLE;
+    c->damage = P.g[i].realMax;
+    dir.x = c->prop->pos.x - g_CurrentPlayer->prop->pos.x; dir.y = 0.0f; dir.z = c->prop->pos.z - g_CurrentPlayer->prop->pos.z;
+    printf(P2 ": TEST: room-65 guard %d (chr 0x%x) is shot by Bond (player-attributed hit)\n", i + 1, (u32)(u16)c->chrnum);
+    handles_shot_actors(c, HIT_CHEST, &dir, ITEM_WPPK, 1);
+    return 1;
+}
+
+/* ------------------------------------------------------------------ the two falls */
+static ModelAnimation *fallAnim(s32 i)
+{
+    ModelAnimation *a = portAnimExtAnim(i ? FACEND_R65_RAIL_FALL_ANIM : FACEND_R65_STAIR_FALL_ANIM);
+    if (!a) {   /* fallback: the stock backward fall (the relocated pointer table, see port_ark_facend.c) */
+        s32 id = ANIM_death_backward_fall_face_up1;
+        if (id >= 0 && id < ANIM_MAX && animation_table_ptrs1[id] != 0 && animation_table_ptrs1[id] != 1) a = (ModelAnimation *)animation_table_ptrs1[id];
+    }
+    return a;
+}
+static void startFall(s32 i)
+{
+    P2Guard *g = &P.g[i];
+    ChrRecord *c = g->c;
+    f32 fy = 0;
+    if (g->fall || !c || !c->prop) return;
+    g->fall = 1; g->fallT = 0; g->animSet = 0;
+    authOf(c, &g->x0, &g->y0, &g->z0);
+    if (i == 0) {   /* down the balcony stairs, west along the upper flight to the landing */
+        g->x1 = P2_STAIR_END_X; g->z1 = g->z0 < -1266.0f ? -1266.0f : g->z0 > -1241.0f ? -1241.0f : g->z0;
+        g->y1 = tileAt(g->x1, g->y0 - 22.0f, g->z1, &fy) ? fy / sc() + 22.0f : g->y0 - 55.0f;
+    } else {        /* over the railing, onto the hall floor */
+        g->x1 = g->x0; g->z1 = P2_RAIL_LAND_Z;
+        g->y1 = tileAt(g->x1, P2_HALL_FLOOR + 15.0f, g->z1, &fy) ? fy / sc() + 22.0f : P2_HALL_FLOOR + 22.0f;
+        g->yPeak = g->y0 + 18.0f;
+    }
+    if (c->actiontype == ACT_DIE) { c->act_die.timeextra = 0.0f; c->act_die.extraspeed.x = c->act_die.extraspeed.y = c->act_die.extraspeed.z = 0.0f; }
+    printf(P2 ": guard %d (chr 0x%x) %s from %.1f %.1f %.1f to %.1f %.1f %.1f (killer %s)\n", i + 1, (u32)(u16)g->num,
+           i ? "falls over the railing" : "tumbles down the balcony stairs", g->x0, g->y0, g->z0, g->x1, g->y1, g->z1,
+           g->killer == 1 ? "Alec" : g->killer == 2 ? "Bond" : "other");
+}
+static void setFallAnim(s32 i)
+{
+    P2Guard *g = &P.g[i];
+    ChrRecord *c = g->c;
+    ModelAnimation *an;
+    if (g->animSet || !c || !c->model) return;
+    if (c->actiontype == ACT_PREARGH) return;   /* the die action sets its own clip on entry: ours goes on after it */
+    g->animSet = 1;
+    an = fallAnim(i);
+    if (c->actiontype == ACT_DIE) { c->act_die.timeextra = 0.0f; c->act_die.extraspeed.x = c->act_die.extraspeed.y = c->act_die.extraspeed.z = 0.0f; }
+    if (an) {
+        modelSetAnimation(c->model, an, 0, 0.0f, FACEND_R65_FALL_SPEED, 0.0f);
+        /* guard 1 faces east (his back down the stairs: tumble back), guard 2 faces the hall (forward over the rail) */
+        setsubroty(c->model, i ? atan2f(0.0f, 1.0f) : atan2f(-1.0f, 0.0f));
+    }
+    printf(P2 ": guard %d fall clip %s (id %d, act %d)\n", i + 1, an ? "on" : "MISSING", i ? FACEND_R65_RAIL_FALL_ANIM : FACEND_R65_STAIR_FALL_ANIM, c->actiontype);
+}
+static void putAt(ChrRecord *c, f32 x, f32 y, f32 z, f32 probeY)
+{
+    f32 s = sc(), fy = 0; StandTile *t = tileAt(x, probeY, z, &fy);
+    c->prop->pos.x = x * s; c->prop->pos.y = y * s; c->prop->pos.z = z * s;
+    if (t) c->prop->stan = t;
+    chrDetectRooms(c);
+    if (c->model) setsuboffset(c->model, &c->prop->pos);
+}
+void facend_p2_stamp(void)
+{
+    s32 i;
+    if (!P.armed) return;
+    for (i = 0; i < 2; i++) {
+        P2Guard *g = &P.g[i];
+        ChrRecord *c = g->c;
+        f32 u, x, y, z, fy = 0, s = sc();
+        if (!g->fall || !c || !c->prop || c->chrnum != g->num) continue;
+        if (!g->animSet) setFallAnim(i);
+        if (g->fall == 2) { putAt(c, g->x1, g->y1, g->z1, g->y1 - 22.0f); continue; }   /* the corpse stays where it landed */
+        if (i == 0) {
+            f32 e;
+            u = (f32)g->fallT / P2_STAIR_T; if (u > 1.0f) u = 1.0f;
+            e = u * (2.0f - u);   /* ease out: he rolls fast off the top step */
+            x = g->x0 + (g->x1 - g->x0) * e; z = g->z0 + (g->z1 - g->z0) * e;
+            { f32 cy = c->prop->pos.y / s - 22.0f; y = tileAt(x, cy, z, &fy) ? fy / s + 22.0f : c->prop->pos.y / s; }
+            putAt(c, x, y, z, y - 22.0f);
+        } else {
+            u = (f32)g->fallT / P2_RAIL_T; if (u > 1.0f) u = 1.0f;
+            if (u < 0.3f) {   /* tips forward up and over the railing */
+                f32 k = u / 0.3f;
+                z = g->z0 + ((P2_RAIL_Z + 4.0f) - g->z0) * k;
+                y = g->y0 + (g->yPeak - g->y0) * sinf(k * 1.5707963f);
+            } else {          /* drops clear of the balcony edge onto the hall floor */
+                f32 k = (u - 0.3f) / 0.7f;
+                z = (P2_RAIL_Z + 4.0f) + (g->z1 - (P2_RAIL_Z + 4.0f)) * (k < 0.6f ? k / 0.6f : 1.0f);
+                y = g->yPeak - (g->yPeak - g->y1) * k * k;
+            }
+            x = g->x0;
+            putAt(c, x, y, z, (u < 0.3f ? g->y0 - 22.0f : P2_HALL_FLOOR + 15.0f));
+        }
+        if (u >= 1.0f) {
+            g->fall = 2;
+            if (i == 0) g->y1 = c->prop->pos.y / s;
+            putAt(c, g->x1, g->y1, g->z1, g->y1 - 22.0f);
+            printf(P2 ": guard %d landed at %.1f %.1f %.1f room %d (from y %.1f, %d ticks)\n", i + 1, g->x1, g->y1, g->z1,
+                   c->prop->stan ? (s32)c->prop->stan->room : -1, g->y0, g->fallT);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ reset / arm / every tick */
+void facend_p2_reset(void) { memset(&P, 0, sizeof P); P.fireIdx = -1; }
+void facend_p2_arm(void)
+{
+    facend_p2_reset();
+    portArkFacendP2Own(1);   /* the legacy seal / gallery / alarm hold stand down: package 2 owns them */
+    doorFrame();
+    bindGuards();
+    P.armed = 1;
+    printf(P2 ": armed (trigger circle stock %.0f / %.0f -> auth %.1f / %.1f, cover %.0f / %.0f)\n", FACEND_P2_TRIG_STOCK_X, FACEND_P2_TRIG_STOCK_Z,
+           AUTHX(FACEND_P2_TRIG_STOCK_X), AUTHZ(FACEND_P2_TRIG_STOCK_Z), P2_COVER_X, P2_COVER_Z);
+}
+void facend_p2_tick_any(s32 dt)
+{
+    s32 i;
+    FacendPhase ph = facend_phase();
+    if (!P.armed) return;
+    for (i = 0; i < 2; i++) {
+        P2Guard *g = &P.g[i];
+        ChrRecord *c = gC(i);
+        if (!g->bound) continue;
+        if (c && !g->dead && gDying(c)) {
+            g->dead = 1; g->killer = g->lastBy ? g->lastBy : 2;
+            printf(P2 ": room-65 guard %d (chr 0x%x) down (killer %s, Alec hits %d, phase %s)\n", i + 1, (u32)(u16)g->num,
+                   g->killer == 1 ? "Alec" : g->killer == 2 ? "Bond" : "other", g->hits, facend_phase_name(ph));
+            if (g->arrived) startFall(i);
+        }
+        if (!c && !g->dead) { g->dead = 1; g->killer = g->lastBy ? g->lastBy : 3; printf(P2 ": room-65 guard %d gone (slot reused / removed)\n", i + 1); }
+        if (g->fall == 1) g->fallT += dt;
+        if (c && !g->dead && g->boosted) unboost(i, 1);
+        if (g->blind && c && !g->dead && ph < FACEND_PHASE_BALCONY_AMBUSH) {   /* the nearsighted watch */
+            f32 gx, gy, gz, bx, by, bz, d;
+            authOf(c, &gx, &gy, &gz); bondAuthP(&bx, &by, &bz);
+            d = sqrtf((gx - bx) * (gx - bx) + (gy - by) * (gy - by) + (gz - bz) * (gz - bz));
+            if (c->chrflags & CHRFLAG_WAS_HIT) wake(i, "shot at");
+            else if (bondRoom() == FACEND_ROOM(65)) wake(i, "Bond in room 65");
+            else if (d < P2_SIGHT) wake(i, "Bond right next to him");
+            else if (c->actiontype != ACT_STAND && c->actiontype != ACT_ANIM && c->actiontype != ACT_DIE && c->actiontype != ACT_DEAD) standStill(c);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ WAIT_DECODER tail: in through the decoder door */
+s32 facend_p2_wait_tick(ChrRecord *a, s32 dt)
+{
+    if (!P.armed || !a) return 0;
+    doorFrame();
+    if (!P.doorSeen) {
+        if (portArkFacendDoorOpenPos() > 0.05f) printf(P2 ": the decoder door is opening - Alec goes in, the door stays open until both are inside\n");
+        else if (P.frameOk && bondInside()) { P.doorAssist = 1; printf(P2 ": What-If: Bond is already inside with the door shut - Alec opens it from his side\n"); }
+        else return 0;
+        P.doorSeen = 1;
+        setAi(a, (const u8 *)kP2Sleep);
+        a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
+        standStill(a);
+        runTo(a, P2_IN_X, P2_IN_Z, SPEED_RUN);
+        stage(PS_ENTER, "decoder door open");
+    }
+    portArkFacendP2KeepOpen();
+    P.stT += dt; P.waitTicks += dt;
+    P.bondIn = bondInside(); P.alecIn = chrInside(a);
+    switch (P.stage) {
+    case PS_ENTER:
+        if (distTo(a, P2_IN_X, P2_IN_Z) < 8.0f) { standStill(a); stage(PS_IN_WAIT, "inside, top of the stairs"); break; }
+        if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 45) { P.repath = 0; runTo(a, P2_IN_X, P2_IN_Z, SPEED_RUN); }
+        if (P.stT > 8 * TPS) {   /* assist through the door frame, never straight through the wall: front -> inside -> top of the stairs */
+            f32 ax, ay, az, sd, lat, tx, tz;
+            authOf(a, &ax, &ay, &az);
+            sd = sideOf(ax, az); lat = (ax - P.dcx) * -P.dnz + (az - P.dcz) * P.dnx;
+            if (sd < 12.0f && fabsf(lat) > 5.0f) { tx = P.dcx - P.dnx * 14.0f; tz = P.dcz - P.dnz * 14.0f; }   /* line up in front */
+            else if (sd < 12.0f) { tx = P.dcx + P.dnx * 18.0f; tz = P.dcz + P.dnz * 18.0f; }                    /* through the frame */
+            else { tx = P2_IN_X; tz = P2_IN_Z; }
+            P.sprintAssist++;
+            if (P.stT % 60 < dt) printf(P2 ": Alec slow through the door (%.1f off, side %.1f lat %.1f) - assist step\n", distTo(a, P2_IN_X, P2_IN_Z), sd, lat);
+            if (!glideStep(a, tx, tz, 2.0f) && P.stT % 60 < dt) printf(P2 ": assist step refused at %.1f %.1f\n", ax, az);
+        }
+        break;
+    case PS_IN_WAIT: {
+        f32 bx, by, bz;
+        if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
+        bondAuthP(&bx, &by, &bz);
+        if (P.bondIn) faceXZ(a, bx, bz); else faceXZ(a, P.dcx, P.dcz);
+        if (distTo(a, P2_IN_X, P2_IN_Z) > 12.0f) { runTo(a, P2_IN_X, P2_IN_Z, SPEED_WALK); stage(PS_ENTER, "pushed off the stairs"); }
+        break; }
+    default: break;
+    }
+    if (!P.bondIn && P.stage == PS_IN_WAIT) {   /* What-If: Bond opened it and stays in room 61 */
+        s32 due = P.calls ? 15 * TPS : 6 * TPS;   /* counted from the door opening, not from Alec's arrival */
+        if (P.waitTicks - P.lastCall >= due) { P.calls++; P.lastCall = P.waitTicks; line(P.calls == 1 ? FACEND_LINE_GET_IN : FACEND_LINE_COME_ON, "Bond still outside"); }
+    }
+    if (P.waitTicks % 120 < dt) printf(P2 ": door wait t %d: bond in %d (room %d), alec in %d stage %s, door %.2f\n", P.waitTicks, P.bondIn, bondRoom(), P.alecIn, kStage[P.stage], portArkFacendDoorOpenPos());
+    if (P.bondIn && P.alecIn && P.stage == PS_IN_WAIT) facend_set_phase(FACEND_PHASE_SEAL_AND_SPRINT, "Bond and Alec both inside the bottling room");
+    return 1;
+}
+
+/* ------------------------------------------------------------------ SEAL_AND_SPRINT */
+static s32 leg(ChrRecord *a, f32 x, f32 z, f32 arrive, s32 limit, s32 dt)
+{
+    if (distTo(a, x, z) < arrive) return 1;
+    if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, x, z, SPEED_SPRINT); }
+    if (P.stT > limit) {
+        if (!P.legT++) { P.sprintAssist++; printf(P2 ": Alec stalled on the %s leg (%.1f off, act %d) - assist steps\n", kStage[P.stage], distTo(a, x, z), a->actiontype); }
+        glideStep(a, x, z, 2.5f);
+    }
+    return 0;
+}
+void facend_p2_enter_seal(void)
+{
+    ChrRecord *a = alecC();
+    portArkFacendP2Seal("package 2: Bond and Alec inside");
+    if (!a) { stage(PS_TRIG, "no alec"); return; }
+    runTo(a, P2_PLACE_X, P2_PLACE_Z, SPEED_WALK);
+    stage(PS_TO_PLACE, "the door closes behind them");
+}
+void facend_p2_tick_seal(s32 dt)
+{
+    ChrRecord *a = alecC();
+    f32 tx = AUTHX(FACEND_P2_TRIG_STOCK_X), tz = AUTHZ(FACEND_P2_TRIG_STOCK_Z);
+    P.stT += dt;
+    if (P.placed) P.sprintTicks += dt;
+    if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
+    if (!a) { P.trigger = 1; P.trigForced = 1; facend_set_phase(FACEND_PHASE_BALCONY_AMBUSH, "alec lost: ambush anyway"); return; }
+    switch (P.stage) {
+    case PS_TO_PLACE:
+        if (distTo(a, P2_PLACE_X, P2_PLACE_Z) < 7.0f || P.stT > 3 * TPS) { standStill(a); faceXZ(a, P.dcx, P.dcz); stage(PS_PLACE, P.stT > 3 * TPS ? "at the door (timeout)" : "at the door"); }
+        else if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, P2_PLACE_X, P2_PLACE_Z, SPEED_WALK); }
+        break;
+    case PS_PLACE:
+        faceXZ(a, P.dcx, P.dcz);
+        if (P.stT == dt || P.stT <= 1) printf(P2 ": Alec places the door decoder on the inside of the decoder door\n");
+        if (P.stT >= 70 && (P.sealed || P.stT > 4 * TPS)) {
+            P.placed = 1;
+            if (!P.alarm) { P.alarm = 1; portArkFacendP2Alarm("bottling room sealed (package 2)"); }
+            runTo(a, P2_LAND_X, P2_LAND_Z, SPEED_SPRINT);
+            stage(PS_LAND, P.sealed ? "decoder on, sealed: sprint" : "decoder on (door not reported locked yet): sprint");
+        }
+        break;
+    case PS_LAND:
+        if (leg(a, P2_LAND_X, P2_LAND_Z, 10.0f, 5 * TPS, dt)) { runTo(a, P2_MID_X, P2_MID_Z, SPEED_SPRINT); stage(PS_MID, "U-turn on the landing"); }
+        break;
+    case PS_MID:
+        if (leg(a, P2_MID_X, P2_MID_Z, 10.0f, 5 * TPS, dt)) { runTo(a, P2_BOT_X, P2_BOT_Z, SPEED_SPRINT); stage(PS_BOT, "U-turn at the foot of flight 2"); }
+        break;
+    case PS_BOT:
+        if (leg(a, P2_BOT_X, P2_BOT_Z, 10.0f, 5 * TPS, dt)) { runTo(a, tx, tz, SPEED_SPRINT); stage(PS_TRIG, "bottling floor: straight south"); }
+        break;
+    case PS_TRIG: {
+        f32 ax, ay, az; authOf(a, &ax, &ay, &az);
+        if (distTo(a, tx, tz) < FACEND_P2_TRIG_RADIUS || (az < tz && ay < P2_HALL_FLOOR + 40.0f)) {
+            P.trigger = 1;
+            printf(P2 ": Alec at the green circle (%.1f %.1f, circle %.1f %.1f, %.1f off) after %d sprint ticks\n", ax, az, tx, tz, distTo(a, tx, tz), P.sprintTicks);
+            facend_set_phase(FACEND_PHASE_BALCONY_AMBUSH, "Alec reached the green circle");
+            return;
+        }
+        leg(a, tx, tz, 0.0f, 8 * TPS, dt);
+        break; }
+    default: break;
+    }
+    if (P.stT % 60 < dt && P.stage >= PS_LAND) { f32 ax, ay, az; authOf(a, &ax, &ay, &az); printf(P2 ": sprint t %d: alec %s at %.1f %.1f %.1f room %d act %d\n", P.sprintTicks, kStage[P.stage], ax, ay, az, a->prop->stan ? (s32)a->prop->stan->room : -1, a->actiontype); }
+}
+
+/* ------------------------------------------------------------------ BALCONY_AMBUSH */
+static DoorRecord *door69(void)
+{
+    s32 i; f32 best = 1e30f, s = sc();
+    if (P.door69) return P.door69;
+    for (i = 0; i < 1400; i++) {
+        ObjectRecord *o = setupGetPtrToCommandByIndex(i);
+        f32 dx, dz, dy;
+        if (!o || o->type != PROPDEF_DOOR || !o->prop || o->prop < g_Props || o->prop >= g_Props + MAX_PROPS) continue;
+        dy = o->prop->pos.y / s - (P2_BALC_FLOOR + 20.0f);
+        if (fabsf(dy) > 50.0f) continue;   /* the runway door 58 sits right below it on the hall floor */
+        dx = o->prop->pos.x / s - P2_DOOR69_X; dz = o->prop->pos.z / s - P2_DOOR69_Z;
+        if (dx * dx + dz * dz < best) { best = dx * dx + dz * dz; P.door69 = (DoorRecord *)o; }
+    }
+    if (best > 30.0f * 30.0f) P.door69 = NULL;
+    printf(P2 ": prop 69 (room-65 balcony door) %s (%.1f auth from the expected spot)\n", P.door69 ? "found" : "NOT found", sqrtf(best));
+    return P.door69;
+}
+static void holdDoor69(void)
+{
+    DoorRecord *d = door69();
+    if (!d) return;
+    if (d->openPosition >= 0.99f) d->openedTime = (u32)g_GlobalTimer;
+    else if (d->openstate != DOORSTATE_OPENING) doorActivate(d, DOORSTATE_OPENING);
+}
+void facend_p2_enter_ambush(void)
+{
+    ChrRecord *a = alecC();
+    s32 i;
+    P.ambushT = 0;
+    if (door69()) { holdDoor69(); P.door69Opened = 1; printf(P2 ": prop 69 opens\n"); }
+    for (i = 0; i < 2; i++) {
+        P2Guard *g = &P.g[i];
+        ChrRecord *c = gC(i);
+        restoreSight(i, "ambush: combat ready");
+        if (!c || gDying(c)) { printf(P2 ": room-65 guard %d already down at the trigger (What-If)\n", i + 1); continue; }
+        g->out = 1; g->outT = 0;
+        c->chrflags &= ~CHRFLAG_INVINCIBLE; c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
+        c->alertness = 255;
+        setAi(c, kP2Sleep);
+        standStill(c);
+        runTo(c, i ? P2_G2_X : P2_G1_X, i ? P2_G2_Z : P2_G1_Z, SPEED_RUN);
+        printf(P2 ": room-65 guard %d (chr 0x%x) runs out through prop 69 to %s\n", i + 1, (u32)(u16)g->num, i ? "the railing" : "the top of the balcony stairs");
+    }
+    if (a) { a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS; a->accuracyrating = 100; runTo(a, P2_FIRE_X, P2_FIRE_Z, SPEED_SPRINT); }
+    stage(PS_RUN, "ambush: on toward the balcony");
+}
+static s32 nextTarget(void)
+{
+    s32 i;
+    for (i = 0; i < 2; i++) if (gLive(i) && P.g[i].out && (P.g[i].arrived || P.g[i].outT > 3 * TPS)) return i;
+    return -1;
+}
+static s32 anyLive(void) { return gLive(0) || gLive(1); }
+static void bothDown(ChrRecord *a, const char *why)
+{
+    s32 byBond = (P.g[0].bound && P.g[0].killer == 2) + (P.g[1].bound && P.g[1].killer == 2);
+    if (!P.line && byBond) { P.line = 1; line(byBond >= 2 ? FACEND_LINE_P2_QUICK : FACEND_LINE_P2_NICE, byBond >= 2 ? "Bond took both" : "Bond took one"); }
+    if (a) { setAi(a, kP2Sleep); standStill(a); runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); }
+    stage(PS_COVER_RUN, why);
+}
+void facend_p2_tick_ambush(s32 dt)
+{
+    ChrRecord *a = alecC();
+    s32 i;
+    P.stT += dt; P.ambushT += dt;
+    if ((P.g[0].out && !P.g[0].arrived && gLive(0)) || (P.g[1].out && !P.g[1].arrived && gLive(1))) holdDoor69();
+    for (i = 0; i < 2; i++) {   /* the guards: out, to their spots, then fight */
+        P2Guard *g = &P.g[i];
+        ChrRecord *c = gC(i);
+        f32 sx = i ? P2_G2_X : P2_G1_X, sz = i ? P2_G2_Z : P2_G1_Z;
+        if (!g->out || !c || gDying(c)) continue;
+        g->outT += dt;
+        if (!g->arrived) {
+            if (distTo(c, sx, sz) < 8.0f) {
+                g->arrived = 1; standStill(c);
+                faceXZ(c, a ? a->prop->pos.x / sc() : 1881.0f, a ? a->prop->pos.z / sc() : -960.0f);
+                setAi(c, kP2Fight);
+                c->seen_bond_time = g_GlobalTimer;
+                printf(P2 ": room-65 guard %d on the balcony at %s after %d ticks%s - fighting\n", i + 1, i ? "the railing" : "the stairs", g->outT, g->assist ? " (assisted)" : "");
+            } else {
+                if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && g->outT % 40 < dt) runTo(c, sx, sz, SPEED_RUN);
+                if (g->outT > 5 * TPS) { if (!g->assist++) printf(P2 ": room-65 guard %d slow out of room 65 (%.1f off) - assist steps\n", i + 1, distTo(c, sx, sz)); glideStep(c, sx, sz, 2.0f); }
+            }
+        } else if (distTo(c, sx, sz) > 8.0f && (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL || c->actiontype == ACT_ATTACKWALK)) {
+            standStill(c); placeChr(c, sx, P2_BALC_FLOOR, sz);   /* he holds his spot (stairs / railing) */
+        }
+    }
+    if (P.ambushT > 45 * TPS && anyLive() && !P.timeoutKill) {   /* nobody can reach them: never stall the finale */
+        P.timeoutKill = 1;
+        printf(P2 ": ambush timeout: room-65 guard(s) still up after 45 s - they go down\n");
+        for (i = 0; i < 2; i++) if (gLive(i)) { P.g[i].forced++; P.g[i].hits = (i ? FACEND_R65_HITS_G2 : FACEND_R65_HITS_G1) - 1; countHit(i, "timeout"); }
+    }
+    if (!a) return;
+    if (P.stage == PS_FIRE) P.fireT += dt;
+    switch (P.stage) {
+    case PS_RUN: case PS_RUN2: {
+        f32 fx = P.stage == PS_RUN ? P2_FIRE_X : P2_FIRE2_X, fz = P.stage == PS_RUN ? P2_FIRE_Z : P2_FIRE2_Z;
+        s32 t = nextTarget();
+        if (!anyLive() && (P.g[0].dead || !P.g[0].bound) && (P.g[1].dead || !P.g[1].bound)) { bothDown(a, "both room-65 guards down"); break; }
+        if (t >= 0 && (P.stage == PS_RUN2 ? P.stT > 50 : P.stT > 20)) {   /* a short sprint leg, then the burst */
+            ChrRecord *c = gC(t);
+            P.fireIdx = t; P.fireT = 0;
+            chrStopFiring(a);
+            actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+            stage(PS_FIRE, t ? "burst at guard 2" : "burst at guard 1");
+            break;
+        }
+        if (distTo(a, fx, fz) < 8.0f) { if (a->actiontype != ACT_STAND) standStill(a); faceXZ(a, 1866.0f, -1250.0f); }
+        else if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, fx, fz, SPEED_SPRINT); }
+        break; }
+    case PS_FIRE: {
+        s32 i2 = P.fireIdx;
+        ChrRecord *c = gC(i2);
+        if (!c || gDying(c)) {
+            s32 t = nextTarget();
+            if (t >= 0 || anyLive()) { chrStopFiring(a); standStill(a); runTo(a, P2_FIRE2_X, P2_FIRE2_Z, SPEED_SPRINT); stage(PS_RUN2, "guard down: on the move to the next"); }
+            else bothDown(a, "both room-65 guards down");
+            break;
+        }
+        if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)c->chrnum) actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)c->chrnum);
+        if (P.fireT - P.g[i2].lastHitT > 75 && P.fireT > 75) { P.g[i2].forced++; countHit(i2, "no round landed in 1.25 s: forced"); }
+        break; }
+    case PS_COVER_RUN:
+        if (distTo(a, P2_COVER_X, P2_COVER_Z) < 8.0f) {
+            standStill(a); faceXZ(a, P2_GLASS_X, P2_GLASS_Z); P.cover = 1;
+            { f32 ax, ay, az; authOf(a, &ax, &ay, &az); printf(P2 ": Alec in cover in the rear third of the tanks at %.1f %.1f %.1f, facing the glass room 62 (ready for package 3)\n", ax, ay, az); }
+            stage(PS_COVER, "in cover");
+            break;
+        }
+        if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); }
+        if (P.stT > 10 * TPS) { if (!P.legT++) { P.sprintAssist++; printf(P2 ": Alec slow to cover (%.1f off) - assist steps\n", distTo(a, P2_COVER_X, P2_COVER_Z)); } glideStep(a, P2_COVER_X, P2_COVER_Z, 2.0f); }
+        break;
+    case PS_COVER:
+        P.coverTicks += dt;
+        if (distTo(a, P2_COVER_X, P2_COVER_Z) > 12.0f) { runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); stage(PS_COVER_RUN, "pushed out of cover"); break; }
+        if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
+        faceXZ(a, P2_GLASS_X, P2_GLASS_Z);
+        break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------ info */
+void facend_p2_info(FacendP2Info *o)
+{
+    ChrRecord *a = alecC();
+    s32 i;
+    if (!o) return;
+    memset(o, 0, sizeof *o);
+    o->armed = P.armed; o->doorSeen = P.doorSeen; o->alecIn = P.alecIn; o->bondIn = P.bondIn; o->calls = P.calls; o->waitTicks = P.waitTicks; o->doorAssist = P.doorAssist;
+    o->sealed = P.sealed; o->placed = P.placed; o->alarm = P.alarm; o->stage = P.stage; o->sprintTicks = P.sprintTicks; o->sprintAssist = P.sprintAssist;
+    o->trigger = P.trigger; o->trigForced = P.trigForced;
+    o->g1Num = P.g[0].bound ? (s32)(u16)P.g[0].num : -1; o->g2Num = P.g[1].bound ? (s32)(u16)P.g[1].num : -1;
+    for (i = 0; i < 2; i++) {
+        P2Guard *g = &P.g[i];
+        o->blind[i] = g->blind; o->woke[i] = g->woke; o->out[i] = g->out; o->arrived[i] = g->arrived; o->hits[i] = g->hits; o->forced[i] = g->forced;
+        o->killer[i] = g->killer; o->dead[i] = g->dead; o->fall[i] = g->fall; o->fallY0[i] = g->y0; o->fallY1[i] = g->y1; o->fallX1[i] = g->x1; o->fallZ1[i] = g->z1;
+        o->fallRoom[i] = (g->c && g->c->prop && g->c->prop->stan) ? (s32)g->c->prop->stan->room : -1;
+    }
+    o->door69 = P.door69Opened; o->cover = P.cover; o->coverTicks = P.coverTicks; o->line = P.line; o->ambushTicks = P.ambushT;
+    o->trigX = AUTHX(FACEND_P2_TRIG_STOCK_X); o->trigZ = AUTHZ(FACEND_P2_TRIG_STOCK_Z); o->coverX = P2_COVER_X; o->coverZ = P2_COVER_Z; o->alecRoom = -1;
+    if (a) { authOf(a, &o->alecX, &o->alecY, &o->alecZ); o->alecRoom = a->prop->stan ? (s32)a->prop->stan->room : -1; o->coverDist = distTo(a, P2_COVER_X, P2_COVER_Z); }
+}

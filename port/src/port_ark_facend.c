@@ -271,6 +271,7 @@ static struct {
     s32 shotN[PORT_ARK_FE_N_GLASS], hitN[PORT_ARK_FE_N_GLASS], paneHit[3], decals, missBg, missNone;
     s32 paneBrkT[3], paneByShot[3], safetyN, armBreak, paneTurn[PORT_ARK_FE_N_GLASS];
     f32 farBest[PORT_ARK_FE_N_GLASS]; s32 farStuck[PORT_ARK_FE_N_GLASS], farRescue[PORT_ARK_FE_N_GLASS];
+    s32 p2own, p2alarm;   /* finale package 2 (port_ark_fin_p2.c) owns the seal, the alarm and the beat cue; no gallery */
 } S;
 
 static const char *phaseName(s32 p)
@@ -832,6 +833,7 @@ void portArkFacendAlecOneShot(ChrRecord *shooter)
     coord3d dir;
     ChrRecord *c;
     { extern void facend_p1_alec_fired(ChrRecord *s); facend_p1_alec_fired(shooter); }   /* finale package 1: the lab scientist */
+    { extern void facend_p2_alec_fired(ChrRecord *s); facend_p2_alec_fired(shooter); }   /* finale package 2: the room-65 guards */
     if (!shooter || !shooter->prop || S.phase != PORT_ARK_FE_GALLERY) return;
     if (shooter->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return;
     if ((shooter->act_attack.attacktype & TARGET_CHR) == 0) return;
@@ -860,6 +862,7 @@ void portArkFacendAlecOneShot(ChrRecord *shooter)
 void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
 {
     s32 i;
+    { extern void facend_p2_note_hit(ChrRecord *c, s32 byPlayer); facend_p2_note_hit(c, byPlayer); }   /* finale package 2 */
     if (!c || S.phase != PORT_ARK_FE_GALLERY) return;
     for (i = 0; i < 2; i++) {
         s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
@@ -3185,6 +3188,40 @@ void portArkFacendReleaseDoor(void)
     S.holdDoor = 0;
 }
 
+/* ---- finale package 2 (port_ark_fin_p2.c): the film flow owns the seal. Set at ark_finale (cleared with S on
+ * every level load). The legacy door watch, the Fate gallery (the two soldiers of pad 132 / door 104, ai_24/25)
+ * and the alarm hold stand down; the seal itself and the beat cue reuse this module's helpers. */
+void portArkFacendP2Own(s32 on)
+{
+    S.p2own = on ? 1 : 0;
+    printf(FE ": package 2 %s the seal (legacy door watch / gallery wave / alarm hold %s)\n", on ? "owns" : "released", on ? "off" : "on");
+}
+s32 portArkFacendP2KeepOpen(void)
+{
+    extern s32 g_GlobalTimer;
+    DoorRecord *d = decoderDoor();
+    if (!d || S.phase >= PORT_ARK_FE_SEALED) return 0;
+    if (d->openPosition >= 0.99f) d->openedTime = (u32)g_GlobalTimer;
+    else if (d->openstate != DOORSTATE_OPENING) doorActivate(d, DOORSTATE_OPENING);
+    return 1;
+}
+s32 portArkFacendP2Seal(const char *why)
+{
+    DoorRecord *d = decoderDoor();
+    if (!d) { printf(FE ": package 2 seal (%s): no decoder door record\n", why ? why : ""); return 0; }
+    if (S.phase >= PORT_ARK_FE_SEALED) return 1;
+    seal(d);   /* close + lock (0x80, guards cannot use it), SEALED, stock ai_41 spawns held, "Sealing Bottling Room" */
+    printf(FE ": tick %d package 2 seal (%s)\n", S.absT, why ? why : "");
+    return 1;
+}
+void portArkFacendP2Alarm(const char *why)
+{
+    S.p2alarm = 1;
+    S.alarmOff = 1;
+    alarmActivate();
+    printf(FE ": tick %d package 2: alarm on + beat cue (%s)\n", S.absT, why ? why : "");
+}
+
 static void noteFate(const char *where)
 {
     if (S.alarmOff || !chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) return;
@@ -3208,9 +3245,9 @@ void portArkFacendTick(s32 dt)
     if (S.phase >= PORT_ARK_FE_SEALED) noteAlecDialog();
     d = decoderDoor();
     if (S.holdDoor && S.phase >= PORT_ARK_FE_SEALED) forceShut(d);
-    if (S.phase == PORT_ARK_FE_IDLE) watchDoor();
+    if (S.phase == PORT_ARK_FE_IDLE && !S.p2own) watchDoor();   /* package 2 seals only with both inside */
     a = alec();
-    if (S.phase == PORT_ARK_FE_SEALED && chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) {
+    if (S.phase == PORT_ARK_FE_SEALED && !S.p2own && chrHasStageFlag(NULL, PORT_ARK_FE_FATE_BIT)) {   /* package 2: no gallery wave (pad 132 / door 104) */
         /* This tick sees the bit before AlarmHold does: the viewport hold
          * runs after beginGallery has already left SEALED. Log here. */
         noteFate("seen by the phase tick");
@@ -3223,6 +3260,7 @@ void portArkFacendTick(s32 dt)
 
 void portArkFacendAlarmHold(void)
 {
+    { extern void facend_p2_stamp(void); facend_p2_stamp(); }   /* finale package 2: the stair tumble / railing fall, after the action tick */
     pinGlass();
     stampExits(); /* after the action tick, so the arc wins over root motion */
     stampRailingFall();
@@ -3232,7 +3270,7 @@ void portArkFacendAlarmHold(void)
         noteFate(S.phase == PORT_ARK_FE_SEALED ? "while sealed" : "after the phase tick");
         return;
     }
-    if (S.phase != PORT_ARK_FE_SEALED) return;
+    if (S.phase != PORT_ARK_FE_SEALED || S.p2own) return;   /* package 2 raises the alarm itself at the seal */
     alarmDeactivate();
 }
 
@@ -3248,7 +3286,7 @@ s32 portArkFacendMusicHold(void)
 /* the finale owns the score from here on: the gallery has started */
 s32 portArkFacendMusicCue(void)
 {
-    return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_GALLERY;
+    return portArkLive() && portArkFull() && (S.phase >= PORT_ARK_FE_GALLERY || S.p2alarm);
 }
 /* the hostage moment: the glass-room Ourumov is on (or returned to) the stock hostage countdown ai_22 */
 s32 portArkFacendHostage(void)
@@ -3531,10 +3569,10 @@ s32 portArkFacendStockExtras(void)
 s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid)
 {
     s32 ouru, sol;
-    if (!S.holdStock) return 0;
+    if (!S.holdStock && !S.p2own) return 0;
     ouru = (body == 7 && ailistid == FE_AI_OURU_INIT);
-    /* Keep ai_24 and ai_25 (the gallery-door pair). Hold the other four. */
-    sol = (body == 2 && ailistid >= FE_AI_SOL2 && ailistid <= FE_AI_SOL5);
+    /* Keep ai_24 and ai_25 (the gallery-door pair). Hold the other four. Package 2: hold the pair too. */
+    sol = (body == 2 && ailistid >= (S.p2own ? FE_AI_SOL0 : FE_AI_SOL2) && ailistid <= FE_AI_SOL5);
     if (!ouru && !sol) return 0;
     if (ouru && !S.logOuru) {
         S.logOuru = 1;

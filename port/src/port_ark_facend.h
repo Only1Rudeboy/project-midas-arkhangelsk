@@ -154,4 +154,10 @@ s32 portArkFacendSpeechCount(void);
 /* GE_ARKCHECK + GE_ARK_FACEND only: move Alec to ai_19's Fate label. */
 s32 portArkFacendTestSkipToFate(void);
 
+/* finale package 2 (port_ark_fin_p2.c) */
+void portArkFacendP2Own(s32 on);
+s32  portArkFacendP2KeepOpen(void);
+s32  portArkFacendP2Seal(const char *why);
+void portArkFacendP2Alarm(const char *why);
+
 #endif

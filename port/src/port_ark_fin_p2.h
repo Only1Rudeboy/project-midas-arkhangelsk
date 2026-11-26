@@ -1,0 +1,67 @@
+/* Facility Finale package 2 (FINALE_SPEC 2.1 - 2.7): the bottling-room seal, Alec's sprint down the green path,
+ * the two room-65 guards on the south balcony. Driven by the phase machine (port_ark_finale_sm.c):
+ *   WAIT_DECODER (tail)  Bond opens the decoder door 61/68: Alec walks in and waits at the top of the stairs; the
+ *                        door is held open until BOTH are inside (What-If: Bond stays in room 61 -> Alec calls him,
+ *                        never seals him out). Both inside -> SEAL_AND_SPRINT.
+ *   SEAL_AND_SPRINT      the door closes + locks, Alec places the decoder on the inside, alarm + beat loop, Alec
+ *                        sprints down the stairs (U-turn on the landing) and south through 68 -> 67 -> 66. At the
+ *                        green circle (stock plan 9850 / -4150) -> BALCONY_AMBUSH.
+ *   BALCONY_AMBUSH       prop 69 opens, guard 1 runs to the top of the balcony stairs, guard 2 to the railing; Alec
+ *                        fires bursts on the move (FACEND_R65_HITS_G1 / _G2 hits, never a one-shot); guard 1 tumbles
+ *                        down the stairs, guard 2 goes over the railing onto the hall floor; Alec takes cover in the
+ *                        rear third of the tanks facing the glass room 62 (ready for package 3). */
+#ifndef PORT_ARK_FIN_P2_H
+#define PORT_ARK_FIN_P2_H
+#include <ultra64.h>
+#include "port_animext.h"
+struct ChrRecord;
+
+/* The death clips. The approved Blender / Cascadeur clips replace these single lines (their ids in port_animext.h). */
+#define FACEND_R65_STAIR_FALL_ANIM  PORT_ANIMEXT_EXPL_TUMBLE_BACK   /* guard 1: tumbles down the balcony stairs */
+#define FACEND_R65_RAIL_FALL_ANIM   PORT_ANIMEXT_EXPL_FWD_KNOCK     /* guard 2: forward over the textured railing */
+#define FACEND_R65_FALL_SPEED       0.5f
+
+/* Alec's counted hits per guard (2-3, never a one-shot) */
+#define FACEND_R65_HITS_G1          3
+#define FACEND_R65_HITS_G2          2
+
+/* The green trigger circle, stock plan coordinates (FINALE_SPEC 2.5). auth = ARK_AX + ARK_FA * (x - ARK_FSX),
+ * ARK_AZ + ARK_FA * (z - ARK_FSZ) -> x 1881.1, z -865.7 (bottling floor, room 68, the main corridor). */
+#define FACEND_P2_TRIG_STOCK_X      9850.0f
+#define FACEND_P2_TRIG_STOCK_Z      (-4150.0f)
+#define FACEND_P2_TRIG_RADIUS       30.0f
+
+/* Alec's English lines (runtime subtitles) */
+#define FACEND_LINE_GET_IN    "Trevelyan: James, get in here! I'll seal the door.\n"
+#define FACEND_LINE_COME_ON   "Trevelyan: Come on, James, we don't have all day!\n"
+#define FACEND_LINE_P2_QUICK  "Trevelyan: You are quick, James, respect!\n"
+#define FACEND_LINE_P2_NICE   "Trevelyan: Nice shot, James.\n"
+
+void facend_p2_reset(void);
+void facend_p2_arm(void);                         /* ark_finale: bind + blind the room-65 guards, take over the legacy seal */
+s32  facend_p2_wait_tick(struct ChrRecord *alec, s32 dt);   /* WAIT_DECODER, from the package-1 tick: 1 = package 2 drives Alec */
+void facend_p2_enter_seal(void);                  /* SEAL_AND_SPRINT */
+void facend_p2_tick_seal(s32 dt);
+void facend_p2_enter_ambush(void);                /* BALCONY_AMBUSH */
+void facend_p2_tick_ambush(s32 dt);
+void facend_p2_tick_any(s32 dt);                  /* every phase from HATCH_APPROACH on: the nearsighted guards */
+void facend_p2_stamp(void);                       /* after the action tick: the two falls (position) */
+void facend_p2_alec_fired(struct ChrRecord *shooter);        /* chrlvFireWeaponRelated, via portArkFacendAlecOneShot */
+void facend_p2_note_hit(struct ChrRecord *c, s32 byPlayer);  /* handles_shot_actors, via portArkFacendNoteHit */
+
+/* read-only state for the smoke spec / console */
+typedef struct FacendP2Info {
+    s32 armed, doorSeen, alecIn, bondIn, calls, waitTicks, doorAssist;
+    s32 sealed, placed, alarm, stage, sprintTicks, sprintAssist, trigger, trigForced;
+    s32 g1Num, g2Num, blind[2], woke[2], out[2], arrived[2], hits[2], forced[2], killer[2], dead[2];
+    s32 fall[2];               /* 0 none, 1 running, 2 landed */
+    f32 fallY0[2], fallY1[2], fallX1[2], fallZ1[2]; s32 fallRoom[2];
+    s32 door69, cover, coverTicks, line, ambushTicks;
+    f32 alecX, alecY, alecZ, trigX, trigZ, coverX, coverZ, coverDist; s32 alecRoom;
+} FacendP2Info;
+void facend_p2_info(FacendP2Info *o);
+const char *facend_p2_stage_name(s32 st);
+s32  facend_p2_test_bond_kills(s32 i);            /* What-If test: guard i dies to a player-attributed hit */
+struct ChrRecord *facend_p2_guard(s32 i);
+s32  facend_p2_guard_spot(s32 i, f32 *x, f32 *z);
+#endif

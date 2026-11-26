@@ -15,6 +15,7 @@ extern char *getenv(const char *);
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_hatch.h"
 #include "port_ark_fin_p1.h"
+#include "port_ark_fin_p2.h"
 
 extern s32 portArkLive(void);
 extern s32 portArkFull(void);
@@ -41,14 +42,18 @@ static void enterLab(void)  { facend_p1_enter_lab(); }
 static void tickLab(s32 dt) { facend_p1_tick_lab(dt); }
 static void enterWait(void) { facend_p1_enter_wait(); }
 static void tickWait(s32 dt){ facend_p1_tick_wait(dt); }
+static void enterSeal(void) { facend_p2_enter_seal(); }
+static void tickSeal(s32 dt){ facend_p2_tick_seal(dt); }
+static void enterAmbush(void) { facend_p2_enter_ambush(); }
+static void tickAmbush(s32 dt){ facend_p2_tick_ambush(dt); }
 
 static const FacendPhaseRow kPhase[FACEND_PHASE_COUNT] = {
     { FACEND_PHASE_IDLE,               "IDLE",               0, 1, 0, FACEND_PHASE_IDLE, enterIdle,  NULL },
     { FACEND_PHASE_HATCH_APPROACH,     "HATCH_APPROACH",     1, 1, 0, FACEND_PHASE_IDLE, enterHatch, tickHatch },
     { FACEND_PHASE_ALEC_LAB_SCIENTIST, "ALEC_LAB_SCIENTIST", 1, 1, 45 * 60, FACEND_PHASE_WAIT_DECODER, enterLab, tickLab },
     { FACEND_PHASE_WAIT_DECODER,       "WAIT_DECODER",       1, 1, 0, FACEND_PHASE_IDLE, enterWait, tickWait },
-    { FACEND_PHASE_SEAL_AND_SPRINT,    "SEAL_AND_SPRINT",    2, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
-    { FACEND_PHASE_BALCONY_AMBUSH,     "BALCONY_AMBUSH",     2, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
+    { FACEND_PHASE_SEAL_AND_SPRINT,    "SEAL_AND_SPRINT",    2, 1, 60 * 60, FACEND_PHASE_BALCONY_AMBUSH, enterSeal, tickSeal },
+    { FACEND_PHASE_BALCONY_AMBUSH,     "BALCONY_AMBUSH",     2, 1, 0, FACEND_PHASE_IDLE, enterAmbush, tickAmbush },   /* holds (Alec in cover) until package 3 */
     { FACEND_PHASE_GLASS_VOLLEY,       "GLASS_VOLLEY",       3, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
     { FACEND_PHASE_DOOR_BLAST_STORM,   "DOOR_BLAST_STORM",   4, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
     { FACEND_PHASE_HOSTAGE_FACILITY_X, "HOSTAGE_FACILITY_X", 4, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
@@ -138,6 +143,7 @@ void facend_arm_finale(const char *why)
         F.phase = FACEND_PHASE_IDLE; F.phaseT = 0; enterIdle();
         { s32 r; for (r = 0; r < FACEND_ROLE_COUNT; r++) if (F.role[r].bound) facend_role_release((FacendRole)r, "finale re-armed"); }
         facend_p1_reset();
+        facend_p2_reset();
     }
     facend_set_phase(FACEND_PHASE_HATCH_APPROACH, why);
 }
@@ -152,6 +158,7 @@ void facend_reset_all(const char *why)
     F.lastRoom = -1;
     portArkFacendReset();   /* the legacy v0.3.3 flow */
     facend_p1_reset();      /* package 1 (+ the hatch: closed, unarmed) */
+    facend_p2_reset();      /* package 2 (the legacy p2 ownership went with portArkFacendReset) */
     s_resets++;
     printf(FSM ": reset all (%s): phase %s -> IDLE, %d role(s) released, reset #%d\n",
            why ? why : "", facend_phase_name(was), held, s_resets);
@@ -165,6 +172,7 @@ void facend_tick(s32 dt)
     F.absT += dt;
     F.phaseT += dt;
     row = &kPhase[F.phase];
+    if (F.phase != FACEND_PHASE_IDLE) facend_p2_tick_any(dt);   /* the nearsighted room-65 guards, kills, falls */
     if (row->tick) row->tick(dt);
     else if (facend_hatch_armed()) facend_hatch_tick(dt);   /* the open lid stays drawn in later phases */
     row = &kPhase[F.phase];

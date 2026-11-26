@@ -11,7 +11,7 @@
  *     "You beat me to it, James." and straight on. Every step has a timeout with a logged assist, so he never
  *     stalls on a door or corner.
  *   WAIT_DECODER: Alec runs back to the decoder door 61/68 and waits beside it facing Bond. When the decoder door
- *     opens he goes back to his stock list (the stock dialog / legacy flow) until package 2 takes over. */
+ *     opens, package 2 (port_ark_fin_p2.c) takes him in (FINALE_SPEC 2.1). */
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
@@ -39,6 +39,7 @@ extern float fabsf(float);
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_hatch.h"
 #include "port_ark_fin_p1.h"
+#include "port_ark_fin_p2.h"
 
 extern f32 get_room_data_float2(void);
 extern stagesetup g_CurrentSetup;
@@ -215,6 +216,7 @@ void facend_p1_arm(void)
         stage(AL_PARKED, "asleep in the tank hall until the vent scene");
     } else printf(P1 ": stock Alec 0x%x not live - no vent scene\n", P1_ALEC_CHR);
     Q.armed = 1;
+    facend_p2_arm();   /* package 2: the room-65 guards nearsighted, the seal owned by the film flow */
 }
 
 /* ------------------------------------------------------------------ the climb */
@@ -482,6 +484,11 @@ void facend_p1_tick_wait(s32 dt)
     ChrRecord *a = alecC();
     Q.stT += dt;
     if (!a) return;
+    if (Q.stage == AL_HANDED) { facend_p2_wait_tick(a, dt); return; }
+    if (facend_p2_wait_tick(a, dt)) {   /* Bond opened the decoder door: package 2 takes Alec in (FINALE_SPEC 2.1) */
+        if (Q.stage != AL_HANDED) { Q.handedBack = 1; stage(AL_HANDED, "decoder door open: package 2 drives Alec"); }
+        return;
+    }
     switch (Q.stage) {
     case AL_RUN_WAIT:
         if (distTo(a, P1_WAIT_X, P1_WAIT_Z) < 8.0f) { standStill(a); Q.waitReached = 1; stage(AL_WAIT, "at the decoder door"); break; }
@@ -499,12 +506,6 @@ void facend_p1_tick_wait(s32 dt)
             break;
         }
         if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
-        if (portArkFacendDoorOpenPos() > 0.05f) {   /* Bond used the decoder: package 2 is not built - the stock flow goes on */
-            if (Q.alecAi0) setAi(a, (const u8 *)Q.alecAi0);
-            a->chrflags &= ~CHRFLAG_00040000; a->chrflags |= (Q.alecFlags0 & CHRFLAG_00040000);
-            Q.handedBack = 1;
-            stage(AL_HANDED, "decoder door opening: Alec back on his stock list (package 2 pending)");
-        }
         break;
     default: break;
     }

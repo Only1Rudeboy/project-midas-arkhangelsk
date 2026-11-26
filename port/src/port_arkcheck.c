@@ -87,7 +87,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -112,6 +112,7 @@ static struct {
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
     f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
     s32 fin59, f59Leg, f59Reset0;
+    s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
 extern s32 get_is_ramrom_flag(void);
@@ -218,6 +219,12 @@ void portArkCheckInit(int argc, char **argv)
             K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0;
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
+        } }
+    {   const char *s = getenv("GE_ARK_FINP2"); K.finp2 = (s && s[0] && s[0] != '0');
+        if (K.finp2) {
+            K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; K.finp1 = 0;
+            b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+            lg("finp2 spec: difficulty 007, ark_finale, package 1, decoder door (Z), both inside -> seal, alarm, beat, Alec's sprint, the green circle, room-65 guards on the balcony, Alec's bursts, stair tumble + railing fall, Alec in cover; abort, restart, What-If leg (Bond waits in 61, Bond kills the guards)");
         } }
     if (K.facend) {
         b3sSetEnv("GE_DIFF", "3");                 /* 007 */
@@ -588,7 +595,7 @@ static void finish(const char *why)
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
-    if (K.facend || K.finReal || K.fin59 || K.finp1) {
+    if (K.facend || K.finReal || K.fin59 || K.finp1 || K.finp2) {
         /* One result, then leave. A later stage chain or title relaunch
          * otherwise starts the whole bottling run a second time. */
         extern void portRenderThreadShutdown(void);
@@ -1029,7 +1036,7 @@ s32 portArkCheckNextLeg(s32 *diff)
         K.demoDone = 1; K.rstCalls = 0; lg("demo first: demo ended, back at the title; idling %d ticks", K.titleIdle);
     }
     if (++K.rstCalls < (K.demoFirst && K.rstLeg == 0 ? K.titleIdle : 120)) return 0;
-    *diff = (K.fin59 || K.finp1) ? 3 : (K.rstDiff0 + K.rstLeg) & 3;   /* fin59: 007 on every leg */
+    *diff = (K.fin59 || K.finp1 || K.finp2) ? 3 : (K.rstDiff0 + K.rstLeg) & 3;   /* fin59: 007 on every leg */
     lg("restart test: leg %d: starting Arkhangelsk again (difficulty %d)", K.rstLeg + 1, *diff);
     next(P_WAIT);
     return 1;
@@ -2063,6 +2070,215 @@ static void finp1Spec(void)
     }
 }
 
+/* Package 2 GE_ARK_FINP2=1 (FINALE_SPEC 2.8): 007, Dam start, ark_finale (room 59), package 1 as in finp1 (room 60, the
+ * vent, the scientist, Alec at the decoder door). Then pad input like a player: Bond walks to the decoder door, fires the
+ * decoder (Z), walks in. Leg 1: both inside -> SEAL_AND_SPRINT (door shut + locked, alarm, beat), Alec sprints the green
+ * path (landing U-turn, foot of the stairs, south), BALCONY_AMBUSH at the green circle, prop 69, both room-65 guards out,
+ * Alec's counted hits (FACEND_R65_HITS_G1 / _G2), guard 1 down the stairs, guard 2 over the railing onto the hall floor,
+ * Alec in cover in the rear third of the tanks; abort to the title. Leg 2 (What-If): full reset checked, Bond opens the
+ * door and waits in room 61 (Alec calls him, nothing seals), then walks in; Bond kills both guards himself once they are
+ * out (player-attributed hits); zero stalls, Alec still in cover. Bond is not invincible (health topped). */
+#include "port_ark_fin_p2.h"
+static void p2Mark(s32 k, const char *what) { K.p2Mark[k] = K.total - K.p2T0; lg("finp2: leg %d: %s at %.2f s", K.p2Leg + 1, what, K.p2Mark[k] / (f32)TPS); }
+static void finp2Spec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    extern void set_missionstate(s32 state);
+    extern void bossRunTitleStage(void);
+    extern f32 portArkFacendDoorOpenPos(void);
+    extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
+    extern s32 portArkFacendDoorLocked(void);
+    extern s32 portArkFacendGallerySpawned(void);
+    extern s32 portArkMusicBeatState(s32 *loops, s32 *sinceStart, s32 *xTick);
+    extern s32 portArkMusicPhase(void);
+    extern s32 g_PortTrainFire;
+    extern s32 alarm_timer;
+    FacendP1Info q;
+    FacendP2Info r;
+    f32 p[3], cx, cy, cz, nx = 0, nz = -1, hw, fi, fo;
+    s32 ri, ro, i;
+    char st[480];
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    facend_p1_info(&q);
+    facend_p2_info(&r);
+    if (K.t > 0 && K.sub >= 2 && (K.t % (5 * TPS)) == 0 && facend_state_text(st, (s32)sizeof st))
+        lg("finp2: t %d sub %d %s | p2 stage %s alec %.1f %.1f %.1f room %d | g1 0x%x out %d arr %d hits %d dead %d fall %d | g2 0x%x out %d arr %d hits %d dead %d fall %d | legacy %d",
+           K.t, K.sub, st, facend_p2_stage_name(r.stage), r.alecX, r.alecY, r.alecZ, r.alecRoom, (u32)r.g1Num, r.out[0], r.arrived[0], r.hits[0], r.dead[0], r.fall[0],
+           (u32)r.g2Num, r.out[1], r.arrived[1], r.hits[1], r.dead[1], r.fall[1], portArkFacendPhase());
+    if (K.sub >= 1 && portArkFacendGallerySpawned() && !K.p2Gal) { K.p2Gal = 1; issue("finp2: the old gallery wave (pad 132 / door 104) spawned"); }
+    if (K.sub >= 1 && portArkFacendPhase() > PORT_ARK_FE_SEALED) { issue("finp2: legacy facend phase %d (> sealed) in the film flow", portArkFacendPhase()); finish("finp2 legacy"); return; }
+    {   static s32 wokeLatch;
+        if (K.sub == 0) wokeLatch = 0;
+        if (K.sub >= 2 && !wokeLatch && facend_phase() < FACEND_PHASE_BALCONY_AMBUSH && (r.woke[0] || r.woke[1])) { wokeLatch = 1; issue("finp2: a nearsighted room-65 guard woke before the trigger (%d %d)", r.woke[0], r.woke[1]); } }
+    switch (K.sub) {
+    case 0:
+        if (K.t < 60) return;
+        lg("finp2: leg %d: level start: machine %s, roles %d, p2 armed %d, legacy %d, resets %d", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held(), r.armed, portArkFacendPhase(), facend_restart_count());
+        if (facend_phase() != FACEND_PHASE_IDLE) issue("finp2: leg %d: machine %s at level start, want IDLE", K.p2Leg + 1, facend_phase_name(facend_phase()));
+        if (facend_roles_held()) issue("finp2: leg %d: %d role(s) survived the load", K.p2Leg + 1, facend_roles_held());
+        if (r.armed || r.stage || r.sealed || r.trigger || r.cover) issue("finp2: leg %d: package-2 state survived the load (armed %d stage %d sealed %d trigger %d cover %d)", K.p2Leg + 1, r.armed, r.stage, r.sealed, r.trigger, r.cover);
+        if (portArkFacendPhase() != PORT_ARK_FE_IDLE) issue("finp2: leg %d: legacy phase %d at level start", K.p2Leg + 1, portArkFacendPhase());
+        if (K.p2Leg == 0) K.p2Reset0 = facend_restart_count();
+        else if (facend_restart_count() <= K.p2Reset0) issue("finp2: leg %d: no reset since leg 1", K.p2Leg + 1);
+        portConsoleRunLine("ark_finale");
+        K.p2T0 = K.total; K.p2SealT = 0; K.p2BeatOk = 0; K.p2FallShot = 0; K.p2Gal = 0;
+        K.sub = 1; K.t = 0; return;
+    case 1:
+        if (K.t < 90) return;
+        lg("finp2: after ark_finale: machine %s, alec 0x%x, r65 guards 0x%x / 0x%x (blind %d %d)", facend_phase_name(facend_phase()), (u32)facend_role_chrnum(FACEND_ROLE_ALEC), (u32)r.g1Num, (u32)r.g2Num, r.blind[0], r.blind[1]);
+        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("finp2: machine %s after ark_finale, want HATCH_APPROACH", facend_phase_name(facend_phase()));
+        if (!r.armed) issue("finp2: package 2 not armed after ark_finale");
+        if (r.g1Num < 0 || r.g2Num < 0) issue("finp2: room-65 guards not bound (0x%x 0x%x)", (u32)r.g1Num, (u32)r.g2Num);
+        if (!r.blind[0] || !r.blind[1]) issue("finp2: room-65 guards not nearsighted (%d %d)", r.blind[0], r.blind[1]);
+        K.sub = 2; K.t = 0; return;
+    case 2:   /* package 1: stick forward into room 60 */
+        g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 60;
+        if (bondRoom() == FACEND_ROOM_HATCH && K.t > 20) { g_PortGotoActive = 0; g_PortGotoStickY = 0; p2Mark(0, "Bond in room 60"); K.sub = 3; K.t = 0; return; }
+        if (K.t > 8 * TPS) { g_PortGotoActive = 0; issue("finp2: Bond did not reach room 60 in 8 s"); K.sub = 3; K.t = 0; }
+        return;
+    case 3:   /* the vent, the scientist, Alec back at the decoder door */
+        if (facend_hatch_centre(&cx, &cy, &cz) && facend_phase() == FACEND_PHASE_HATCH_APPROACH) face(cx, cy - 6.0f, cz);
+        if (q.waitReached && facend_phase() == FACEND_PHASE_WAIT_DECODER) { p2Mark(1, "package 1 done: Alec at the decoder door"); frPlan(1928.0f, -6612.0f, -512.0f); K.sub = 4; K.t = 0; return; }
+        if (K.t > 75 * TPS) { issue("finp2: package 1 did not reach Alec waiting at the decoder door in 75 s (machine %s, stage %d)", facend_phase_name(facend_phase()), q.alecStage); finish("finp2 p1"); }
+        return;
+    case 4: {   /* Bond walks into room 61 */
+        f32 d = 0;
+        if (K.frI < K.frN) { d = frSteer(K.frPt[K.frI][0], K.frPt[K.frI][1], 1); if (d < (K.frI == K.frN - 1 ? 8.0f : 12.0f)) K.frI++; }
+        if (K.frI >= K.frN || K.t > 15 * TPS) { g_PortGotoActive = 0; g_PortGotoStickY = 0; bondAuth(p); lg("finp2: Bond in room %d at %.1f %.1f", bondRoom(), p[0], p[2]); K.sub = 5; K.t = 0; K.wp = 0; }
+        return; }
+    case 5:   /* in front of the decoder door, on its axis, facing it (finreal) */
+        if (!portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) { issue("finp2: no decoder door frame"); finish("finp2 door"); return; }
+        {   f32 d = frSteer(cx - nx * 36.0f, cz - nz * 36.0f, 1);
+            if (d < 2.5f) { g_PortGotoStickY = 0; frSteer(cx, cz, 0); g_PortGotoActive = 0; bondAuth(p); lg("finp2: in front of the decoder door at %.1f %.1f, facing it", p[0], p[2]); K.sub = 6; K.t = 0; return; }
+            if (K.t > 12 * TPS) { issue("finp2: could not walk in front of the decoder door"); finish("finp2 door"); } }
+        return;
+    case 6:   /* Z: the stock decoder opens the door */
+        g_PortTrainFire = K.t >= 10 && (K.t - 10) % 240 < 12;
+        if (portArkFacendDoorOpenPos() > 0.05f) { g_PortTrainFire = 0; p2Mark(2, "decoder door opening"); K.sub = 7; K.t = 0; K.p2Calls0 = r.calls; return; }
+        if (K.t > 25 * TPS) { g_PortTrainFire = 0; issue("finp2: the decoder door did not open within 25 s"); finish("finp2 door"); }
+        return;
+    case 7:   /* leg 2 What-If: Bond stays in room 61 for 10 s - Alec goes in and calls, nothing seals */
+        if (K.p2Leg == 1 && K.t < 10 * TPS) {
+            if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx, cz, 0);
+            g_PortGotoActive = 0;
+            if (facend_phase() != FACEND_PHASE_WAIT_DECODER) { issue("finp2: What-If: machine %s while Bond is still in room 61, want WAIT_DECODER", facend_phase_name(facend_phase())); }
+            if (portArkFacendDoorLocked() || portArkFacendPhase() >= PORT_ARK_FE_SEALED) { issue("finp2: What-If: the door sealed with Bond outside"); finish("finp2 sealed out"); return; }
+            return;
+        }
+        if (K.p2Leg == 1 && K.t == 10 * TPS) {
+            lg("finp2: What-If: after 10 s in room 61: alec stage %s inside %d, calls %d, door %.2f", facend_p2_stage_name(r.stage), r.alecIn, r.calls, portArkFacendDoorOpenPos());
+            if (r.calls < 1) issue("finp2: What-If: Alec did not call Bond in");
+            if (!r.alecIn) issue("finp2: What-If: Alec did not go inside while Bond waited");
+            if (portArkFacendDoorOpenPos() < 0.6f) issue("finp2: What-If: the decoder door was not held open (%.2f)", portArkFacendDoorOpenPos());
+        }
+        K.sub = 8; K.t = 0; K.wp = 0; return;
+    case 8:   /* stick forward through the doorway, then a step west on the catwalk (out of Alec's way) */
+        if (portArkFacendDoorOpenPos() < 0.6f && facend_phase() == FACEND_PHASE_WAIT_DECODER) { if (K.t > 6 * TPS) { issue("finp2: the decoder door closed before Bond went in"); finish("finp2 door"); } return; }
+        if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) {
+            static f32 tx, tz;
+            f32 d;
+            if (!K.wp) { tx = cx + nx * 40.0f + 25.0f; tz = cz + nz * 40.0f; K.wp = 1; }
+            if (K.wp == 1) { d = frSteer(cx + nx * 34.0f, cz + nz * 34.0f, 1); if (d < 6.0f) K.wp = 2; }
+            else { d = frSteer(tx, tz, 1); if (d < 5.0f) { g_PortGotoActive = 0; g_PortGotoStickY = 0; bondAuth(p); p2Mark(3, "Bond inside"); lg("finp2: Bond inside at %.1f %.1f %.1f room %d", p[0], p[1], p[2], bondRoom()); K.sub = 9; K.t = 0; return; } }
+        }
+        if (K.t > 10 * TPS) { g_PortGotoActive = 0; bondAuth(p); issue("finp2: Bond did not get inside in 10 s (%.1f %.1f room %d)", p[0], p[2], bondRoom()); K.sub = 9; K.t = 0; }
+        return;
+    case 9:   /* the seal: door shut + locked, decoder placed, alarm, beat */
+        if (r.stage >= 3) face(r.alecX, r.alecY + 10.0f, r.alecZ);
+        if (facend_phase() >= FACEND_PHASE_SEAL_AND_SPRINT && !K.p2Mark[4]) p2Mark(4, "SEAL_AND_SPRINT");
+        if (r.sealed && !K.p2Mark[5]) { p2Mark(5, "door shut + locked"); if (!portArkFacendDoorLocked()) issue("finp2: sealed but the door does not read locked"); }
+        if (r.alarm && !K.p2Mark[6]) { p2Mark(6, "decoder placed, alarm + beat cue"); K.p2SealT = K.total; lg("finp2: alarm_timer %d, legacy phase %d", alarm_timer, portArkFacendPhase()); if (alarm_timer <= 0) issue("finp2: no alarm after the seal"); }
+        if (K.p2Mark[6]) { K.sub = 10; K.t = 0; return; }
+        if (K.t > 10 * TPS) { issue("finp2: no seal 10 s after Bond went in (machine %s, sealed %d placed %d, p2 stage %s, bond in %d alec in %d)", facend_phase_name(facend_phase()), r.sealed, r.placed, facend_p2_stage_name(r.stage), r.bondIn, r.alecIn); finish("finp2 seal"); }
+        return;
+    case 10:  /* the sprint: landing, foot of the stairs, the green circle */
+        face(r.alecX, r.alecY + 10.0f, r.alecZ);
+        {   s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+            if (!K.p2BeatOk && mst == 4) { K.p2BeatOk = 1; lg("finp2 music: beat running %.2f s after the alarm", (K.total - K.p2SealT) / 60.0f); }
+            if (portArkMusicPhase() >= 2) issue("finp2 music: Facility X before the hostage moment"); }
+        if (r.stage == 6 && !K.p2Mark[7]) p2Mark(7, "Alec U-turn on the landing");
+        if (r.stage == 8 && !K.p2Mark[8]) { p2Mark(8, "Alec on the bottling floor, sprinting south"); }
+        if (K.p2Leg == 0 && r.stage >= 7 && r.stage <= 8 && !K.p2Shots && !shotBusy()) { K.p2Shots = 1; shot("finp2_alec_sprint"); lg("finp2: sprint shot: Alec %.1f %.1f %.1f room %d", r.alecX, r.alecY, r.alecZ, r.alecRoom); }
+        if (facend_phase() == FACEND_PHASE_BALCONY_AMBUSH) {
+            p2Mark(9, "BALCONY_AMBUSH (green circle)");
+            lg("finp2: trigger: alec %.1f %.1f %.1f, circle %.1f %.1f, forced %d, sprint %d ticks, assists %d", r.alecX, r.alecY, r.alecZ, r.trigX, r.trigZ, r.trigForced, r.sprintTicks, r.sprintAssist);
+            if (r.trigForced) issue("finp2: the trigger was forced (Alec never reached the circle)");
+            if (fabsf(r.trigX - 1881.1f) > 0.5f || fabsf(r.trigZ + 865.7f) > 0.5f) issue("finp2: circle at %.1f %.1f, want 1881.1 -865.7", r.trigX, r.trigZ);
+            if (!K.p2Mark[7] || !K.p2Mark[8]) issue("finp2: Alec skipped the green path (landing %d floor %d)", K.p2Mark[7], K.p2Mark[8]);
+            if (!r.door69) issue("finp2: prop 69 did not open");
+            K.sub = 11; K.t = 0; return;
+        }
+        if (K.t > 35 * TPS) { issue("finp2: no ambush 35 s after the seal (p2 stage %s at %.1f %.1f %.1f)", facend_p2_stage_name(r.stage), r.alecX, r.alecY, r.alecZ); finish("finp2 sprint"); }
+        return;
+    case 11:  /* the balcony: both out, Alec's bursts (leg 1) / Bond's kills (leg 2), the falls */
+        {   f32 gx, gz; s32 k = (r.dead[0] || !r.arrived[0]) ? 1 : 0;
+            facend_p2_guard_spot(K.p2FallShot ? (r.fall[1] ? 1 : 0) : k, &gx, &gz);
+            face(gx, (K.p2FallShot && r.fall[1]) ? -6690.0f : -6585.0f, gz); }
+        {   s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+            if (!K.p2BeatOk && mst == 4) { K.p2BeatOk = 1; lg("finp2 music: beat running %.2f s after the alarm", (K.total - K.p2SealT) / 60.0f); } (void)loops; (void)since; (void)xt; }
+        if (r.arrived[0] && r.arrived[1] && !K.p2Mark[10]) { p2Mark(10, "both room-65 guards on the balcony"); if (K.p2Leg == 0 && !shotBusy()) shot("finp2_balcony_guards"); }
+        if (K.p2Leg == 1) for (i = 0; i < 2; i++) if (r.arrived[i] && !r.dead[i]) { lg("finp2: What-If: Bond shoots room-65 guard %d", i + 1); facend_p2_test_bond_kills(i); }
+        if (K.p2Leg == 0 && r.fall[1] == 1 && !K.p2FallShot && !shotBusy()) { K.p2FallShot = 1; }
+        if (K.p2Leg == 0 && K.p2FallShot == 1 && r.fall[1] >= 1 && !shotBusy()) { static s32 w; if (++w >= 18) { w = 0; K.p2FallShot = 2; shot("finp2_railing_fall"); } }
+        if (r.dead[0] && r.dead[1] && r.fall[0] != 1 && r.fall[1] != 1 && !shotBusy()) {
+            p2Mark(11, "both room-65 guards down");
+            lg("finp2: guards: g1 0x%x killer %d hits %d forced %d fall %d y %.1f -> %.1f at %.1f %.1f room %d | g2 0x%x killer %d hits %d forced %d fall %d y %.1f -> %.1f at %.1f %.1f room %d | line %d",
+               (u32)r.g1Num, r.killer[0], r.hits[0], r.forced[0], r.fall[0], r.fallY0[0], r.fallY1[0], r.fallX1[0], r.fallZ1[0], r.fallRoom[0],
+               (u32)r.g2Num, r.killer[1], r.hits[1], r.forced[1], r.fall[1], r.fallY0[1], r.fallY1[1], r.fallX1[1], r.fallZ1[1], r.fallRoom[1], r.line);
+            if (K.p2Leg == 0) {
+                if (r.killer[0] != 1 || r.killer[1] != 1) issue("finp2: killers %d %d, want Alec (1) for both", r.killer[0], r.killer[1]);
+                if (r.hits[0] != FACEND_R65_HITS_G1 || r.hits[1] != FACEND_R65_HITS_G2) issue("finp2: Alec hits %d / %d, want %d / %d", r.hits[0], r.hits[1], FACEND_R65_HITS_G1, FACEND_R65_HITS_G2);
+                if (r.hits[0] < 2 || r.hits[1] < 2) issue("finp2: a one-shot kill");
+                if (r.forced[0] + r.forced[1] > 0) lg("finp2: note: %d forced hit(s) (no round landed in time)", r.forced[0] + r.forced[1]);
+            } else {
+                if (r.killer[0] != 2 || r.killer[1] != 2) issue("finp2: What-If: killers %d %d, want Bond (2) for both", r.killer[0], r.killer[1]);
+                if (!r.line) issue("finp2: What-If: Alec's line for Bond's kills was not shown");
+            }
+            if (r.arrived[0]) {
+                if (r.fall[0] != 2) issue("finp2: guard 1 stair tumble did not finish (%d)", r.fall[0]);
+                if (r.fallY1[0] > r.fallY0[0] - 25.0f) issue("finp2: guard 1 did not go down the stairs (y %.1f -> %.1f)", r.fallY0[0], r.fallY1[0]);
+                if (r.fallX1[0] < 1960.0f) issue("finp2: guard 1 ended at x %.1f, not on the stair landing", r.fallX1[0]);
+            }
+            if (r.arrived[1]) {
+                if (r.fall[1] != 2) issue("finp2: guard 2 railing fall did not finish (%d)", r.fall[1]);
+                if (r.fallY1[1] > -6680.0f || r.fallY1[1] < -6720.0f) issue("finp2: guard 2 ended at y %.1f, not on the hall floor", r.fallY1[1]);
+                if (r.fallZ1[1] < -1236.0f) issue("finp2: guard 2 ended at z %.1f, inside the railing line", r.fallZ1[1]);
+                if (r.fallRoom[1] != FACEND_ROOM(66)) issue("finp2: guard 2 corpse in room %d, want the hall (room 66 = %d)", r.fallRoom[1], FACEND_ROOM(66));
+            }
+            K.sub = 12; K.t = 0; return;
+        }
+        if (K.t > 50 * TPS) { issue("finp2: the room-65 guards were not down 50 s after the ambush (dead %d %d, out %d %d, arrived %d %d)", r.dead[0], r.dead[1], r.out[0], r.out[1], r.arrived[0], r.arrived[1]); K.sub = 12; K.t = 0; }
+        return;
+    case 12:  /* Alec in cover in the rear third of the tanks */
+        face(r.alecX, r.alecY + 10.0f, r.alecZ);
+        if (r.cover && r.coverTicks > 60) {
+            p2Mark(12, "Alec in cover");
+            lg("finp2: Alec in cover at %.1f %.1f %.1f room %d (%.1f from the spot), assists %d", r.alecX, r.alecY, r.alecZ, r.alecRoom, r.coverDist, r.sprintAssist);
+            if (r.coverDist > 10.0f) issue("finp2: Alec %.1f from the cover spot", r.coverDist);
+            if (r.alecZ > -990.0f) issue("finp2: Alec at z %.1f, not in the rear third of the tanks", r.alecZ);
+            if (!K.p2BeatOk) issue("finp2 music: the beat loop never ran");
+            if (facend_phase() != FACEND_PHASE_BALCONY_AMBUSH) issue("finp2: machine %s at the end, want BALCONY_AMBUSH (package 3 reserved)", facend_phase_name(facend_phase()));
+            if (!portArkFacendDoorLocked()) issue("finp2: the decoder door is not locked at the end");
+            if (K.p2Leg == 0 && !shotBusy()) shot("finp2_alec_cover");
+            K.sub = 13; K.t = 0; return;
+        }
+        if (K.t > 25 * TPS) { issue("finp2: Alec not in cover 25 s after the guards were down (stage %s, %.1f off)", facend_p2_stage_name(r.stage), r.coverDist); K.sub = 13; K.t = 0; }
+        return;
+    case 13:
+        if (K.t < 40 || shotBusy()) return;
+        if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
+        if (K.p2Leg >= 1) { finish("finp2 ok"); return; }
+        lg("finp2: leg 1 done (machine %s, roles %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held());
+        set_missionstate(0);
+        bossRunTitleStage();
+        mission_failed_or_aborted = TRUE;
+        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0;
+        K.p2Leg++; K.rstLeg++; K.rstCalls = 0;
+        next(P_RSTWAIT);
+        return;
+    }
+}
+
 void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
@@ -2104,6 +2320,7 @@ void portArkCheckTick(void)
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
         if (K.finp1) { g_PlayerInvincible = 0; lg("finp1: leg %d start", K.p1Leg + 1); next(P_FINP1); return; }
+        if (K.finp2) { g_PlayerInvincible = 0; lg("finp2: leg %d start", K.p2Leg + 1); next(P_FINP2); return; }
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
@@ -2143,6 +2360,7 @@ void portArkCheckTick(void)
         finRealSpec();
         return;
     case P_FINP1: finp1Spec(); return;
+    case P_FINP2: finp2Spec(); return;
     case P_FIN59:
         fin59Spec();
         return;

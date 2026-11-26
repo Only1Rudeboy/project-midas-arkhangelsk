@@ -4,7 +4,7 @@
  *
  * The film flow runs in four packages:
  *   package 1  HATCH_APPROACH -> ALEC_LAB_SCIENTIST -> WAIT_DECODER
- *   package 2  SEAL_AND_SPRINT -> BALCONY_AMBUSH
+ *   package 2  SEAL_AND_SPRINT -> BALCONY_AMBUSH (port_ark_fin_p2.c)
  *   package 3  GLASS_VOLLEY
  *   package 4  DOOR_BLAST_STORM -> HOSTAGE_FACILITY_X -> DONE
  * Every phase has a table row: its package, an entry action, a tick, a timeout
@@ -82,6 +82,8 @@ typedef enum FacendRole {
     FACEND_ROLE_SCIENTIST,
     FACEND_ROLE_R65_GUARD_A,
     FACEND_ROLE_R65_GUARD_B,
+    FACEND_ROLE_R65_GUARD1 = FACEND_ROLE_R65_GUARD_A,   /* package 2: the guard for the balcony stairs */
+    FACEND_ROLE_R65_GUARD2 = FACEND_ROLE_R65_GUARD_B,   /* package 2: the guard at the railing */
     FACEND_ROLE_GLASS_0,              /* glass squad 0..11 */
     FACEND_ROLE_GLASS_LAST = FACEND_ROLE_GLASS_0 + 11,
     FACEND_ROLE_STORM_0,              /* storm reinforcements 0..7 */
