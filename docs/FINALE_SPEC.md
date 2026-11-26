@@ -39,12 +39,17 @@
 - [x] 2.8 What-If-Tests Paket 2 (Bond tötet Raum-65-Wachen selbst, Bond bleibt oben) + Smoke-Test + Restart-Test + Git-Checkpoint (26.11.2026: Smoke `GE_ARK_FINP2` 2 Legs inkl. Abort/Restart + What-Ifs; finp2/finp1/fin59/finreal_d3a/fincon_d3 PASS; ark_finale_door unverändert)
 
 ### Paket 3 – Glasraum-Salve & Sprung durchs Glas
-- [ ] 3.1 Zeitgesteuerter Start von Ourumovs Glasraum-Auftritt nach Paket 2 (unabhängig von platzierten Minen)
-- [ ] 3.2 Wachen im Glasraum 62 sauber & versetzt vor Scheibe 311 und 312 aufgereiht, kein Friendly Fire unter Gegnern
-- [ ] 3.3 Ourumov ruft „Fire!“, Wachen schießen auf 311/312; Glas-Einschusslöcher despawnen nicht mehr (jede Kugel bleibt sichtbar bis Glasbruch, mit sicherem Speicher-/Decal-Limit)
-- [ ] 3.4 Nach Glasbruch springen Wachen mit eigener Sprung-Animation (nach `.blend`-Freigabe) durch die Öffnungen von 311/312 rüber Richtung Bottling Room
-- [ ] 3.5 Erste Wachen reihen sich auf, Alec schießt aus dem hinteren Tank-Drittel einige ab (nicht alle)
-- [ ] 3.6 What-If-Tests Paket 3 (Bond zerschießt 311/312 vorher, Bond killt Wachen sofort -> schneller Nachschub, Bond betritt 62) + Smoke-Test + Restart-Test + Git-Checkpoint
+- [x] 3.1 Zeitgesteuerter Start von Ourumovs Glasraum-Auftritt nach Paket 2 (unabhängig von platzierten Minen) (26.11.2026: `port_ark_fin_p3.c` – Phase GLASS_VOLLEY gebaut; Start 90 Ticks nachdem Alec mit der KF7 in Deckung ist, Sicherheits-Timeout BALCONY_AMBUSH 150 s -> GLASS_VOLLEY)
+- [x] 3.2 Wachen im Glasraum 62 sauber & versetzt vor Scheibe 311 und 312 aufgereiht, kein Friendly Fire unter Gegnern (26.11.2026: v0.3.3-Glas-Trupp – Ourumov + 12 Soldaten von den Labor-Pads, versetzte Slots vor 311/312, Ourumov dahinter und unsterblich; Runden des Trupps gehen nur auf die Scheiben)
+- [x] 3.3 Ourumov ruft „Fire!“, Wachen schießen auf 311/312; Glas-Einschusslöcher despawnen nicht mehr (jede Kugel bleibt sichtbar bis Glasbruch, mit sicherem Speicher-/Decal-Limit) (26.11.2026: `port_ark_fin_decals.c` – Treffer auf den Scheiben wandern aus dem 100er-Stock-Ring in einen festen Speicher (Limit 1000, ~80 KB), gezeichnet über einen Einzeiler-Hook in propobj.c; beim Bruch verschwinden sie mit der Scheibe; Alec feuert KF7-Salven aus der Tank-Deckung in die Scheiben (gleiche Treffer-Logik); Smoke: 765 Löcher bis zum Bruch, keines verloren)
+- [~] 3.4 Nach Glasbruch springen Wachen mit eigener Sprung-Animation (nach `.blend`-Freigabe) durch die Öffnungen von 311/312 rüber Richtung Bottling Room (26.11.2026: Logik fertig – 4 Springer (abwechselnd 311/312, je 2 nebeneinander), Lauf zur Öffnung, Sprung (Sprint/Bogen/Rolle/Aufstehen) auf den Hallenboden (im Raum von Alecs Deckung – der Boden direkt unter der Glaswand gehört zu einem geschlossenen Raum unter 62, dort wären sie unsichtbar), Landepunkt zur Laufzeit auf der Bodengeometrie gesucht, `c->ground` wird beim Versetzen mitgeführt (sonst fällt der Chr aus allen Räumen und wird nicht gezeichnet), während Anlauf und Sprung unverwundbar, danach Kampf; Clip-Hook `FACEND_P3_JUMP_ANIM` (port_ark_fin_p3.h, -1 = Stock-Clips); wartet auf `.blend`-Freigabe)
+- [x] 3.5 Erste Wachen reihen sich auf, Alec schießt aus dem hinteren Tank-Drittel einige ab (nicht alle) (26.11.2026: Alec erledigt 2 der 4 Springer mit je 2 gezählten KF7-Treffern, nie One-Shot; der Rest kämpft weiter; danach Übergabe an Paket 4 – DOOR_BLAST_STORM ist reserviert, die Phase hält sauber)
+- [~] 3.6 What-If-Tests Paket 3 (Bond zerschießt 311/312 vorher, Bond killt Wachen sofort -> schneller Nachschub, Bond betritt 62) + Smoke-Test + Restart-Test + Git-Checkpoint (26.11.2026: Smoke `GE_ARK_FINP3` 3 Legs mit Abort/Restart: normal / Bond zerschießt 311 vor „Fire!“ + Bond tötet den Trupp mitten im Sprung / Bond tötet den Trupp vor dem Bruch -> jeweils Bruch + Übergabe, kein Soft-Lock; schneller Nachschub gehört zum Sturm in Paket 4; „Bond betritt 62“ entfällt – der Bottling Room ist versiegelt)
+
+#### Alecs Waffen-Verlauf (Rudeboy 26.11.2026)
+- ark_finale bis zu den beiden Raum-65-Wachen: **schallgedämpfte PP7** (Stock PROP_CHRWPPKSIL / ITEM_WPPKSIL); beide Wachen weiterhin mit 2–3 gezählten Treffern
+- danach läuft Alec zur Stelle, wo Wache 2 nach dem Geländersturz liegt, geht in die Hocke, nimmt ihre **KF7 Soviet** auf (die fallen gelassene Waffe wird eingesammelt, keine zweite bleibt liegen), die PP7 ist weg (`port_ark_fin_gun.c`)
+- Deckung, Paket 3 und alles danach: KF7 Soviet
 
 ### Paket 4 – Decoder-Tür-Sprengung, Sturm & Geiselnahme (Facility X)
 - [ ] 4.1 Förderband-Rolltor (70) und Runway-Türen 57/58 schon ab Level-Start geschlossen/verriegelt

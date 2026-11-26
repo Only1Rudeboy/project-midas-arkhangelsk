@@ -272,6 +272,7 @@ static struct {
     s32 paneBrkT[3], paneByShot[3], safetyN, armBreak, paneTurn[PORT_ARK_FE_N_GLASS];
     f32 farBest[PORT_ARK_FE_N_GLASS]; s32 farStuck[PORT_ARK_FE_N_GLASS], farRescue[PORT_ARK_FE_N_GLASS];
     s32 p2own, p2alarm;   /* finale package 2 (port_ark_fin_p2.c) owns the seal, the alarm and the beat cue; no gallery */
+    s32 p3own, alecShots, alecHits;   /* finale package 3 (port_ark_fin_p3.c) owns Alec in the glass phase; his KF7 rounds on the panes */
 } S;
 
 static const char *phaseName(s32 p)
@@ -834,6 +835,7 @@ void portArkFacendAlecOneShot(ChrRecord *shooter)
     ChrRecord *c;
     { extern void facend_p1_alec_fired(ChrRecord *s); facend_p1_alec_fired(shooter); }   /* finale package 1: the lab scientist */
     { extern void facend_p2_alec_fired(ChrRecord *s); facend_p2_alec_fired(shooter); }   /* finale package 2: the room-65 guards */
+    { extern void facend_p3_alec_fired(ChrRecord *s); facend_p3_alec_fired(shooter); }   /* finale package 3: the glass jumpers */
     if (!shooter || !shooter->prop || S.phase != PORT_ARK_FE_GALLERY) return;
     if (shooter->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return;
     if ((shooter->act_attack.attacktype & TARGET_CHR) == 0) return;
@@ -863,6 +865,7 @@ void portArkFacendNoteHit(ChrRecord *c, s32 byPlayer)
 {
     s32 i;
     { extern void facend_p2_note_hit(ChrRecord *c, s32 byPlayer); facend_p2_note_hit(c, byPlayer); }   /* finale package 2 */
+    { extern void facend_p3_note_hit(ChrRecord *c, s32 byPlayer); facend_p3_note_hit(c, byPlayer); }   /* finale package 3 */
     if (!c || S.phase != PORT_ARK_FE_GALLERY) return;
     for (i = 0; i < 2; i++) {
         s32 num = i ? FE_GAL_CHR1 : FE_GAL_CHR0;
@@ -996,6 +999,13 @@ s32 portArkFacendExitDone(ChrRecord *chr)
     return i >= 0 && s_exit[i].stage >= 4;
 }
 
+/* package 3: a finished jumper goes back to his own actions (the slot stops pinning him to the landing) */
+void portArkFacendExitRelease(ChrRecord *chr)
+{
+    s32 i = exitFind(chr, 0);
+    if (i >= 0) s_exit[i].c = NULL;
+}
+
 static void stampExit(s32 i)
 {
     ChrRecord *c = s_exit[i].c;
@@ -1016,6 +1026,7 @@ static void stampExit(s32 i)
          * not wherever the previous sample happened to be. */
         s_exit[i].stage = 4;
         c->prop->pos = s_exit[i].b;
+        if (c->ground > c->prop->pos.y - 10.0f) c->ground = c->prop->pos.y - 40.0f;
         chrDetectRooms(c);
         return;
     }
@@ -1043,6 +1054,8 @@ static void stampExit(s32 i)
     } else {
         c->prop->pos = s_exit[i].b;
     }
+    /* chrDetectRooms boxes from c->ground to pos.y: below the old floor that box is empty and the chr is not drawn */
+    if (c->ground > c->prop->pos.y - 10.0f) c->ground = c->prop->pos.y - 40.0f;
     chrDetectRooms(c);
 }
 
@@ -3120,7 +3133,7 @@ static void tickGlass(s32 dt)
 {
     ChrRecord *a = alec();
     marchGlass(dt);
-    if (a && alive(a)) {
+    if (a && alive(a) && !S.p3own) {   /* package 3 keeps Alec in his tank-hall cover (port_ark_fin_p3.c) */
         if (a->ailist != (AIRecord *)kAiSleep) setAi(a, kAiSleep);
         if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS)
             chrGoToPad(a, FE_PAD(PORT_ARK_FE_PAD_ALEC), SPEED_RUN);
@@ -3214,6 +3227,44 @@ s32 portArkFacendP2Seal(const char *why)
     printf(FE ": tick %d package 2 seal (%s)\n", S.absT, why ? why : "");
     return 1;
 }
+/* ---- finale package 3 (port_ark_fin_p3.c): the film flow drives the glass phase. The squad march, Ourumov's "Fire!",
+ * the volley and the timed break are this module's v0.3.3 machinery; package 3 owns Alec (cover, KF7 bursts), the
+ * persistent holes, the jump and the handoff. Cleared with S on every level load. */
+s32 portArkFacendP3Begin(const char *why)
+{
+    if (S.phase >= PORT_ARK_FE_GLASS) { S.p3own = 1; return 0; }
+    S.p3own = 1;
+    S.phase = PORT_ARK_FE_GLASS;
+    fillGlass();
+    armPanes();
+    printf(FE ": tick %d package 3 starts the glass squad (%s): spawning on the lab pads, Fire waits until they arrive\n", S.absT, why ? why : "");
+    return 1;
+}
+void portArkFacendP3ForceBreak(const char *why)
+{
+    s32 k;
+    if (S.phase != PORT_ARK_FE_GLASS || S.broken) return;
+    for (k = 0; k < 3; k++) if (!S.pane[k]) { armPanes(); break; }
+    printf(FE ": tick %d package 3 breaks the glass now (%s)\n", S.absT, why ? why : "");
+    breakPanes();
+}
+ObjectRecord *portArkFacendPaneObj(s32 k) { return (k >= 0 && k < 3) ? S.pane[k] : NULL; }
+ChrRecord *portArkFacendGlassChr(s32 i) { return (i >= 0 && i < PORT_ARK_FE_N_GLASS) ? S.glass[i] : NULL; }
+s32 portArkFacendGlassArr(s32 i) { return (i >= 0 && i < PORT_ARK_FE_N_GLASS) ? S.glassArr[i] : 0; }
+s32 portArkFacendFireOn(void) { return S.fireOn; }
+s32 portArkFacendGlassLayout(f32 *px, f32 *pz, f32 *ix, f32 *iz, f32 *y, s32 *room)
+{
+    if (!S.glassPlan) return 0;
+    if (px) *px = s_layPx;
+    if (pz) *pz = s_layPz;
+    if (ix) *ix = s_layIx;
+    if (iz) *iz = s_layIz;
+    if (y) *y = s_layY;
+    if (room) *room = s_layRoom;
+    return 1;
+}
+s32 portArkFacendAlecVolley(s32 *shots, s32 *hits) { if (shots) *shots = S.alecShots; if (hits) *hits = S.alecHits; return S.p3own; }
+
 void portArkFacendP2Alarm(const char *why)
 {
     S.p2alarm = 1;
@@ -3307,7 +3358,8 @@ s32 portArkFacendTestHostage(void)
 }
 s32 portArkFacendHoldExits(void)
 {
-    return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_SEALED && S.phase < PORT_ARK_FE_BROKEN;
+    /* package 3: the exits stay shut past the glass break - package 4 (the hostage moment) opens them */
+    return portArkLive() && portArkFull() && S.phase >= PORT_ARK_FE_SEALED && (S.phase < PORT_ARK_FE_BROKEN || S.p3own);
 }
 s32 portArkFacendDoorLocked(void)
 {
@@ -3354,7 +3406,7 @@ s32 portArkFacendIgnoreInvincibleSpawn(void)
 }
 s32 portArkFacendDriven(ChrRecord *c)
 {
-    if (!c || S.phase != PORT_ARK_FE_GLASS) return 0;
+    if (!c || S.phase != PORT_ARK_FE_GLASS || S.p3own) return 0;
     if (c->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return 0;
     return !portArkFacendAlecAtTalk();
 }
@@ -3697,19 +3749,28 @@ s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d
     f32 A[3][3], I[3][3], det, mn[3], mx[3], loc[3], tin, bt = 1e30f, len, bgd;
     coord3d aim, d, hit, lp, ln;
     ObjectRecord *o;
+    s32 alecK = -1;
     (void)item;
     if (!self || !from || !dir || !end || !S.fireOn || S.broken) return 0;
     for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) if (S.glass[i] == self) break;
-    if (i >= PORT_ARK_FE_N_GLASS) return 0;
-    S.shotN[i]++;
+    if (i >= PORT_ARK_FE_N_GLASS) {   /* package 3: Alec's KF7 bursts from the tank hall land on the panes like the squad's */
+        extern s32 facend_p3_alec_pane(ChrRecord *self);
+        if (!S.p3own || (alecK = facend_p3_alec_pane(self)) < 0 || alecK > 2) return 0;
+        i = -1;
+    }
+    if (i >= 0) S.shotN[i]++; else S.alecShots++;
     /* the pane for this round: his own pane two rounds in three, the others in turn */
     /* his own pane every other round, the other two in turn; once the panes are armed (15 s) the rounds
      * spread over the panes still standing so each takes its breaking round within a few ticks */
     k = -1;
     for (n = 0; n < 3; n++) {
-        s32 c = S.armBreak ? (s32)(randomGetNext() % 3u)
+        s32 c;
+        if (i < 0) c = n == 0 ? alecK : n == 1 ? (alecK == 1 ? 2 : 1) : 0;   /* Alec: his pane, the other big pane, the corridor window */
+        else {
+            c = S.armBreak ? (s32)(randomGetNext() % 3u)
               : (S.shotN[i] & 1) ? S.paneTurn[i] : (S.paneTurn[i] + 1 + ((S.shotN[i] >> 1) & 1)) % 3;
-        c = (c + n) % 3;
+            c = (c + n) % 3;
+        }
         if (paneLive(c)) { k = c; break; }
     }
     if (k < 0 || !paneBasis(S.pane[k], A, I, &det, mn, mx)) { S.missNone++; return 0; }
@@ -3763,7 +3824,7 @@ s32 portArkFacendSquadShot(ChrRecord *self, coord3d *from, coord3d *dir, coord3d
     explosionCreateBulletImpact(&lp, &ln, (s16)(0x11 + randomGetNext() % 3), 1, o->prop, 0, 0);
     sub_GAME_7F064720(&o->prop->pos);
     S.decals++;
-    S.hitN[i]++;
+    if (i >= 0) S.hitN[i]++; else S.alecHits++;
     S.paneHit[best]++;
     if (S.armBreak && !S.paneByShot[best]) S.paneByShot[best] = 1;
     end->x = hit.x - 26.0f * d.x; end->y = hit.y - 26.0f * d.y; end->z = hit.z - 26.0f * d.z;

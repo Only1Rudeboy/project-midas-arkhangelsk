@@ -57,6 +57,7 @@ typedef struct FacendP2Info {
     s32 fall[2];               /* 0 none, 1 running, 2 landed */
     f32 fallY0[2], fallY1[2], fallX1[2], fallZ1[2]; s32 fallRoom[2];
     s32 door69, cover, coverTicks, line, ambushTicks;
+    s32 pickup, pickCollected, pickGun, pickAssist, alecGun; f32 pickX, pickZ;   /* the KF7 pickup at guard 2's body */
     f32 alecX, alecY, alecZ, trigX, trigZ, coverX, coverZ, coverDist; s32 alecRoom;
 } FacendP2Info;
 void facend_p2_info(FacendP2Info *o);

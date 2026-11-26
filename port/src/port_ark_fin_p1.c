@@ -39,6 +39,7 @@ extern float fabsf(float);
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_hatch.h"
 #include "port_ark_fin_p1.h"
+#include "port_ark_fin_gun.h"
 #include "port_ark_fin_p2.h"
 
 extern f32 get_room_data_float2(void);
@@ -214,6 +215,7 @@ void facend_p1_arm(void)
         setAi(a, kP1Sleep);
         standStill(a);
         a->chrflags |= CHRFLAG_INVINCIBLE;
+        facend_gun_set(a, FACEND_GUN_PP7SIL, 1, "ark_finale: Alec starts with the silenced PP7");   /* Rudi 26.11.: silenced PP7 until the room-65 kills */
         stage(AL_PARKED, "waiting in the room-60 vent shaft");
         parkInShaft(a);
     } else printf(P1 ": stock Alec 0x%x not live - no vent scene\n", P1_ALEC_CHR);
@@ -283,7 +285,7 @@ static void endClimb(ChrRecord *a, const char *why)
     if (a) {
         a->chrflags |= CHRFLAG_INIT;
         chrlvMergeKneelToStand(a, 10.0f);
-        if (!chrGetEquippedWeaponProp(a, GUNRIGHT)) chrGiveWeapon(a, PROP_CHRWPPK, ITEM_WPPK, 0);
+        if (facend_gun_held(a) == FACEND_GUN_NONE) facend_gun_set(a, FACEND_GUN_PP7SIL, 1, "out of the vent: the silenced PP7");
         a->accuracyrating = 100;
     }
     printf(P1 ": Alec out of the vent (%s, %d ticks)\n", why, Q.climbTicks);

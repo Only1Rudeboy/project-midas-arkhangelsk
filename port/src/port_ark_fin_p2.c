@@ -42,6 +42,8 @@ extern float sinf(float);
 #include "port_ark_finale_sm.h"
 #include "port_ark_fin_p1.h"
 #include "port_ark_fin_p2.h"
+#include "port_ark_fin_gun.h"
+#include "port_ark_fin_p3.h"
 
 extern f32 get_room_data_float2(void);
 extern stagesetup g_CurrentSetup;
@@ -123,8 +125,8 @@ static const u8 kP2Fight[] = {
     ai_list_end
 };
 
-enum { PS_NONE, PS_ENTER, PS_IN_WAIT, PS_TO_PLACE, PS_PLACE, PS_LAND, PS_MID, PS_BOT, PS_TRIG, PS_RUN, PS_FIRE, PS_RUN2, PS_COVER_RUN, PS_COVER };
-static const char *const kStage[] = { "none", "enter", "in_wait", "to_place", "place", "landing", "mid", "bottom", "to_circle", "run", "fire", "run2", "to_cover", "cover" };
+enum { PS_NONE, PS_ENTER, PS_IN_WAIT, PS_TO_PLACE, PS_PLACE, PS_LAND, PS_MID, PS_BOT, PS_TRIG, PS_RUN, PS_FIRE, PS_RUN2, PS_COVER_RUN, PS_COVER, PS_PICK_RUN, PS_PICKUP };
+static const char *const kStage[] = { "none", "enter", "in_wait", "to_place", "place", "landing", "mid", "bottom", "to_circle", "run", "fire", "run2", "to_cover", "cover", "to_kf7", "pickup" };
 
 typedef struct P2Guard {
     ChrRecord *c; s16 num, bound;
@@ -140,6 +142,7 @@ static struct {
     s32 sealed, placed, alarm, sprintTicks, sprintAssist, trigger, trigForced;
     s32 fireIdx, fireT, door69Opened, cover, coverTicks, line, ambushT, timeoutKill;
     s32 inOwn;
+    s32 pickup, pickT, pickCollected, pickGun, pickAssist, glassAsk; f32 pickX, pickZ;
     s32 frameOk; f32 dcx, dcz, dnx, dnz;
     DoorRecord *door69;
     P2Guard g[2];
@@ -210,7 +213,7 @@ static void stage(s32 st, const char *why)
     printf(P2 ": alec %s -> %s (%s, %d ticks)\n", kStage[P.stage], kStage[st], why ? why : "", P.stT);
     P.stage = st; P.stT = 0; P.repath = 0; P.legT = 0;
 }
-const char *facend_p2_stage_name(s32 st) { return (st >= 0 && st <= PS_COVER) ? kStage[st] : "?"; }
+const char *facend_p2_stage_name(s32 st) { return (st >= 0 && st <= PS_PICKUP) ? kStage[st] : "?"; }
 static s32 bondRoom(void) { return (g_CurrentPlayer && g_CurrentPlayer->prop && g_CurrentPlayer->prop->stan) ? (s32)g_CurrentPlayer->prop->stan->room : -1; }
 static void bondAuthP(f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = g_CurrentPlayer->prop->pos.x / s; *y = g_CurrentPlayer->prop->pos.y / s; *z = g_CurrentPlayer->prop->pos.z / s; }
 /* the decoder-door frame, taken at arm time while the door is shut (it slides when it opens) */
@@ -283,6 +286,7 @@ static void bindGuards(void)
         c->visionrange = g->vis0 * 0.02f; c->hearingscale = 0.0f;
         setAi(c, kP2Sleep);
         g->blind = 1;
+        if (i == 1) facend_gun_set(c, FACEND_GUN_KF7, 1, "room-65 guard 2 carries the KF7 Soviet Alec takes from him");
         { f32 x, y, z; authOf(c, &x, &y, &z);
           printf(P2 ": room-65 guard %d = chr 0x%x at %.1f %.1f %.1f: nearsighted (vision %.2f -> %.2f, hearing %.2f -> 0, list held)\n", i + 1, (u32)(u16)c->chrnum, x, y, z, g->vis0, c->visionrange, g->hear0); }
     }
@@ -695,11 +699,35 @@ static s32 nextTarget(void)
     return -1;
 }
 static s32 anyLive(void) { return gLive(0) || gLive(1); }
+/* where Alec crouches for guard 2's gun: just north of the corpse (the side he comes from), on the hall floor */
+static s32 pickSpot(f32 *x, f32 *z)
+{
+    P2Guard *g = &P.g[1];
+    f32 gx, gy, gz;
+    if (!g->bound) return 0;
+    if (g->fall) { gx = g->x1; gz = g->z1; }
+    else if (g->c && g->c->chrnum == g->num && g->c->prop) authOf(g->c, &gx, &gy, &gz);
+    else return 0;
+    *x = gx; *z = gz + 16.0f;
+    if (!tileAt(*x, P2_HALL_FLOOR + 15.0f, *z, NULL)) { *z = gz + 28.0f; if (!tileAt(*x, P2_HALL_FLOOR + 15.0f, *z, NULL)) return 0; }
+    return 1;
+}
 static void bothDown(ChrRecord *a, const char *why)
 {
     s32 byBond = (P.g[0].bound && P.g[0].killer == 2) + (P.g[1].bound && P.g[1].killer == 2);
     if (!P.line && byBond) { P.line = 1; line(byBond >= 2 ? FACEND_LINE_P2_QUICK : FACEND_LINE_P2_NICE, byBond >= 2 ? "Bond took both" : "Bond took one"); }
-    if (a) { setAi(a, kP2Sleep); standStill(a); runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); }
+    if (a) { setAi(a, kP2Sleep); standStill(a); }
+    if (a && pickSpot(&P.pickX, &P.pickZ)) {   /* Rudi 26.11.: the KF7 Soviet of the guard who went over the railing */
+        runTo(a, P.pickX, P.pickZ, SPEED_RUN);
+        printf(P2 ": Alec goes for guard 2's KF7 Soviet at %.1f %.1f (%s)\n", P.pickX, P.pickZ, why);
+        stage(PS_PICK_RUN, why);
+        return;
+    }
+    if (a) {   /* no corpse to go to (guard 2 unbound / removed): he still ends up with the KF7 */
+        facend_gun_set(a, FACEND_GUN_KF7, 1, "no guard-2 corpse: the KF7 Soviet anyway");
+        P.pickGun = facend_gun_held(a);
+        runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN);
+    }
     stage(PS_COVER_RUN, why);
 }
 void facend_p2_tick_ambush(s32 dt)
@@ -774,8 +802,42 @@ void facend_p2_tick_ambush(s32 dt)
         if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); }
         if (P.stT > 10 * TPS) { if (!P.legT++) { P.sprintAssist++; printf(P2 ": Alec slow to cover (%.1f off) - assist steps\n", distTo(a, P2_COVER_X, P2_COVER_Z)); } glideStep(a, P2_COVER_X, P2_COVER_Z, 2.0f); }
         break;
+    case PS_PICK_RUN: {
+        f32 gx = P.g[1].fall ? P.g[1].x1 : P.pickX, gz = P.g[1].fall ? P.g[1].z1 : P.pickZ - 16.0f;
+        if (distTo(a, P.pickX, P.pickZ) < 7.0f && P.g[1].fall != 1) {   /* there, and guard 2 is down on the floor */
+            standStill(a); faceXZ(a, gx, gz);
+            stage(PS_PICKUP, "at guard 2's body");
+            break;
+        }
+        if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, P.pickX, P.pickZ, SPEED_RUN); }
+        if (P.stT > 8 * TPS) { if (!P.legT++) { P.pickAssist++; printf(P2 ": Alec slow to the KF7 (%.1f off) - assist steps\n", distTo(a, P.pickX, P.pickZ)); } glideStep(a, P.pickX, P.pickZ, 2.0f); }
+        if (P.stT > 16 * TPS) { placeChr(a, P.pickX, P2_HALL_FLOOR, P.pickZ); standStill(a); faceXZ(a, gx, gz); P.pickAssist++; stage(PS_PICKUP, "placed at guard 2's body (timeout)"); }
+        break; }
+    case PS_PICKUP: {
+        f32 gx = P.g[1].fall ? P.g[1].x1 : P.pickX, gz = P.g[1].fall ? P.g[1].z1 : P.pickZ - 16.0f;
+        P.pickT += dt;
+        if (P.stT <= dt || (P.stT < 20 && a->actiontype == ACT_STAND)) { faceXZ(a, gx, gz); if (a->actiontype == ACT_STAND) check_if_able_to_then_kneel(a); }   /* he crouches over the body */
+        if (!P.pickup && P.stT >= 36) {
+            ChrRecord *g2 = gC(1);
+            f32 ax, ay, az;
+            authOf(a, &ax, &ay, &az);
+            /* his KF7: still in the corpse's hand, next to it on the hall floor, or where he was hit on the balcony
+             * (the stock death drop lets go of the held gun before the fall) */
+            P.pickCollected = facend_gun_collect(gx, P2_HALL_FLOOR + 22.0f, gz, 60.0f, 80.0f, g2 ? g2 : (P.g[1].c && P.g[1].c->chrnum == P.g[1].num ? P.g[1].c : NULL), "Alec picks up guard 2's KF7 Soviet");
+            if (!P.pickCollected && P.g[1].fall) P.pickCollected += facend_gun_collect_nearest_kf7(P.g[1].x0, P.g[1].y0, P.g[1].z0, 160.0f, 150.0f, "guard 2's KF7, dropped where he went over the railing");
+            if (!P.pickCollected) P.pickCollected += facend_gun_collect_nearest_kf7(gx, P2_HALL_FLOOR + 22.0f, gz, 160.0f, 150.0f, "guard 2's KF7, near his body");
+            facend_gun_set(a, FACEND_GUN_KF7, 1, "picked up from guard 2 (the railing fall)");
+            P.pickup = 1; P.pickGun = facend_gun_held(a);
+            printf(P2 ": Alec picked up the KF7 Soviet at %.1f %.1f %.1f (%d gun prop(s) taken from the floor / the body) - the PP7 is gone\n", ax, ay, az, P.pickCollected);
+        }
+        if (P.stT >= 62) { standStill(a); runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); stage(PS_COVER_RUN, "KF7 in hand: to cover"); }
+        break; }
     case PS_COVER:
         P.coverTicks += dt;
+        if (!P.glassAsk && P.coverTicks >= FACEND_P3_START_DELAY && facend_gun_held(a) == FACEND_GUN_KF7) {   /* package 3: the glass room */
+            P.glassAsk = 1;
+            if (facend_set_phase(FACEND_PHASE_GLASS_VOLLEY, "Alec in cover with the KF7: the glass squad")) break;
+        }
         if (distTo(a, P2_COVER_X, P2_COVER_Z) > 12.0f) { runTo(a, P2_COVER_X, P2_COVER_Z, SPEED_RUN); stage(PS_COVER_RUN, "pushed out of cover"); break; }
         if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
         faceXZ(a, P2_GLASS_X, P2_GLASS_Z);
@@ -800,7 +862,9 @@ void facend_p2_info(FacendP2Info *o)
         o->blind[i] = g->blind; o->woke[i] = g->woke; o->out[i] = g->out; o->arrived[i] = g->arrived; o->hits[i] = g->hits; o->forced[i] = g->forced;
         o->killer[i] = g->killer; o->dead[i] = g->dead; o->fall[i] = g->fall; o->fallY0[i] = g->y0; o->fallY1[i] = g->y1; o->fallX1[i] = g->x1; o->fallZ1[i] = g->z1;
         o->fallRoom[i] = (g->c && g->c->prop && g->c->prop->stan) ? (s32)g->c->prop->stan->room : -1;
+        if (o->fallRoom[i] < 0 && g->fall == 2) { StandTile *t = tileAt(g->x1, g->y1 - 22.0f, g->z1, NULL); if (t) o->fallRoom[i] = (s32)t->room; }   /* corpse between two stamps: the floor he lies on */
     }
+    o->pickup = P.pickup; o->pickCollected = P.pickCollected; o->pickGun = P.pickGun; o->pickAssist = P.pickAssist; o->pickX = P.pickX; o->pickZ = P.pickZ; o->alecGun = a ? facend_gun_held(a) : 0;
     o->door69 = P.door69Opened; o->cover = P.cover; o->coverTicks = P.coverTicks; o->line = P.line; o->ambushTicks = P.ambushT;
     o->trigX = AUTHX(FACEND_P2_TRIG_STOCK_X); o->trigZ = AUTHZ(FACEND_P2_TRIG_STOCK_Z); o->coverX = P2_COVER_X; o->coverZ = P2_COVER_Z; o->alecRoom = -1;
     if (a) { authOf(a, &o->alecX, &o->alecY, &o->alecZ); o->alecRoom = a->prop->stan ? (s32)a->prop->stan->room : -1; o->coverDist = distTo(a, P2_COVER_X, P2_COVER_Z); }

@@ -85,6 +85,7 @@ void portArkFacendAlarmHold(void);   /* after AI, before the alarm sound is star
 s32 portArkFacendExitBegin(struct ChrRecord *chr, f32 x0, f32 y0, f32 z0, f32 x1, f32 y1, f32 z1);
 s32 portArkFacendExitLanded(struct ChrRecord *chr); /* 1 once the roll has started */
 s32 portArkFacendExitDone(struct ChrRecord *chr);   /* 1 once the stand has finished */
+void portArkFacendExitRelease(struct ChrRecord *chr); /* package 3: free the slot (he moves again) */
 /* 1 while the facend spec's invincible Bond must not hide ai_41's spawns. */
 s32 portArkFacendIgnoreInvincibleSpawn(void);
 /* 1 for Alec while he is walking to pad 124 and the glass squad can see Bond. */
@@ -159,5 +160,16 @@ void portArkFacendP2Own(s32 on);
 s32  portArkFacendP2KeepOpen(void);
 s32  portArkFacendP2Seal(const char *why);
 void portArkFacendP2Alarm(const char *why);
+
+/* finale package 3 (port_ark_fin_p3.c) */
+struct ObjectRecord;
+s32  portArkFacendP3Begin(const char *why);        /* the glass squad (march, Fire, volley); package 3 owns Alec from here */
+void portArkFacendP3ForceBreak(const char *why);   /* What-If / safety: the panes break now (-> PORT_ARK_FE_BROKEN) */
+struct ObjectRecord *portArkFacendPaneObj(s32 k);  /* 0 pane 293 (corridor window), 1 pane 311, 2 pane 312 */
+struct ChrRecord *portArkFacendGlassChr(s32 i);    /* 0 Ourumov, 1..12 the squad */
+s32  portArkFacendGlassArr(s32 i);
+s32  portArkFacendFireOn(void);
+s32  portArkFacendGlassLayout(f32 *px, f32 *pz, f32 *ix, f32 *iz, f32 *y, s32 *room);   /* auth; i = into the room */
+s32  portArkFacendAlecVolley(s32 *shots, s32 *hits);
 
 #endif

@@ -8041,6 +8041,12 @@ void sub_GAME_7F04AC20(PropRecord *prop, ModelRenderData *mrData, s32 arg2)
         {
             gdl = explosionRenderBulletImpactOnProp(gdl, prop, arg2);
         }
+#ifndef TARGET_N64
+        {   /* Arkhangelsk finale package 3: the glass panes' persistent bullet holes (port_ark_fin_decals.c); any other prop: no-op */
+            extern Gfx *portArkFinDecalsDraw(Gfx *g, PropRecord *p, s32 pass);
+            gdl = portArkFinDecalsDraw(gdl, prop, arg2);
+        }
+#endif
 
         if (destroyed)
         {

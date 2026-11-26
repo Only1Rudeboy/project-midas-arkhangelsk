@@ -113,6 +113,7 @@ static struct {
     f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
     s32 fin59, f59Leg, f59Reset0;
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
+    s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
 extern s32 get_is_ramrom_flag(void);
@@ -220,7 +221,9 @@ void portArkCheckInit(int argc, char **argv)
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
         } }
-    {   const char *s = getenv("GE_ARK_FINP2"); K.finp2 = (s && s[0] && s[0] != '0');
+    {   const char *s = getenv("GE_ARK_FINP2"), *s3 = getenv("GE_ARK_FINP3"); K.finp2 = (s && s[0] && s[0] != '0');
+        K.finp3 = (s3 && s3[0] && s3[0] != '0');
+        if (K.finp3) { K.finp2 = 1; lg("finp3 spec: the finp2 flow (Alec: silenced PP7 -> guard 2's KF7 Soviet), then package 3: glass squad, Fire!, Alec's KF7 bursts, persistent holes, the break, the jump, Alec's kills, the handoff; legs: normal, What-If (Bond breaks 311 first, Bond kills the squad mid-jump), What-If (Bond kills the squad before the break), each after a restart"); }
         if (K.finp2) {
             K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; K.finp1 = 0;
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
@@ -1892,7 +1895,7 @@ static void fin59Spec(void)
         if (K.t < 30) return;
         if (!facend_hatch_zone_reached()) issue("fin59: the hatch trigger zone was not reached");
         if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("fin59: machine %s after room 60, want HATCH_APPROACH (the vent scene runs)", facend_phase_name(facend_phase()));
-        if (facend_set_phase(FACEND_PHASE_GLASS_VOLLEY, "fin59 reserved-phase check")) issue("fin59: the machine entered a reserved phase");
+        if (facend_set_phase(FACEND_PHASE_DOOR_BLAST_STORM, "fin59 reserved-phase check (package 4)")) issue("fin59: the machine entered a reserved phase");
         for (i = 0; i < g_NumChrSlots && !bound; i++) {   /* slot manager: bind a live chr, read it back, refuse a second role, release */
             ChrRecord *c = &g_ChrSlots[i];
             if (!facend_chr_live(c)) continue;
@@ -2097,7 +2100,117 @@ static void finp1Spec(void)
  * door and waits in room 61 (Alec calls him, nothing seals), then walks in; Bond kills both guards himself once they are
  * out (player-attributed hits); zero stalls, Alec still in cover. Bond is not invincible (health topped). */
 #include "port_ark_fin_p2.h"
+#include "port_ark_fin_p3.h"
+#include "port_ark_fin_gun.h"
+#include "port_ark_fin_decals.h"
 static void p2Mark(s32 k, const char *what) { K.p2Mark[k] = K.total - K.p2T0; lg("finp2: leg %d: %s at %.2f s", K.p2Leg + 1, what, K.p2Mark[k] / (f32)TPS); }
+/* ---- package 3 (GE_ARK_FINP3): the glass room 62, after the finp2 flow. Leg 1 normal, leg 2 What-If (Bond breaks
+ * pane 311 before Fire!, then Bond kills the squad while they jump), leg 3 What-If (Bond kills the squad before the
+ * break). Every leg ends at the package-4 handoff, held 3 s (no soft-lock), then the abort / restart. */
+#define P3_VIEW_X  2000.0f   /* Bond's view: behind Alec in the tank hall, toward glass room 62 */
+#define P3_VIEW_Z  (-1125.0f)
+static void finp3Cases(FacendP2Info *r)
+{
+    extern void set_missionstate(s32 state);
+    extern void bossRunTitleStage(void);
+    extern s32 portArkFacendDoorLocked(void);
+    FacendP3Info o;
+    s32 k, holes;
+    char st[480];
+    facend_p3_info(&o);
+    K.p3T++;
+    if (K.t > 0 && (K.t % (5 * TPS)) == 0)
+        lg("finp3: t %d sub %d stage %s | fire %d broken %d why %d | squad %d/%d | alec %s bursts %d rounds %d shots %d hits %d | holes %d %d %d (captured %d capped %d cleared %d age %d) | jumpers %d started %d landed %d stuck %d assist %d | kills %d hitN %d bond %d | handoff %d",
+           K.t, K.sub, facend_p3_stage_name(o.stage), o.fireOn, o.broken, o.breakWhy, o.squadLive, o.squadSpawned, facend_gun_name(o.alecGun), o.alecBursts, o.alecRounds, o.alecShots, o.alecHits,
+           o.holes[0], o.holes[1], o.holes[2], o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge, o.jumpers, o.jumpStarted, o.jumpLanded, o.jumpStuck, o.jumpAssist, o.alecKills, o.alecHitN, o.killedByBond, o.handoff);
+    if (o.entered && o.alecGun != FACEND_GUN_KF7) { static s32 once; if (!once++) issue("finp3: Alec holds %s in package 3, want the KF7 Soviet", facend_gun_name(o.alecGun)); }
+    switch (K.sub) {
+    case 20:   /* package 2 hands over: GLASS_VOLLEY */
+        if (facend_phase() == FACEND_PHASE_GLASS_VOLLEY && o.entered) {
+            f32 fl = 0;
+            lg("finp3: leg %d: GLASS_VOLLEY after %.2f s in cover, squad spawned %d", K.p2Leg + 1, K.t / 60.0f, o.squadSpawned);
+            if (!placeAt(P3_VIEW_X, ARK_DY + 40.0f, P3_VIEW_Z, &fl)) issue("finp3: no floor for Bond's view spot");
+            K.sub = 21; K.t = 0; return;
+        }
+        if (K.t > 12 * TPS) { issue("finp3: no GLASS_VOLLEY 12 s after the cover (machine %s)", facend_phase_name(facend_phase())); finish("finp3 start"); }
+        return;
+    case 21:   /* squad, Fire!, the volley, the persistent holes */
+        face(1665.0f, -6650.0f, -558.0f);
+        for (k = 0; k < 3; k++) {
+            ObjectRecord *po = portArkFacendPaneObj(k);
+            s32 up = po && !(po->state & PROPSTATE_DESTROYED);
+            if (up && o.holes[k] < K.p3Hole[k]) issue("finp3: pane %d lost bullet holes while intact (%d -> %d)", k, K.p3Hole[k], o.holes[k]);
+            K.p3Hole[k] = o.holes[k];
+        }
+        holes = o.holes[0] + o.holes[1] + o.holes[2];
+        if (holes > K.p3HoleMax) K.p3HoleMax = holes;
+        if (K.p2Leg == 1 && !K.p3WhatIf && o.stage == P3S_SQUAD && K.t > 2 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond shoots pane 311 before Fire!"); if (!facend_p3_test_bond_breaks(1)) issue("finp3: What-If: pane 311 could not be broken"); }
+        if (K.p2Leg == 2 && !K.p3WhatIf && o.stage <= P3S_VOLLEY && o.squadSpawned && K.t > 3 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond kills the whole squad before the break"); facend_p3_test_bond_kills_squad(); }
+        if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && !K.p3Shot && o.alecHits >= 6 && !shotBusy()) { K.p3Shot = 1; shot("finp3_volley"); }
+        if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && K.p3Shot == 1 && holes >= 40 && !shotBusy()) { K.p3Shot = 2; shot("finp3_holes"); }
+        if (o.fireOn && !K.p3Fire) { K.p3Fire = 1; lg("finp3: Fire! - squad %d spawned, %d live", o.squadSpawned, o.squadLive); if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
+        if (o.stage >= P3S_BROKEN) {
+            lg("finp3: leg %d: glass down (why %d) after %.2f s: Alec bursts %d shots %d hits %d, holes max %d (captured %d, capped %d, cleared %d, oldest %.1f s), squad live %d",
+               K.p2Leg + 1, o.breakWhy, K.t / 60.0f, o.alecBursts, o.alecShots, o.alecHits, K.p3HoleMax, o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge / 60.0f, o.squadLive);
+            if (K.p2Leg == 0) {
+                if (o.breakWhy != 1) issue("finp3: the break was not the timed one (%d)", o.breakWhy);
+                if (o.alecBursts < 2 || o.alecHits < 4) issue("finp3: Alec's KF7 bursts did not reach the glass (bursts %d hits %d)", o.alecBursts, o.alecHits);
+                if (K.p3HoleMax < 30) issue("finp3: only %d persistent holes at most", K.p3HoleMax);
+                if (o.holesCaptured <= 100) lg("finp3: note: %d holes captured (the stock ring would have kept them all)", o.holesCaptured);
+            }
+            if (K.p2Leg == 1 && o.breakWhy != 2) issue("finp3: What-If: Bond's glass did not trigger the break (%d)", o.breakWhy);
+            if (K.p2Leg == 2 && o.breakWhy != 3) issue("finp3: What-If: the squad wipe did not trigger the break (%d)", o.breakWhy);
+            K.sub = 22; K.t = 0; return;
+        }
+        if (K.t > 95 * TPS) { issue("finp3: the glass did not break in 95 s (stage %s, fire %d)", facend_p3_stage_name(o.stage), o.fireOn); finish("finp3 glass"); }
+        return;
+    case 22:   /* the jump, Alec's kills, the handoff */
+        if (o.jumpers > 0 && K.t > 3 * TPS) face(0.5f * (1755.0f + o.landX[0]), -6625.0f, 0.5f * (-571.0f + o.landZ[0])); else face(1665.0f, -6650.0f, -558.0f);   /* pane 311 -> the first landing */
+        if (o.holes[1] + o.holes[2] > 0 && o.broken) {
+            ObjectRecord *p1 = portArkFacendPaneObj(1), *p2 = portArkFacendPaneObj(2);
+            if ((p1 && (p1->state & PROPSTATE_DESTROYED) && o.holes[1]) || (p2 && (p2->state & PROPSTATE_DESTROYED) && o.holes[2])) { static s32 once; if (!once++ && K.t > 30) issue("finp3: holes left floating on a shattered pane (%d %d)", o.holes[1], o.holes[2]); }
+        }
+        if (K.p2Leg == 0 && K.p3Shot < 3 && o.jumpStarted > 0 && K.t > 40 && !shotBusy()) { K.p3Shot = 3; shot("finp3_jump"); }
+        if (K.p2Leg == 0 && K.p3Shot == 3 && o.jumpLanded > 0 && !shotBusy()) { K.p3Shot = 4; shot("finp3_landed"); }
+        if (K.p2Leg == 1 && K.p3WhatIf == 1 && o.jumpStarted > 0) { K.p3WhatIf = 2; lg("finp3: What-If: Bond kills the squad while they jump"); facend_p3_test_bond_kills_squad(); }
+        if (o.stage == P3S_HANDOFF && o.handoff && !shotBusy()) {
+            lg("finp3: leg %d: handoff after %.2f s: jumpers %d started %d landed %d done %d stuck %d assist %d | Alec kills %d (hits %d), Bond took %d | squad live %d | refused %d",
+               K.p2Leg + 1, K.t / 60.0f, o.jumpers, o.jumpStarted, o.jumpLanded, o.jumpDone, o.jumpStuck, o.jumpAssist, o.alecKills, o.alecHitN, o.killedByBond, o.squadLive, o.handoffRefused);
+            for (k = 0; k < o.jumpers; k++) lg("finp3: jumper %d landing %.1f %.1f %.1f room %d", k, o.landX[k], o.landY[k], o.landZ[k], o.landRoom[k]);
+            if (K.p2Leg == 0) {
+                if (o.jumpers != FACEND_P3_JUMPERS) issue("finp3: %d jumpers, want %d", o.jumpers, FACEND_P3_JUMPERS);
+                if (o.jumpLanded != o.jumpers) issue("finp3: %d of %d jumpers landed", o.jumpLanded, o.jumpers);
+                if (o.jumpStuck) issue("finp3: %d stuck / recovered jump(s)", o.jumpStuck);
+                for (k = 0; k < o.jumpers; k++) if (o.landY[k] > -6600.0f || o.landY[k] < -6720.0f) issue("finp3: jumper %d landed at y %.1f, off the floors", k, o.landY[k]);
+                if (o.alecKills != FACEND_P3_ALEC_KILLS) issue("finp3: Alec killed %d jumpers, want %d", o.alecKills, FACEND_P3_ALEC_KILLS);
+                if (o.alecHitN < FACEND_P3_ALEC_KILLS * 2) issue("finp3: a one-shot kill (%d hits for %d kills)", o.alecHitN, o.alecKills);
+                if (o.squadLive < 1) issue("finp3: Alec / the flow killed every soldier (want some left)");
+                if (!o.line) issue("finp3: Alec's glass line was not shown");
+            }
+            if (!o.handoff || !o.handoffRefused) issue("finp3: no handoff to package 4 (handoff %d refused %d)", o.handoff, o.handoffRefused);
+            if (facend_phase() != FACEND_PHASE_GLASS_VOLLEY) issue("finp3: machine %s after the handoff, want GLASS_VOLLEY (package 4 reserved)", facend_phase_name(facend_phase()));
+            if (!portArkFacendDoorLocked()) issue("finp3: the decoder door is not locked after the glass");
+            if (K.p2Leg == 0) shot("finp3_handoff");
+            K.sub = 23; K.t = 0; return;
+        }
+        if (K.t > 60 * TPS) { issue("finp3: no handoff 60 s after the break (stage %s, jumpers %d started %d landed %d, kills %d)", facend_p3_stage_name(o.stage), o.jumpers, o.jumpStarted, o.jumpLanded, o.alecKills); K.sub = 23; K.t = 0; }
+        return;
+    case 23:   /* hold: no soft-lock, nothing moves the machine on */
+        if (K.t < 3 * TPS || shotBusy()) return;
+        if (o.stage != P3S_HANDOFF) issue("finp3: stage %s after the hold, want handoff", facend_p3_stage_name(o.stage));
+        if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
+        if (K.p2Leg >= 2) { finish("finp3 ok"); return; }
+        lg("finp3: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
+        set_missionstate(0);
+        bossRunTitleStage();
+        mission_failed_or_aborted = TRUE;
+        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p3Placed = 0;
+        K.p2Leg++; K.rstLeg++; K.rstCalls = 0;
+        next(P_RSTWAIT);
+        return;
+    }
+    (void)r;
+}
 static void finp2Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -2124,7 +2237,7 @@ static void finp2Spec(void)
            K.t, K.sub, st, facend_p2_stage_name(r.stage), r.alecX, r.alecY, r.alecZ, r.alecRoom, (u32)r.g1Num, r.out[0], r.arrived[0], r.hits[0], r.dead[0], r.fall[0],
            (u32)r.g2Num, r.out[1], r.arrived[1], r.hits[1], r.dead[1], r.fall[1], portArkFacendPhase());
     if (K.sub >= 1 && portArkFacendGallerySpawned() && !K.p2Gal) { K.p2Gal = 1; issue("finp2: the old gallery wave (pad 132 / door 104) spawned"); }
-    if (K.sub >= 1 && portArkFacendPhase() > PORT_ARK_FE_SEALED) { issue("finp2: legacy facend phase %d (> sealed) in the film flow", portArkFacendPhase()); finish("finp2 legacy"); return; }
+    if (K.sub >= 1 && portArkFacendPhase() > PORT_ARK_FE_SEALED && facend_phase() < FACEND_PHASE_GLASS_VOLLEY) { issue("finp2: legacy facend phase %d (> sealed) in the film flow", portArkFacendPhase()); finish("finp2 legacy"); return; }
     {   static s32 wokeLatch;
         if (K.sub == 0) wokeLatch = 0;
         if (K.sub >= 2 && !wokeLatch && facend_phase() < FACEND_PHASE_BALCONY_AMBUSH && (r.woke[0] || r.woke[1])) { wokeLatch = 1; issue("finp2: a nearsighted room-65 guard woke before the trigger (%d %d)", r.woke[0], r.woke[1]); } }
@@ -2138,6 +2251,9 @@ static void finp2Spec(void)
         if (portArkFacendPhase() != PORT_ARK_FE_IDLE) issue("finp2: leg %d: legacy phase %d at level start", K.p2Leg + 1, portArkFacendPhase());
         if (K.p2Leg == 0) K.p2Reset0 = facend_restart_count();
         else if (facend_restart_count() <= K.p2Reset0) issue("finp2: leg %d: no reset since leg 1", K.p2Leg + 1);
+        {   FacendP3Info t3; facend_p3_info(&t3);
+            if (t3.entered || t3.stage || t3.jumpers || t3.holesCaptured || t3.handoff) issue("finp3: leg %d: package-3 state survived the load (entered %d stage %d jumpers %d holes %d handoff %d)", K.p2Leg + 1, t3.entered, t3.stage, t3.jumpers, t3.holesCaptured, t3.handoff);
+            if (facend_decals_count(NULL)) issue("finp3: leg %d: %d persistent hole(s) survived the load", K.p2Leg + 1, facend_decals_count(NULL)); }
         portConsoleRunLine("ark_finale");
         K.p2T0 = K.total; K.p2SealT = 0; K.p2BeatOk = 0; K.p2FallShot = 0; K.p2Gal = 0;
         K.sub = 1; K.t = 0; return;
@@ -2188,8 +2304,12 @@ static void finp2Spec(void)
         return;
     case 7:   /* leg 2 What-If: Bond stays in room 61 for 10 s - Alec goes in and calls, nothing seals */
         if (K.p2Leg == 1 && K.t < 10 * TPS) {
+            static f32 hold[3];
             if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx, cz, 0);
-            g_PortGotoActive = 0;
+            g_PortGotoActive = 0; g_PortGotoStickX = g_PortGotoStickY = 0;
+            /* Bond stands still in room 61 (Alec running in past him must not shove him through the doorway) */
+            if (K.t <= 1) bondAuth(hold);
+            else { bondAuth(p); if ((p[0] - hold[0]) * (p[0] - hold[0]) + (p[2] - hold[2]) * (p[2] - hold[2]) > 4.0f) placeAt(hold[0], hold[1] + 40.0f, hold[2], NULL); }
             if (facend_phase() != FACEND_PHASE_WAIT_DECODER) { issue("finp2: What-If: machine %s while Bond is still in room 61, want WAIT_DECODER", facend_phase_name(facend_phase())); }
             if (portArkFacendDoorLocked() || portArkFacendPhase() >= PORT_ARK_FE_SEALED) { issue("finp2: What-If: the door sealed with Bond outside"); finish("finp2 sealed out"); return; }
             return;
@@ -2235,6 +2355,9 @@ static void finp2Spec(void)
             if (fabsf(r.trigX - 1881.1f) > 0.5f || fabsf(r.trigZ + 865.7f) > 0.5f) issue("finp2: circle at %.1f %.1f, want 1881.1 -865.7", r.trigX, r.trigZ);
             if (!K.p2Mark[7] || !K.p2Mark[8]) issue("finp2: Alec skipped the green path (landing %d floor %d)", K.p2Mark[7], K.p2Mark[8]);
             if (!r.door69) issue("finp2: prop 69 did not open");
+            {   ChrRecord *al = facend_role_chr(FACEND_ROLE_ALEC); K.p3Gun0 = al ? facend_gun_held(al) : -1;
+                lg("finp2: Alec's gun at the ambush: %s", facend_gun_name(K.p3Gun0));
+                if (K.p3Gun0 != FACEND_GUN_PP7SIL) issue("finp2: Alec holds %s at the ambush, want the silenced PP7", facend_gun_name(K.p3Gun0)); }
             K.sub = 11; K.t = 0; return;
         }
         if (K.t > 35 * TPS) { issue("finp2: no ambush 35 s after the seal (p2 stage %s at %.1f %.1f %.1f)", facend_p2_stage_name(r.stage), r.alecX, r.alecY, r.alecZ); finish("finp2 sprint"); }
@@ -2246,6 +2369,8 @@ static void finp2Spec(void)
         {   s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
             if (!K.p2BeatOk && mst == 4) { K.p2BeatOk = 1; lg("finp2 music: beat running %.2f s after the alarm", (K.total - K.p2SealT) / 60.0f); } (void)loops; (void)since; (void)xt; }
         if (r.arrived[0] && r.arrived[1] && !K.p2Mark[10]) { p2Mark(10, "both room-65 guards on the balcony"); if (K.p2Leg == 0 && !shotBusy()) shot("finp2_balcony_guards"); }
+        if (K.finp3 && !K.p3Placed && r.stage >= 14) { K.p3Placed = 1; placeAt(P3_VIEW_X, ARK_DY + 40.0f, P3_VIEW_Z, NULL); lg("finp3: Bond to the tank-hall view spot for the KF7 pickup"); }   /* PS_PICK_RUN */
+        if (K.finp3 && K.p3Placed && r.stage >= 14) face(r.alecX, r.alecY - 10.0f, r.alecZ);
         if (K.p2Leg == 1) for (i = 0; i < 2; i++) if (r.arrived[i] && !r.dead[i]) { lg("finp2: What-If: Bond shoots room-65 guard %d", i + 1); facend_p2_test_bond_kills(i); }
         if (K.p2Leg == 0 && r.fall[1] == 1 && !K.p2FallShot && !shotBusy()) { K.p2FallShot = 1; }
         if (K.p2Leg == 0 && K.p2FallShot == 1 && r.fall[1] >= 1 && !shotBusy()) { static s32 w; if (++w >= 18) { w = 0; K.p2FallShot = 2; shot("finp2_railing_fall"); } }
@@ -2254,7 +2379,7 @@ static void finp2Spec(void)
             lg("finp2: guards: g1 0x%x killer %d hits %d forced %d fall %d y %.1f -> %.1f at %.1f %.1f room %d | g2 0x%x killer %d hits %d forced %d fall %d y %.1f -> %.1f at %.1f %.1f room %d | line %d",
                (u32)r.g1Num, r.killer[0], r.hits[0], r.forced[0], r.fall[0], r.fallY0[0], r.fallY1[0], r.fallX1[0], r.fallZ1[0], r.fallRoom[0],
                (u32)r.g2Num, r.killer[1], r.hits[1], r.forced[1], r.fall[1], r.fallY0[1], r.fallY1[1], r.fallX1[1], r.fallZ1[1], r.fallRoom[1], r.line);
-            if (K.p2Leg == 0) {
+            if (K.p2Leg != 1) {
                 if (r.killer[0] != 1 || r.killer[1] != 1) issue("finp2: killers %d %d, want Alec (1) for both", r.killer[0], r.killer[1]);
                 if (r.hits[0] != FACEND_R65_HITS_G1 || r.hits[1] != FACEND_R65_HITS_G2) issue("finp2: Alec hits %d / %d, want %d / %d", r.hits[0], r.hits[1], FACEND_R65_HITS_G1, FACEND_R65_HITS_G2);
                 if (r.hits[0] < 2 || r.hits[1] < 2) issue("finp2: a one-shot kill");
@@ -2274,6 +2399,7 @@ static void finp2Spec(void)
                 if (r.fallZ1[1] < -1236.0f) issue("finp2: guard 2 ended at z %.1f, inside the railing line", r.fallZ1[1]);
                 if (r.fallRoom[1] != FACEND_ROOM(66)) issue("finp2: guard 2 corpse in room %d, want the hall (room 66 = %d)", r.fallRoom[1], FACEND_ROOM(66));
             }
+            if (K.finp3 && !K.p3Placed && !placeAt(P3_VIEW_X, ARK_DY + 40.0f, P3_VIEW_Z, NULL)) issue("finp3: no floor for Bond's view spot");   /* the KF7 pickup + package 3 from the tank hall */
             K.sub = 12; K.t = 0; return;
         }
         if (K.t > 50 * TPS) { issue("finp2: the room-65 guards were not down 50 s after the ambush (dead %d %d, out %d %d, arrived %d %d)", r.dead[0], r.dead[1], r.out[0], r.out[1], r.arrived[0], r.arrived[1]); K.sub = 12; K.t = 0; }
@@ -2286,7 +2412,11 @@ static void finp2Spec(void)
             if (r.coverDist > 10.0f) issue("finp2: Alec %.1f from the cover spot", r.coverDist);
             if (r.alecZ > -990.0f) issue("finp2: Alec at z %.1f, not in the rear third of the tanks", r.alecZ);
             if (!K.p2BeatOk) issue("finp2 music: the beat loop never ran");
-            if (facend_phase() != FACEND_PHASE_BALCONY_AMBUSH) issue("finp2: machine %s at the end, want BALCONY_AMBUSH (package 3 reserved)", facend_phase_name(facend_phase()));
+            if (facend_phase() != FACEND_PHASE_BALCONY_AMBUSH && facend_phase() != FACEND_PHASE_GLASS_VOLLEY) issue("finp2: machine %s at the end, want BALCONY_AMBUSH / GLASS_VOLLEY", facend_phase_name(facend_phase()));
+            lg("finp2: KF7 pickup: done %d at %.1f %.1f, %d prop(s) taken, assists %d, Alec's gun %s", r.pickup, r.pickX, r.pickZ, r.pickCollected, r.pickAssist, facend_gun_name(r.alecGun));
+            if (r.g2Num >= 0 && !r.pickup) issue("finp2: Alec did not pick up guard 2's KF7");
+            if (r.alecGun != FACEND_GUN_KF7) issue("finp2: Alec holds %s in cover, want the KF7 Soviet", facend_gun_name(r.alecGun));
+            if (r.g2Num >= 0 && r.pickCollected < 1) issue("finp2: guard 2's KF7 was not collected (a second gun stays on the floor)");
             if (!portArkFacendDoorLocked()) issue("finp2: the decoder door is not locked at the end");
             if (K.p2Leg == 0 && !shotBusy()) shot("finp2_alec_cover");
             K.sub = 13; K.t = 0; return;
@@ -2296,6 +2426,7 @@ static void finp2Spec(void)
     case 13:
         if (K.t < 40 || shotBusy()) return;
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
+        if (K.finp3) { K.sub = 20; K.t = 0; K.p3T = 0; K.p3Shot = 0; K.p3Fire = 0; K.p3HoleMax = 0; memset(K.p3Hole, 0, sizeof K.p3Hole); K.p3WhatIf = 0; lg("finp3: leg %d: package 3", K.p2Leg + 1); return; }
         if (K.p2Leg >= 1) { finish("finp2 ok"); return; }
         lg("finp2: leg 1 done (machine %s, roles %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held());
         set_missionstate(0);
@@ -2304,6 +2435,9 @@ static void finp2Spec(void)
         memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0;
         K.p2Leg++; K.rstLeg++; K.rstCalls = 0;
         next(P_RSTWAIT);
+        return;
+    case 20: case 21: case 22: case 23:
+        finp3Cases(&r);
         return;
     }
 }

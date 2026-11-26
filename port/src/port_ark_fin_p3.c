@@ -1,0 +1,650 @@
+/* Facility Finale package 3 (FINALE_SPEC 3.1 - 3.6): the glass room 62. See port_ark_fin_p3.h for the flow.
+ * Runtime only; the stock setup and the ROM are untouched. The squad (spawn, march, "Fire!", their volley, the
+ * timed break) is the v0.3.3 machinery of port_ark_facend.c, started and watched from here; this module owns
+ * Alec (KF7 bursts from his tank-hall cover), the persistent holes, the jump, the fight and the handoff.
+ * Coordinates are auth units: the panes come from the live props, the "into the room" axis from the legacy
+ * glass layout; the landing spots are probed on the live floor geometry (never hard-coded). */
+#include <stdlib.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <ultra64.h>
+extern void *memset(void *, int, size_t);
+extern float atan2f(float, float);
+extern float sqrtf(float);
+extern float fabsf(float);
+#include "bondtypes.h"
+#include "bondconstants.h"
+#include "bondaicommands.h"
+#include "game/chr.h"
+#include "game/chrai.h"
+#include "game/chraction.h"
+#include "game/player.h"
+#include "game/bondview.h"
+#include "game/propobj.h"
+#include "game/stan.h"
+#include "game/model.h"
+#include "port_animext.h"
+#include "port_ark_geo.h"
+#include "port_ark_facend.h"
+#include "port_ark_finale_sm.h"
+#include "port_ark_fin_gun.h"
+#include "port_ark_fin_decals.h"
+#include "port_ark_fin_p3.h"
+
+extern f32 get_room_data_float2(void);
+extern s32 g_GlobalTimer;
+extern void chrDetectRooms(ChrRecord *self);
+extern void modelSetAnimation(Model *model, ModelAnimation *anim, s32 flip, f32 start, f32 speed, f32 merge);
+extern void setsubroty(Model *model, f32 angle);
+extern void setsuboffset(Model *model, coord3d *offset);
+extern s32 plot_course_for_actor(ChrRecord *self, coord3d *arg1, StandTile *stan, SPEED speed);
+extern void chrStopFiring(ChrRecord *self);
+extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
+
+#define P3 "ark: facend: p3"
+#define TPS 60
+#define P3_ALEC_CHR     0x83
+#define P3_COVER_X      2005.0f    /* package 2's cover spot: rear third of the tanks */
+#define P3_COVER_Z      (-1054.0f)
+#define P3_HALL_FLOOR   ((f32)ARK_DY)
+#define P3_UPPER_FLOOR  ((f32)ARK_FY)
+#define P3_STAGGER      25         /* ticks between two jumpers */
+
+#define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
+static const u8 kP3Sleep[] = { label(0x00) ai_sleep goto_first(0x00) ai_list_end };
+/* the landed jumpers: kneel fire at Bond, then at Alec */
+static const u8 kP3Fight[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_BOND), 0, 0x02)
+    label(0x01)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_CHR), FE_T(P3_ALEC_CHR), 0x03)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
+    label(0x03)
+    ai_sleep
+    if_guard_is_firing(0x13)
+    goto_first(0x00)
+    label(0x13)
+    goto_first(0x03)
+    ai_list_end
+};
+
+static const char *const kStage[] = { "none", "squad", "volley", "broken", "jump", "fight", "handoff" };
+enum { JS_NONE, JS_TO_WINDOW, JS_AIR, JS_DONE, JS_DEAD };
+
+typedef struct P3Jumper {
+    ChrRecord *c; s16 num; s32 slot, pane, st, t, assist, stuck, hits, lastHitT, killTarget, dead, boosted, landed;
+    f32 realMax, wx, wy, wz, lx, ly, lz;
+} P3Jumper;
+
+static struct {
+    s32 entered, stage, stT, abT, fireT, breakWhy, line;
+    s32 burst, burstT, alecPane, bursts, decalPanes;
+    s32 nJ, nextJumpT, kills, fightIdx, fightT, handoff, handoffRefused, killedByBond;
+    s32 whatIfGlass, whatIfSquad, inOwn, coverPush, alecRounds, alecRoundsLogged;
+    P3Jumper j[FACEND_P3_JUMPERS];
+} Q;
+
+static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
+static void setAi(ChrRecord *c, const u8 *ai) { if (!c) return; c->ailist = (AIRecord *)ai; c->aioffset = 0; c->sleep = 0; c->chrflags |= CHRFLAG_00040000; }
+static void authOf(ChrRecord *c, f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = c->prop->pos.x / s; *y = c->prop->pos.y / s; *z = c->prop->pos.z / s; }
+static f32 distTo(ChrRecord *c, f32 x, f32 z) { f32 ax, ay, az; authOf(c, &ax, &ay, &az); return sqrtf((ax - x) * (ax - x) + (az - z) * (az - z)); }
+static void faceXZ(ChrRecord *c, f32 x, f32 z)
+{
+    f32 ax, ay, az;
+    if (!c || !c->model || !c->prop) return;
+    authOf(c, &ax, &ay, &az);
+    if ((x - ax) * (x - ax) + (z - az) * (z - az) > 1e-4f) setsubroty(c->model, atan2f(x - ax, z - az));
+}
+static StandTile *tileAt(f32 x, f32 yAuth, f32 z, f32 *fyWorld)
+{
+    coord3d q; f32 s = sc(), y = 0; StandTile *t;
+    q.x = x * s; q.y = (yAuth + 40.0f) * s; q.z = z * s;
+    t = stanFindTileBelowPos(&q, NULL, &y);
+    if (fyWorld) *fyWorld = y;
+    return t;
+}
+static s32 runTo(ChrRecord *c, f32 x, f32 z, SPEED sp)
+{
+    f32 fy = 0, ax, ay, az; coord3d to; StandTile *t;
+    if (!facend_chr_live(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    t = tileAt(x, ay, z, &fy);
+    if (!t) { printf(P3 ": runTo %.0f %.0f: no floor\n", x, z); return 0; }
+    to.x = x * sc(); to.y = fy; to.z = z * sc();
+    return plot_course_for_actor(c, &to, t, sp);
+}
+static s32 placeChr(ChrRecord *c, f32 x, f32 yAuth, f32 z)
+{
+    f32 fy = 0, s = sc(); StandTile *t;
+    if (!c || !c->prop) return 0;
+    if (!(t = tileAt(x, yAuth, z, &fy))) return 0;
+    c->prop->pos.x = x * s; c->prop->pos.y = fy + 22.0f * s; c->prop->pos.z = z * s;
+    c->prop->stan = t;
+    c->ground = fy;   /* chrDetectRooms boxes from ground to pos.y: a stale (upper floor) ground drops him from every room */
+    chrDetectRooms(c);
+    if (c->model) setsuboffset(c->model, &c->prop->pos);
+    c->chrflags |= CHRFLAG_INIT;
+    return 1;
+}
+static s32 glideStep(ChrRecord *c, f32 x, f32 z, f32 step)
+{
+    f32 ax, ay, az, dx, dz, d;
+    if (!facend_chr_live(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    dx = x - ax; dz = z - az; d = sqrtf(dx * dx + dz * dz);
+    if (d <= step) return placeChr(c, x, ay - 22.0f, z);
+    faceXZ(c, x, z);
+    return placeChr(c, ax + dx / d * step, ay - 22.0f, az + dz / d * step);
+}
+static void standStill(ChrRecord *c)
+{
+    if (!c || !c->model) return;
+    chrStopFiring(c);
+    if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 12.0f);
+}
+static void line(const char *l, const char *why) { hudmsgTopShow((char *)l); printf(P3 ": line (%s): %s", why, l); }
+static ChrRecord *alecC(void) { return facend_role_chr(FACEND_ROLE_ALEC); }
+static s32 dying(ChrRecord *c) { return !c || chrIsDead(c) || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD || c->actiontype == ACT_PREARGH || (c->hidden & CHRHIDDEN_REMOVE); }
+static s32 liveChr(ChrRecord *c) { return facend_chr_live(c) && !dying(c); }
+static void handoff(ChrRecord *a);
+static void stage(s32 st, const char *why)
+{
+    printf(P3 ": %s -> %s (%s, %d ticks)\n", kStage[Q.stage], kStage[st], why ? why : "", Q.stT);
+    Q.stage = st; Q.stT = 0;
+    if (st == P3S_HANDOFF) handoff(alecC());
+}
+const char *facend_p3_stage_name(s32 st) { return (st >= 0 && st <= P3S_HANDOFF) ? kStage[st] : "?"; }
+
+/* ------------------------------------------------------------------ the panes */
+static s32 paneUp(s32 k)
+{
+    ObjectRecord *o = portArkFacendPaneObj(k);
+    return o && o->prop && !(o->state & PROPSTATE_DESTROYED);
+}
+static s32 paneAuth(s32 k, f32 *x, f32 *y, f32 *z)
+{
+    ObjectRecord *o = portArkFacendPaneObj(k);
+    f32 s = sc();
+    if (!o) return 0;
+    *x = o->runtime_pos.x / s; *y = o->runtime_pos.y / s; *z = o->runtime_pos.z / s;
+    return 1;
+}
+static s32 squadLive(void)
+{
+    s32 i, n = 0;
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) if (liveChr(portArkFacendGlassChr(i))) n++;
+    return n;
+}
+static void watchPanes(void)
+{
+    s32 k;
+    for (k = 0; k < 3; k++) { ObjectRecord *o = portArkFacendPaneObj(k); if (o && o->prop && !(Q.decalPanes & (1 << k)) && facend_decals_watch(o->prop)) Q.decalPanes |= 1 << k; }
+}
+/* the glass wall's inside normal (auth XZ): perpendicular to the line pane 311 -> pane 312, pointing to the squad's
+ * layout centre (the room side); the hall is on the other side */
+static s32 insideNormal(f32 *nx, f32 *nz)
+{
+    f32 ax, ay, az, bx, by, bz, wx, wz, l, cx = 0, cz = 0;
+    if (!paneAuth(1, &ax, &ay, &az) || !paneAuth(2, &bx, &by, &bz) || !portArkFacendGlassLayout(&cx, &cz, NULL, NULL, NULL, NULL)) return 0;
+    wx = bx - ax; wz = bz - az; l = sqrtf(wx * wx + wz * wz);
+    if (l < 1.0f) return 0;
+    *nx = -wz / l; *nz = wx / l;
+    if ((cx - 0.5f * (ax + bx)) * *nx + (cz - 0.5f * (az + bz)) * *nz < 0.0f) { *nx = -*nx; *nz = -*nz; }
+    return 1;
+}
+static void forceBreak(s32 why, const char *txt)
+{
+    if (portArkFacendGlassBroken()) return;
+    Q.breakWhy = why;
+    portArkFacendP3ForceBreak(txt);
+}
+
+/* ------------------------------------------------------------------ Alec */
+s32 facend_p3_alec_pane(ChrRecord *self)
+{
+    if (!Q.entered || Q.stage != P3S_VOLLEY || !self || self != alecC()) return -1;
+    return Q.alecPane;
+}
+static void faceGlass(ChrRecord *a)
+{
+    f32 ax, ay, az, bx, by, bz;
+    if (a && a->actiontype == ACT_STAND && paneAuth(1, &ax, &ay, &az) && paneAuth(2, &bx, &by, &bz)) faceXZ(a, 0.5f * (ax + bx), 0.5f * (az + bz));
+}
+static void alecCover(ChrRecord *a, s32 dt)
+{
+    /* firing from cover: the kneel / fire clips must not walk him out into the hall */
+    if ((a->actiontype == ACT_ATTACK || a->actiontype == ACT_ATTACKWALK || a->actiontype == ACT_KNEEL) && distTo(a, P3_COVER_X, P3_COVER_Z) > 4.0f) {
+        f32 ax, ay, az; authOf(a, &ax, &ay, &az);
+        if (a->actiontype == ACT_ATTACKWALK) { chrStopFiring(a); standStill(a); }
+        placeChr(a, P3_COVER_X, ay - 22.0f, P3_COVER_Z);
+        return;
+    }
+    if (distTo(a, P3_COVER_X, P3_COVER_Z) > 14.0f) {
+        if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && (Q.coverPush += dt) > 30) { Q.coverPush = 0; runTo(a, P3_COVER_X, P3_COVER_Z, SPEED_RUN); }
+        return;
+    }
+    Q.coverPush = 0;
+}
+static void alecVolley(ChrRecord *a, s32 dt)
+{
+    ObjectRecord *o;
+    if (facend_gun_held(a) != FACEND_GUN_KF7) facend_gun_set(a, FACEND_GUN_KF7, 1, "package 3: Alec fights with the KF7 Soviet");
+    Q.burstT += dt;
+    if (!Q.burst) {
+        if (Q.burstT < FACEND_P3_PAUSE_TICKS && Q.bursts) { faceGlass(a); return; }
+        Q.alecPane = (Q.bursts & 1) ? 2 : 1;
+        if (!paneUp(Q.alecPane)) Q.alecPane = 3 - Q.alecPane;
+        if (!paneUp(Q.alecPane) || !(o = portArkFacendPaneObj(Q.alecPane))) return;
+        Q.burst = 1; Q.burstT = 0; Q.bursts++;
+        chrStopFiring(a);
+        actor_kneel_aim_at_actor(a, TARGET_PAD, (s32)o->pad);
+        printf(P3 ": Alec KF7 burst %d at pane %d (pad %d)\n", Q.bursts, Q.alecPane == 1 ? 311 : 312, (s32)o->pad);
+        return;
+    }
+    if (Q.burstT >= FACEND_P3_BURST_TICKS || !paneUp(Q.alecPane)) { Q.burst = 0; Q.burstT = 0; chrStopFiring(a); return; }
+    if (a->actiontype != ACT_ATTACK && (o = portArkFacendPaneObj(Q.alecPane))) actor_kneel_aim_at_actor(a, TARGET_PAD, (s32)o->pad);
+}
+
+/* ------------------------------------------------------------------ the jumpers */
+static s32 jIdx(ChrRecord *c) { s32 i; for (i = 0; i < Q.nJ; i++) if (c && Q.j[i].c == c && c->chrnum == Q.j[i].num) return i; return -1; }
+static s32 landingFor(s32 i, s32 pane, f32 *lx, f32 *ly, f32 *lz)
+{
+    f32 px, py, pz, ix = 0, iz = 0, ox, oz, rx, rz, d, fy = 0, s = sc(), side;
+    f32 *lyp = ly;
+    s32 hallRoom;
+    if (!paneAuth(pane, &px, &py, &pz) || !insideNormal(&ix, &iz)) return 0;
+    ox = -ix; oz = -iz;                      /* out of the room, toward the hall */
+    rx = -oz; rz = ox;
+    side = (i & 2) ? 16.0f : -16.0f;          /* two per opening, side by side */
+    {   /* the open tank hall is the room of Alec's cover: the floor right under the glass is a closed room below 62 */
+        f32 cy = 0;
+        StandTile *ct = tileAt(P3_COVER_X, P3_HALL_FLOOR + 15.0f, P3_COVER_Z, &cy);
+        hallRoom = ct ? (s32)ct->room : -1;
+    }
+    for (d = 40.0f; d <= 700.0f; d += 8.0f) {
+        f32 x = px + ox * d + rx * side, z = pz + oz * d + rz * side, uy = 0;
+        StandTile *hall = tileAt(x, P3_HALL_FLOOR + 15.0f, z, &fy);
+        if (!hall || fy / s > P3_HALL_FLOOR + 30.0f) continue;
+        if (hallRoom >= 0 && (s32)hall->room != hallRoom) continue;
+        if (tileAt(x, P3_UPPER_FLOOR + 15.0f, z, &uy) && uy / s > P3_HALL_FLOOR + 40.0f) continue;   /* catwalk overhead: further out */
+        *lx = x; *lz = z; *lyp = fy / s + 22.0f;
+        return 1;
+    }
+    for (d = 30.0f; d <= 80.0f; d += 10.0f) {   /* fallback: the catwalk strip in front of the glass */
+        f32 x = px + ox * d + rx * side, z = pz + oz * d + rz * side;
+        if (!tileAt(x, P3_UPPER_FLOOR + 15.0f, z, &fy)) continue;
+        *lx = x; *lz = z; *lyp = fy / s + 22.0f;
+        printf(P3 ": jumper %d: no open hall floor beyond pane %d - lands on the catwalk\n", i, pane == 1 ? 311 : 312);
+        return 1;
+    }
+    return 0;
+}
+static void pickJumpers(void)
+{
+    s32 i, k, used[PORT_ARK_FE_N_GLASS];
+    f32 ix = 0, iz = 1.0f, ly = P3_UPPER_FLOOR;
+    memset(used, 0, sizeof used);
+    if (!insideNormal(&ix, &iz)) printf(P3 ": no pane line - inside normal defaults to +z\n");
+    printf(P3 ": glass wall inside normal %.2f %.2f (the hall is the other side)\n", ix, iz);
+    Q.nJ = 0;
+    for (k = 0; k < FACEND_P3_JUMPERS; k++) {
+        s32 pane = (k & 1) ? 2 : 1, best = -1;
+        f32 px, py, pz, bd = 1e30f;
+        if (!portArkFacendPaneObj(pane)) pane = 3 - pane;
+        if (!paneAuth(pane, &px, &py, &pz)) continue;
+        for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+            ChrRecord *c = portArkFacendGlassChr(i);
+            f32 d;
+            if (used[i] || !liveChr(c)) continue;
+            d = distTo(c, px, pz);
+            if (d < bd) { bd = d; best = i; }
+        }
+        if (best < 0) break;
+        used[best] = 1;
+        {
+            P3Jumper *j = &Q.j[Q.nJ];
+            ChrRecord *c = portArkFacendGlassChr(best);
+            memset(j, 0, sizeof *j);
+            j->c = c; j->num = c->chrnum; j->slot = best; j->pane = pane; j->st = JS_NONE;
+            j->wx = px + ix * 24.0f; j->wz = pz + iz * 24.0f; j->wy = ly;
+            j->realMax = c->maxdamage > 0.5f ? c->maxdamage : 4.0f;
+            j->killTarget = Q.nJ < FACEND_P3_ALEC_KILLS;
+            if (!landingFor(Q.nJ, pane, &j->lx, &j->ly, &j->lz)) { j->lx = j->wx; j->lz = j->wz; j->ly = ly + 22.0f; printf(P3 ": jumper %d: no landing found - stays at the opening\n", Q.nJ); }
+            printf(P3 ": jumper %d = squad %d (chr 0x%x) through pane %d: window %.1f %.1f -> landing %.1f %.1f %.1f%s\n", Q.nJ, best, (u32)(u16)c->chrnum,
+                   pane == 1 ? 311 : 312, j->wx, j->wz, j->lx, j->ly, j->lz, j->killTarget ? " (Alec's target)" : "");
+            Q.nJ++;
+        }
+    }
+    Q.nextJumpT = 0;
+}
+static void jumpBegin(P3Jumper *j, s32 i)
+{
+    ChrRecord *c = j->c;
+    f32 s = sc();
+    if (!liveChr(c)) return;
+    chrStopFiring(c);
+    setAi(c, kP3Sleep);
+    c->chrflags |= CHRFLAG_INVINCIBLE;   /* the jump is a stunt: nobody drops him mid-air */
+    if (!portArkFacendExitBegin(c, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, j->lx * s, j->ly * s, j->lz * s)) {
+        placeChr(c, j->lx, j->ly - 22.0f + 30.0f, j->lz);
+        j->st = JS_DONE; j->stuck++;
+        printf(P3 ": jumper %d: no exit slot - placed on the landing\n", i);
+        return;
+    }
+    if (FACEND_P3_JUMP_ANIM >= 0 && c->model) {   /* the approved clip hook: plays through the sprint and the arc */
+        ModelAnimation *an = portAnimExtAnim(FACEND_P3_JUMP_ANIM);
+        if (an) modelSetAnimation(c->model, an, 0, 0.0f, 0.5f, 0.0f);
+    }
+    j->st = JS_AIR; j->t = 0;
+    printf(P3 ": jumper %d (chr 0x%x) jumps through pane %d\n", i, (u32)(u16)j->num, j->pane == 1 ? 311 : 312);
+}
+static void jumpLand(P3Jumper *j, s32 i)
+{
+    ChrRecord *c = j->c;
+    ChrRecord *a = alecC();
+    f32 x, y, z;
+    portArkFacendExitRelease(c);
+    authOf(c, &x, &y, &z);
+    if (!placeChr(c, j->lx, j->ly - 22.0f + 15.0f, j->lz)) placeChr(c, x, y, z);
+    c->chrflags &= ~CHRFLAG_INVINCIBLE;
+    c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
+    c->alertness = 255;
+    if (a) faceXZ(c, a->prop->pos.x / sc(), a->prop->pos.z / sc());
+    setAi(c, kP3Fight);
+    c->seen_bond_time = g_GlobalTimer;
+    j->st = JS_DONE; j->landed = 1;
+    printf(P3 ": jumper %d landed at %.1f %.1f %.1f room %d (%d ticks) - fighting\n", i, j->lx, c->prop->pos.y / sc(), j->lz,
+           c->prop->stan ? (s32)c->prop->stan->room : -1, j->t);
+}
+static void tickJumpers(s32 dt)
+{
+    s32 i;
+    Q.nextJumpT -= dt;
+    for (i = 0; i < Q.nJ; i++) {
+        P3Jumper *j = &Q.j[i];
+        ChrRecord *c = j->c;
+        if (j->st == JS_DEAD) continue;
+        if (!c || c->chrnum != j->num || !facend_chr_live(c) || dying(c)) {
+            if (j->st == JS_AIR) portArkFacendExitRelease(c);
+            if (!j->dead) printf(P3 ": jumper %d (chr 0x%x) down (%s)\n", i, (u32)(u16)j->num, j->st == JS_DONE ? "after landing" : "before the jump");
+            j->dead = 1; j->st = JS_DEAD;
+            continue;
+        }
+        j->t += dt;
+        if (j->boosted && !Q.inOwn) { c->maxdamage = j->realMax; j->boosted = 0; if (c->damage > j->realMax * 0.75f) c->damage = j->realMax * 0.6f; }
+        switch (j->st) {
+        case JS_NONE:
+            if (Q.nextJumpT > 0) break;
+            Q.nextJumpT = P3_STAGGER;
+            standStill(c); setAi(c, kP3Sleep);
+            c->chrflags |= CHRFLAG_INVINCIBLE;   /* the short sprint to the opening is part of the stunt (stray KF7 rounds through the hole) */
+            runTo(c, j->wx, j->wz, SPEED_SPRINT);
+            j->st = JS_TO_WINDOW; j->t = 0;
+            break;
+        case JS_TO_WINDOW:
+            if (distTo(c, j->wx, j->wz) < 12.0f || j->t > 9 * TPS) {
+                if (j->t > 9 * TPS) { j->stuck++; placeChr(c, j->wx, j->wy, j->wz); printf(P3 ": jumper %d slow to the opening - placed there\n", i); }
+                jumpBegin(j, i);
+                break;
+            }
+            if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && j->t % 30 < dt) runTo(c, j->wx, j->wz, SPEED_SPRINT);
+            if (j->t > 4 * TPS) { if (!j->assist++) printf(P3 ": jumper %d slow to the opening (%.1f off) - assist steps\n", i, distTo(c, j->wx, j->wz)); glideStep(c, j->wx, j->wz, 2.5f); }
+            break;
+        case JS_DONE:
+            if (getenv("GE_P3DBG") && (j->t % 60) < dt) {
+                extern void chraiGetPropRoomIds(PropRecord *self, s32 *roomids);
+                extern u8 getROOMID_isRendered(int roomID);
+                s32 rr[8], k;
+                chraiGetPropRoomIds(c->prop, rr);
+                printf(P3 ": dbg jumper %d pos %.0f %.0f %.0f ground %.0f fade %d hidden 0x%x flags 0x%x act %d rooms:", i, c->prop->pos.x, c->prop->pos.y, c->prop->pos.z, c->ground, (s32)c->fadealpha, (u32)c->hidden, (u32)c->chrflags, (s32)c->actiontype);
+                for (k = 0; k < 8 && rr[k] >= 0; k++) printf(" %d%s", rr[k], getROOMID_isRendered(rr[k]) ? "R" : "-");
+                printf("\n");
+            }
+            break;
+        case JS_AIR:
+            if (portArkFacendExitDone(c) || j->t > 4 * TPS) { if (j->t > 4 * TPS) j->stuck++; jumpLand(j, i); }
+            break;
+        default: break;
+        }
+    }
+}
+static s32 jumpersResolved(void)
+{
+    s32 i;
+    for (i = 0; i < Q.nJ; i++) if (Q.j[i].st != JS_DONE && Q.j[i].st != JS_DEAD) return 0;
+    return 1;
+}
+
+/* ------------------------------------------------------------------ Alec's counted hits on the landed jumpers */
+static void ownHit(s32 i, const char *why)
+{
+    P3Jumper *j = &Q.j[i];
+    ChrRecord *c = j->c, *a = alecC();
+    coord3d dir;
+    s32 lethal;
+    if (!liveChr(c)) return;
+    j->hits++; j->lastHitT = Q.fightT;
+    lethal = j->hits >= FACEND_P3_HITS;
+    dir.x = a ? c->prop->pos.x - a->prop->pos.x : 0.0f; dir.y = 0.0f; dir.z = a ? c->prop->pos.z - a->prop->pos.z : 1.0f;
+    c->chrflags &= ~CHRFLAG_INVINCIBLE;
+    if (lethal) { c->maxdamage = j->realMax; j->boosted = 0; c->damage = j->realMax; }
+    else if (!j->boosted) { j->realMax = c->maxdamage > 0.5f ? c->maxdamage : j->realMax; c->maxdamage = 1000.0f; j->boosted = 1; }
+    Q.inOwn = 1;
+    handles_shot_actors(c, HIT_CHEST, &dir, ITEM_AK47, 0);
+    Q.inOwn = 0;
+    printf(P3 ": Alec hit %d/%d on jumper %d (chr 0x%x)%s (%s)\n", j->hits, FACEND_P3_HITS, i, (u32)(u16)j->num, lethal ? " - lethal" : "", why);
+    if (lethal) Q.kills++;
+}
+void facend_p3_alec_fired(ChrRecord *shooter)
+{
+    s32 i = Q.fightIdx;
+    if (!Q.entered || !shooter || shooter != alecC()) return;
+    Q.alecRounds++;
+    if (Q.stage == P3S_VOLLEY && Q.alecRoundsLogged < 3) { Q.alecRoundsLogged++; printf(P3 ": Alec KF7 round %d at the glass (attack type 0x%x id %d)\n", Q.alecRounds, (u32)shooter->act_attack.attacktype, (s32)shooter->act_attack.entityid); }
+    if (i < 0 || i >= Q.nJ) return;
+    if (Q.stage != P3S_JUMP && Q.stage != P3S_FIGHT) return;
+    if ((shooter->act_attack.attacktype & TARGET_CHR) == 0 || (s32)(u16)shooter->act_attack.entityid != (s32)(u16)Q.j[i].num) return;
+    if (Q.j[i].hits > 0 && Q.fightT - Q.j[i].lastHitT < 10) return;
+    ownHit(i, "Alec's KF7 round");
+}
+void facend_p3_note_hit(ChrRecord *c, s32 byPlayer)
+{
+    s32 i;
+    P3Jumper *j;
+    if (!Q.entered || (i = jIdx(c)) < 0) return;
+    j = &Q.j[i];
+    if (byPlayer) { if (j->boosted) { c->maxdamage = j->realMax; j->boosted = 0; } return; }
+    if (Q.inOwn || !j->killTarget) return;
+    if (!j->boosted) { j->realMax = c->maxdamage > 0.5f ? c->maxdamage : j->realMax; c->maxdamage = 1000.0f; j->boosted = 1; }   /* a stray round: Alec's count decides */
+}
+static void alecFight(ChrRecord *a, s32 dt)
+{
+    s32 i = Q.fightIdx;
+    if (facend_gun_held(a) != FACEND_GUN_KF7) facend_gun_set(a, FACEND_GUN_KF7, 1, "package 3: Alec fights with the KF7 Soviet");
+    if (Q.kills >= FACEND_P3_ALEC_KILLS) { if (a->actiontype == ACT_ATTACK) standStill(a); faceGlass(a); return; }
+    if (i < 0 || i >= Q.nJ || Q.j[i].st != JS_DONE || !liveChr(Q.j[i].c)) {
+        s32 k;
+        if (i >= 0 && i < Q.nJ && Q.j[i].killTarget && Q.j[i].st == JS_DEAD && Q.j[i].hits < FACEND_P3_HITS) {
+            Q.killedByBond++; Q.j[i].killTarget = 0;
+        }
+        Q.fightIdx = -1;
+        for (k = 0; k < Q.nJ; k++) if (Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c)) { Q.fightIdx = k; break; }
+        if (Q.fightIdx < 0)   /* a target went to Bond: the next landed jumper takes his place, never more than the kill count */
+            for (k = 0; k < Q.nJ; k++) if (!Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c) && Q.kills < FACEND_P3_ALEC_KILLS) { Q.j[k].killTarget = 1; Q.fightIdx = k; break; }
+        if (Q.fightIdx < 0) { if (a->actiontype == ACT_ATTACK) standStill(a); faceGlass(a); return; }
+        Q.fightT = 0;
+        chrStopFiring(a);
+        actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)Q.j[Q.fightIdx].num);
+        printf(P3 ": Alec KF7 at jumper %d (chr 0x%x)\n", Q.fightIdx, (u32)(u16)Q.j[Q.fightIdx].num);
+        return;
+    }
+    Q.fightT += dt;
+    if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)Q.j[i].num) actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)Q.j[i].num);
+    if (Q.fightT - Q.j[i].lastHitT > 75 && Q.fightT > 75) ownHit(i, "no round landed in 1.25 s: forced");
+}
+
+/* ------------------------------------------------------------------ reset / enter / tick */
+void facend_p3_reset(void)
+{
+    memset(&Q, 0, sizeof Q);
+    Q.fightIdx = -1;
+    facend_decals_reset();
+}
+void facend_p3_enter(void)
+{
+    ChrRecord *a = alecC();
+    facend_p3_reset();
+    Q.entered = 1;
+    portArkFacendP3Begin("package 3: the glass room");
+    watchPanes();
+    if (a) {
+        a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
+        a->accuracyrating = 100;
+        setAi(a, kP3Sleep);
+        if (facend_gun_held(a) != FACEND_GUN_KF7) facend_gun_set(a, FACEND_GUN_KF7, 1, "package 3 start: the KF7 Soviet");
+    }
+    stage(P3S_SQUAD, "Ourumov's squad comes into the glass room");
+}
+static void ourumovSafe(void)
+{
+    ChrRecord *o = portArkFacendGlassChr(0);
+    if (liveChr(o)) o->chrflags |= CHRFLAG_INVINCIBLE;   /* package 4 needs him */
+}
+static void whatIfs(void)
+{
+    if (portArkFacendGlassBroken()) return;
+    if (Q.stage == P3S_SQUAD && ((portArkFacendPaneObj(1) && !paneUp(1)) || (portArkFacendPaneObj(2) && !paneUp(2)))) {   /* during the volley the squad's own rounds break them */
+        Q.whatIfGlass = 1;
+        printf(P3 ": What-If: pane %s broken before the squad's break - the break happens now\n", !paneUp(1) ? "311" : "312");
+        forceBreak(2, "What-If: Bond broke the glass first");
+        return;
+    }
+    if (portArkFacendGlassSpawned() > 0 && squadLive() == 0) {
+        Q.whatIfSquad = 1;
+        printf(P3 ": What-If: the whole squad is down before the break - break + handoff, no jump\n");
+        forceBreak(3, "What-If: the squad is down");
+    }
+}
+static void handoff(ChrRecord *a)
+{
+    if (Q.handoff) return;
+    Q.handoff = 1;
+    if (a) { chrStopFiring(a); standStill(a); }
+    if (!facend_set_phase(FACEND_PHASE_DOOR_BLAST_STORM, "package 3 done: the decoder-door blast")) {
+        Q.handoffRefused = 1;
+        printf(P3 ": handoff to package 4 (DOOR_BLAST_STORM) - not built yet: the finale holds here (Alec in cover, the survivors fight)\n");
+    }
+}
+void facend_p3_tick(s32 dt)
+{
+    ChrRecord *a = alecC();
+    if (!Q.entered) facend_p3_enter();
+    Q.stT += dt; Q.abT += dt;
+    watchPanes();
+    facend_decals_tick();
+    ourumovSafe();
+    if (a) alecCover(a, dt);
+    switch (Q.stage) {
+    case P3S_SQUAD:
+        whatIfs();
+        if (portArkFacendGlassBroken()) { stage(P3S_BROKEN, "glass down"); break; }
+        if (portArkFacendFireOn()) { Q.fireT = 0; stage(P3S_VOLLEY, "Fire!"); break; }
+        if (Q.stT > FACEND_P3_SQUAD_TIMEOUT) { printf(P3 ": the squad never got to Fire! in %d s - the break happens anyway\n", FACEND_P3_SQUAD_TIMEOUT / TPS); forceBreak(4, "squad timeout"); }
+        if (a && a->actiontype != ACT_STAND && a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS) standStill(a);
+        faceGlass(a);
+        break;
+    case P3S_VOLLEY:
+        Q.fireT += dt;
+        whatIfs();
+        if (portArkFacendGlassBroken()) { if (!Q.breakWhy) Q.breakWhy = 1; if (a) { chrStopFiring(a); standStill(a); } Q.burst = 0; stage(P3S_BROKEN, "glass down"); break; }
+        if (a) alecVolley(a, dt);
+        if (Q.fireT > FACEND_P3_FIRE_TIMEOUT) { printf(P3 ": volley ran %d s - the break happens now\n", FACEND_P3_FIRE_TIMEOUT / TPS); forceBreak(4, "volley timeout"); }
+        break;
+    case P3S_BROKEN:
+        if (!Q.line) { Q.line = 1; line(FACEND_LINE_P3_GLASS, "the glass is down"); }
+        pickJumpers();
+        if (!Q.nJ) { stage(P3S_HANDOFF, "nobody left to jump"); break; }
+        stage(P3S_JUMP, "through the openings");
+        break;
+    case P3S_JUMP:
+        tickJumpers(dt);
+        if (a) alecFight(a, dt);
+        if (jumpersResolved()) stage(P3S_FIGHT, "all jumpers down or landed");
+        else if (Q.stT > FACEND_P3_FIGHT_TIMEOUT) stage(P3S_HANDOFF, "jump timeout");
+        break;
+    case P3S_FIGHT:
+        tickJumpers(dt);
+        if (a) alecFight(a, dt);
+        if (Q.kills >= FACEND_P3_ALEC_KILLS || Q.fightIdx < 0 || Q.stT > FACEND_P3_FIGHT_TIMEOUT)
+            stage(P3S_HANDOFF, Q.kills >= FACEND_P3_ALEC_KILLS ? "Alec's kills done" : Q.fightIdx < 0 ? "no target left" : "fight timeout");
+        break;
+    case P3S_HANDOFF:
+        tickJumpers(dt);
+        handoff(a);
+        if (a && a->actiontype == ACT_ATTACK) standStill(a);
+        faceGlass(a);
+        break;
+    default: break;
+    }
+}
+
+/* ------------------------------------------------------------------ info / tests */
+void facend_p3_info(FacendP3Info *o)
+{
+    s32 i, k, shots = 0, hits = 0;
+    ChrRecord *a = alecC();
+    if (!o) return;
+    memset(o, 0, sizeof *o);
+    o->entered = Q.entered; o->stage = Q.stage; o->stT = Q.stT; o->fireOn = portArkFacendFireOn(); o->broken = portArkFacendGlassBroken(); o->breakWhy = Q.breakWhy;
+    o->squadSpawned = portArkFacendGlassSpawned(); o->squadLive = Q.entered ? squadLive() : 0; o->alecGun = a ? facend_gun_held(a) : 0; o->alecBursts = Q.bursts; o->alecRounds = Q.alecRounds;
+    portArkFacendAlecVolley(&shots, &hits); o->alecShots = shots; o->alecHits = hits;
+    for (k = 0; k < 3; k++) { ObjectRecord *p = portArkFacendPaneObj(k); o->holes[k] = p ? facend_decals_count(p->prop) : 0; }
+    o->holesCaptured = facend_decals_captured(); o->holesCapped = facend_decals_capped(); o->holesCleared = facend_decals_cleared(); o->holeAge = facend_decals_oldest_age();
+    o->jumpers = Q.nJ;
+    for (i = 0; i < Q.nJ; i++) {
+        P3Jumper *j = &Q.j[i];
+        if (j->st >= JS_AIR) o->jumpStarted++;
+        if (j->landed) o->jumpLanded++;
+        if (j->st == JS_DONE) o->jumpDone++;
+        o->jumpStuck += j->stuck; o->jumpAssist += j->assist;
+        o->landX[i] = j->lx; o->landY[i] = j->ly; o->landZ[i] = j->lz;
+        o->landRoom[i] = (j->c && j->c->chrnum == j->num && j->c->prop && j->c->prop->stan) ? (s32)j->c->prop->stan->room : -1;
+    }
+    o->alecKills = Q.kills; o->killedByBond = Q.killedByBond; o->handoff = Q.handoff; o->handoffRefused = Q.handoffRefused; o->line = Q.line;
+    for (i = 0; i < Q.nJ; i++) o->alecHitN += Q.j[i].hits;
+    o->whatIfGlass = Q.whatIfGlass; o->whatIfSquad = Q.whatIfSquad;
+}
+s32 facend_p3_test_bond_breaks(s32 k)
+{
+    ObjectRecord *o = portArkFacendPaneObj(k);
+    if (!o || !o->prop || (o->state & PROPSTATE_DESTROYED)) return 0;
+    printf(P3 ": TEST: Bond's round breaks pane %d\n", k == 1 ? 311 : k == 2 ? 312 : 293);
+    o->flags &= ~PROPFLAG_INVINCIBLE;
+    sub_GAME_7F04DCB4(o);
+    return 1;
+}
+s32 facend_p3_test_bond_kills_squad(void)
+{
+    s32 i, n = 0;
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+        ChrRecord *c = portArkFacendGlassChr(i);
+        coord3d dir;
+        if (!liveChr(c)) continue;
+        c->chrflags &= ~CHRFLAG_INVINCIBLE;
+        c->damage = c->maxdamage > 0.5f ? c->maxdamage : 4.0f;
+        dir.x = 0.0f; dir.y = 0.0f; dir.z = 1.0f;
+        if (g_CurrentPlayer && g_CurrentPlayer->prop) { dir.x = c->prop->pos.x - g_CurrentPlayer->prop->pos.x; dir.z = c->prop->pos.z - g_CurrentPlayer->prop->pos.z; }
+        handles_shot_actors(c, HIT_CHEST, &dir, ITEM_WPPK, 1);
+        n++;
+    }
+    printf(P3 ": TEST: Bond kills %d squad soldier(s)\n", n);
+    return n;
+}
