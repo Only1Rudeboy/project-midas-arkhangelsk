@@ -1,7 +1,7 @@
 /* Facility Finale: the film door decoder (Rudi t867u), runtime only. The new Door Decoder v3 world prop
  * (PchrdoordecoderZ -> Data/Models/chrdoordecoder[_hq].obj, live HQ/LQ through port_models.c) goes through the
  * decoder-door scene of package 2 as one visible object:
- *   SLOT61  Bond unlocks the decoder door 61/68 with the decoder: it sits in the door reader plate on the room-61
+ *   SLOT61  Bond applies the decoder to the door 61/68 (GM-17: at once, while ai_48's 3 s unlock still runs): it sits in the door reader plate on the room-61
  *           face (stock tex 684, the square plate left of the door, 34 x 35 stock), seated flush with its rear socket
  *   HAND    Alec pulls it out of the plate on his way in and carries it in his left hand (attached to the hand node)
  *   SLOT68  inside the bottling room he plugs it into the reader plate on the room-68 face: at that moment the door
@@ -32,6 +32,7 @@ typedef struct FacendDecInfo {
     f32 seatErr, faceDot, upDot;              /* plate states: socket centre to plate centre (auth), back axis . -n, top . up */
     s32 handNode;                             /* HAND: attached to Alec's model at his left-hand node (Switches[5]) */
     s32 takeT, plugT;                         /* ticks spent at the plate before take / plug */
+    s32 seat61T;                              /* GM-17: g_GlobalTimer when it went into the room-61 plate (-1 never) */
     s32 pflags, rooms[4], rbits, flags2, regen, onTicks;   /* + runtime bits, flags2, timetoregen, ticks seen on screen */                     /* plate states: the prop's flags (2 on screen) and its first rooms */
 } FacendDecInfo;
 

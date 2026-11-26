@@ -3222,6 +3222,25 @@ s32 portArkFacendP2KeepOpen(void)
     else if (d->openstate != DOORSTATE_OPENING) doorActivate(d, DOORSTATE_OPENING);
     return 1;
 }
+/* GM-17: is o the decoder door (or a door linked to it)? The decoder hook in gunfire.c asks before it seats it */
+s32 portArkFacendIsDecoderDoor(ObjectRecord *o)
+{
+    DoorRecord *d = decoderDoor(), *s;
+    s32 n = 0;
+    if (!d || !o) return 0;
+    s = d;
+    do { if ((ObjectRecord *)s == o) return 1; s = s->linkedDoor; } while (s && s != d && ++n < 8);
+    return 0;
+}
+/* GM-17: the dialogue before the seal runs with the door shut but not yet locked: Bond reopening it is undone
+ * (stock speed, no lock bit). Returns 1 while the door is fully shut. */
+s32 portArkFacendP2HoldShut(void)
+{
+    DoorRecord *d = decoderDoor();
+    if (!d || S.phase >= PORT_ARK_FE_SEALED) return 0;
+    if (d->openstate == DOORSTATE_OPENING || (d->openstate != DOORSTATE_CLOSING && d->openPosition > 0.001f)) doorActivate(d, DOORSTATE_CLOSING);
+    return d->openPosition <= 0.001f;
+}
 /* t867u: both inside - the door only closes (not locked); the seal comes when Alec plugs the decoder in */
 s32 portArkFacendP2CloseDoor(const char *why)
 {

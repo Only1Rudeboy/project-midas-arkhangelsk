@@ -56,6 +56,7 @@ extern void setsubroty(Model *model, f32 angle);
 extern void setsuboffset(Model *model, coord3d *offset);
 extern s32 plot_course_for_actor(ChrRecord *self, coord3d *arg1, StandTile *stan, SPEED speed);
 extern void chrStopFiring(ChrRecord *self);
+extern void sub_GAME_7F024CF8(ChrRecord *self, coord3d *pos);   /* chraction.c: ACT_RUNPOS, straight to a point, no waypoints */
 extern f32 portArkFacendDoorOpenPos(void);
 extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f32 *halfW, f32 *floorIn, f32 *floorOut, s32 *roomIn, s32 *roomOut);
 extern s32 portArkFacendDoorLocked(void);
@@ -64,6 +65,9 @@ extern s32 portArkFacendP2Seal(const char *why);
 extern void portArkFacendP2Alarm(const char *why);
 extern s32 portArkFacendP2KeepOpen(void);
 extern s32 portArkFacendP2CloseDoor(const char *why);
+extern s32 portArkFacendP2HoldShut(void);
+extern s32 portArkFacendIsDecoderDoor(ObjectRecord *o);
+#include "game/bondview.h"   /* the top message window (talk lines replace each other at once) */
 
 #define P2 "ark: facend: p2"
 #define TPS 60
@@ -147,6 +151,8 @@ static struct {
     s32 fireIdx, fireT, door69Opened, cover, coverTicks, line, ambushT, timeoutKill;
     s32 inOwn;
     s32 decGrab, decT;   /* t867u: Alec takes the decoder out of the room-61 plate (1 to the plate, 2 at it, 3 in hand) */
+    s32 decApplied, decAppliedT;   /* GM-17: Bond applied the decoder (gunfire.c hook) - seated at once, g_GlobalTimer */
+    s32 settle, talk, talkT, talkN, talkAt[FACEND_P2_TALK_N], plugT, fateTick, plugTick, doorShutT, plugAge, spotOk, toLeg; f32 spotX, spotZ, spotShift, spotErr, faceErr;   /* GM-17 */
     s32 pickup, pickT, pickCollected, pickGun, pickAssist, glassAsk; f32 pickX, pickZ;
     s32 frameOk; f32 dcx, dcz, dnx, dnz;
     DoorRecord *door69;
@@ -212,6 +218,26 @@ static void standStill(ChrRecord *c)
     chrStopFiring(c);
     if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 12.0f);
 }
+/* GM-17: straight across the catwalk to (x, z) - the waypoint nav (GOPOS) routed him down the stairs and back */
+static s32 straightTo(ChrRecord *c, f32 x, f32 z)
+{
+    f32 fy = 0.0f; coord3d to;
+    if (!facend_chr_live(c) || !tileAt(x, P2_BALC_FLOOR, z, &fy)) return 0;
+    to.x = x * sc(); to.y = fy; to.z = z * sc();
+    sub_GAME_7F024CF8(c, &to);
+    c->act_runpos.neardist = 1.5f * sc();   /* the stock 30 world units would stop him 7 auth short of the plate */
+    return 1;
+}
+/* GM-17: a settle step that stays on the catwalk (probed from the upper floor, never the hall floor below it) */
+static s32 catGlide(ChrRecord *c, f32 x, f32 z, f32 step)
+{
+    f32 ax, ay, az, dx, dz, d;
+    if (!facend_chr_live(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    dx = x - ax; dz = z - az; d = sqrtf(dx * dx + dz * dz);
+    if (d <= step) return placeChr(c, x, P2_BALC_FLOOR, z);
+    return placeChr(c, ax + dx / d * step, P2_BALC_FLOOR, az + dz / d * step);
+}
 static ChrRecord *alecC(void) { return facend_role_chr(FACEND_ROLE_ALEC); }
 static void stage(s32 st, const char *why)
 {
@@ -252,6 +278,27 @@ static void line(const char *l, const char *why)
 {
     hudmsgTopShow((char *)l);
     printf(P2 ": line (%s): %s", why, l);
+}
+/* GM-17: a talk line shows at once, replacing what is on screen (the stock window would hold the old line
+ * one more second and then show it late), stays 4 s unless the next one replaces it */
+static void talkLine(s32 k, const char *why)
+{
+    static const char *const kTalk[FACEND_P2_TALK_N] = {
+        FACEND_LINE_TOO_EASY, FACEND_LINE_HALF_LUCK, FACEND_LINE_OTHER_HALF, FACEND_LINE_FATE, FACEND_LINE_SET_TIMER, FACEND_LINE_SIX_OK };
+    if (k < 0 || k >= FACEND_P2_TALK_N || P.talkN != k) return;
+    display_upper_text_window = 0;
+    upper_text_window_timer = -1;
+    hudmsgTopShow((char *)kTalk[k]);
+    P.talkAt[k] = g_GlobalTimer;   /* the spec checks the order and the gaps */
+    P.talkN = k + 1;
+    printf(P2 ": talk %d/%d (%s, t %d): %s", k + 1, FACEND_P2_TALK_N, why, g_GlobalTimer, kTalk[k]);
+}
+/* the two lines while Alec sprints off, counted from the plug (shared by the seal and the ambush tick) */
+static void sprintTalk(void)
+{
+    if (!P.placed) return;
+    if (P.talkN == 4 && P.plugAge >= FACEND_P2_TALK_SET_T) talkLine(4, "Alec sprints off down the stairs");
+    if (P.talkN == 5 && P.plugAge >= FACEND_P2_TALK_SIX_T) talkLine(5, "Bond answers");
 }
 
 /* ------------------------------------------------------------------ guards: binding, the nearsighted watch, damage */
@@ -568,6 +615,21 @@ void facend_p2_tick_any(s32 dt)
 }
 
 /* ------------------------------------------------------------------ WAIT_DECODER tail: in through the decoder door */
+/* GM-17 (t886u): gunfire.c, the moment Bond applies a gadget to an object (the stock ACTIVATED bit ai_48 waits for).
+ * The decoder on the decoder door sits in the room-61 plate at once - while ai_48's 3 s unlock still runs - not
+ * only when the door starts to open. Bond on the bottling side (the What-If) gets none: Alec carries his own. */
+void portArkFinDecoderApplied(ObjectRecord *obj, s32 item)
+{
+    if (item != ITEM_DOORDECODER || !P.armed || P.doorSeen || !obj) return;
+    if (facend_phase() > FACEND_PHASE_WAIT_DECODER || !portArkFacendIsDecoderDoor(obj)) return;
+    doorFrame();
+    if (P.frameOk && bondInside()) { printf(P2 ": decoder applied from the bottling side - no room-61 plate decoder\n"); return; }
+    if (facend_dec_state() == FACEND_DEC_SLOT61) return;
+    if (facend_dec_plug_outside("Bond applied the decoder: in the room-61 plate while the door unlocks")) {
+        P.decApplied = 1; P.decAppliedT = g_GlobalTimer;
+        printf(P2 ": decoder applied to the door at t %d (door %.2f open) - seated in the room-61 plate at once\n", g_GlobalTimer, portArkFacendDoorOpenPos());
+    }
+}
 s32 facend_p2_wait_tick(ChrRecord *a, s32 dt)
 {
     if (!P.armed || !a) return 0;
@@ -582,7 +644,7 @@ s32 facend_p2_wait_tick(ChrRecord *a, s32 dt)
         standStill(a);
         /* t867u: Bond's decoder sits visibly in the room-61 reader plate; Alec pulls it out on his way in. The What-If
          * (Bond already inside, Alec opens it from his side) has no plate decoder: Alec carries his own in. */
-        if (!P.doorAssist && facend_dec_plug_outside("Bond unlocked the decoder door")) {
+        if (!P.doorAssist && (facend_dec_state() == FACEND_DEC_SLOT61 || facend_dec_plug_outside("the decoder door opens (no apply seen)"))) {
             f32 gx, gz; facend_dec_spot(0, &gx, &gz, NULL, NULL);
             P.decGrab = 1; P.decT = 0;
             runTo(a, gx, gz, SPEED_RUN);
@@ -663,6 +725,34 @@ static s32 leg(ChrRecord *a, f32 x, f32 z, f32 arrive, s32 limit, s32 dt)
     }
     return 0;
 }
+/* GM-17: where Alec stands for the right-side (room-68) plate. Straight in front of it (FACEND_DEC_REACH out) is
+ * past the catwalk edge (the plate sits on the wall beside the door, the catwalk only spans the doorway): the spot
+ * slides along the wall toward the doorway until it has catwalk floor under it (within 8 auth of the floor at the
+ * top of the stairs), then 2 auth further in so his collision radius stays on it. */
+static void insideSpot(void)
+{
+    f32 gx, gz, fx, fz, fy = 0.0f, cy = 0.0f, ux, l, k, s = sc();
+    if (P.spotOk) return;
+    facend_dec_spot(1, &gx, &gz, &fx, &fz);
+    P.spotX = gx; P.spotZ = gz; P.spotShift = 0.0f;
+    if (!tileAt(P2_IN_X, P2_BALC_FLOOR, P2_IN_Z, &cy)) { P.spotOk = 1; printf(P2 ": room-68 plate spot: no catwalk probe, straight in front\n"); return; }
+    ux = P.dcx - fx; l = fabsf(ux); if (l > 0.01f) ux /= l; else ux = 1.0f;   /* along the wall toward the doorway */
+    {   f32 best = 1e9f, nz = (gz - fz) > 0.0f ? 1.0f : -1.0f, e;   /* nz: away from the wall, into the room */
+        for (e = 0.0f; e <= 8.0f; e += 2.0f)
+            for (k = 0.0f; k <= 24.0f; k += 1.0f) {
+                f32 x = gx + ux * k, z = gz + nz * e;
+                StandTile *t = tileAt(x, P2_BALC_FLOOR, z, &fy);
+                if (t && fabsf(fy / s - cy / s) < 8.0f && k + e < best) {
+                    best = k + e;
+                    P.spotX = gx + ux * (k > 0.0f ? k + 2.0f : 0.0f);
+                    P.spotZ = gz + nz * (e > 0.0f ? e + 2.0f : 0.0f);
+                    P.spotShift = (k > 0.0f ? k + 2.0f : 0.0f) + (e > 0.0f ? e + 2.0f : 0.0f);
+                }
+            }
+    }
+    P.spotOk = 1;
+    printf(P2 ": room-68 plate spot %.1f %.1f (plate %.1f %.1f, shifted %.1f off straight-in-front for catwalk floor)\n", P.spotX, P.spotZ, fx, fz, P.spotShift);
+}
 void facend_p2_enter_seal(void)
 {
     ChrRecord *a = alecC();
@@ -671,39 +761,81 @@ void facend_p2_enter_seal(void)
     portArkFacendP2CloseDoor("package 2: Bond and Alec inside");
     if (!a) { portArkFacendP2Seal("package 2: no alec"); stage(PS_TRIG, "no alec"); return; }
     if (facend_dec_state() != FACEND_DEC_HAND) facend_dec_alec_take(a, "inside without the decoder in hand");
-    facend_dec_spot(1, &gx, &gz, NULL, NULL);
-    runTo(a, gx, gz, SPEED_WALK);
-    stage(PS_TO_PLACE, "the door closes behind them");
+    insideSpot(); gx = P.spotX; gz = P.spotZ; (void)gx; (void)gz;
+    P.toLeg = 0;
+    P.settle = 0; P.talk = 0; P.talkT = 0; P.talkN = 0; P.doorShutT = 0; P.fateTick = P.plugTick = 0;
+    if (!straightTo(a, P.spotX, P.spotZ)) runTo(a, P.spotX, P.spotZ, SPEED_WALK);
+    stage(PS_TO_PLACE, "the door closes behind them: to the right-side (room-68) plate");
 }
 void facend_p2_tick_seal(s32 dt)
 {
     ChrRecord *a = alecC();
     f32 tx = AUTHX(FACEND_P2_TRIG_STOCK_X), tz = AUTHZ(FACEND_P2_TRIG_STOCK_Z);
     P.stT += dt;
-    if (P.placed) P.sprintTicks += dt;
+    if (P.placed) { P.sprintTicks += dt; P.plugAge += dt; }
     if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
     if (!a) { P.trigger = 1; P.trigForced = 1; facend_set_phase(FACEND_PHASE_BALCONY_AMBUSH, "alec lost: ambush anyway"); return; }
     switch (P.stage) {
-    case PS_TO_PLACE: {
-        f32 gx, gz, fx, fz;
-        facend_dec_spot(1, &gx, &gz, &fx, &fz);
-        if (distTo(a, gx, gz) < 6.0f || P.stT > 3 * TPS) { standStill(a); faceXZ(a, fx, fz); stage(PS_PLACE, P.stT > 3 * TPS ? "at the room-68 plate (timeout)" : "at the room-68 plate"); }
-        else if (a->actiontype != ACT_GOPOS && (P.repath += dt) > 30) { P.repath = 0; runTo(a, gx, gz, SPEED_WALK); }
-        break; }
-    case PS_PLACE: {
-        f32 fx, fz;
-        facend_dec_spot(1, NULL, NULL, &fx, &fz);
-        faceXZ(a, fx, fz);
-        if (P.stT == dt || P.stT <= 1) printf(P2 ": Alec plugs the door decoder into the reader plate on the bottling-room side\n");
-        if (!P.placed && P.stT >= 36) {   /* t867u: decoder in -> the door locks, the alarm and the beat loop start, same tick */
-            facend_dec_note_ticks(-1, P.stT);
-            facend_dec_alec_plug(a, "the bottling-room plate");
-            P.placed = 1;
-            portArkFacendP2Seal("package 2: Alec plugged the decoder in");
-            if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
-            if (!P.alarm) { P.alarm = 1; portArkFacendP2Alarm("decoder plugged in: bottling room sealed (package 2)"); }
+    case PS_TO_PLACE: {   /* GM-17: right in front of the right-side plate, facing it, before anyone talks */
+        f32 gx, gz, fx, fz, d;
+        facend_dec_spot(1, NULL, NULL, &fx, &fz); insideSpot(); gx = P.spotX; gz = P.spotZ;
+        portArkFacendP2HoldShut();
+        d = distTo(a, gx, gz);
+        if (P.stT % 60 < dt) { f32 ax, ay, az; authOf(a, &ax, &ay, &az); printf(P2 ": to the room-68 plate t %d leg %d: %.2f off at %.1f %.1f %.1f, act %d\n", P.stT, P.toLeg, d, ax, ay, az, a->actiontype); }
+        if ((d > 3.0f || a->actiontype == ACT_RUNPOS) && P.stT <= 4 * TPS) {   /* straight strides across the catwalk, re-aimed if he stops short */
+            if (a->actiontype != ACT_RUNPOS && a->actiontype != ACT_GOPOS && (P.repath += dt) > 20) { P.repath = 0; P.toLeg++; if (!straightTo(a, gx, gz)) runTo(a, gx, gz, SPEED_WALK); }
+            break;
         }
-        if (P.placed && P.stT >= 36 + 24) {
+        /* the last steps: a slow glide onto the spot (walk speed and below), never a jump */
+        if (d > FACEND_P2_SPOT_TOL) {
+            if (!P.settle) { standStill(a); printf(P2 ": Alec %.2f from the room-68 plate spot%s - settles onto it\n", d, P.stT > 4 * TPS ? " (walk timeout)" : ""); }
+            P.settle++; P.sprintAssist += (d > 3.0f);
+            catGlide(a, gx, gz, d > 3.0f ? 1.0f : 0.4f);
+            if (P.settle < 6 * TPS) break;
+            printf(P2 ": Alec could not settle on the plate spot (%.2f off) - placed\n", distTo(a, gx, gz));
+            placeChr(a, gx, P2_BALC_FLOOR, gz);
+        }
+        standStill(a); faceXZ(a, fx, fz);
+        stage(PS_PLACE, "at the right-side (room-68) plate, the decoder in his hand");
+        break; }
+    case PS_PLACE: {   /* GM-17: the talk, then he plugs it in on "Fate." */
+        f32 gx, gz, fx, fz;
+        facend_dec_spot(1, NULL, NULL, &fx, &fz); gx = P.spotX; gz = P.spotZ;
+        if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
+        if (distTo(a, gx, gz) > FACEND_P2_SPOT_TOL) catGlide(a, gx, gz, 0.5f);   /* bumped: back onto the spot */
+        faceXZ(a, fx, fz);
+        if (!P.placed) {
+            s32 shut = portArkFacendP2HoldShut();
+            if (!P.talk) {
+                P.doorShutT += dt;
+                if (!shut && P.doorShutT < 150) break;   /* the door finishes closing first (2.5 s at most) */
+                P.talk = 1; P.talkT = 0;
+                {   f32 ax, ay, az, h, want, e;
+                    authOf(a, &ax, &ay, &az);
+                    P.spotErr = distTo(a, gx, gz);
+                    h = a->model ? getsubroty(a->model) : 0.0f; want = atan2f(fx - ax, fz - az);
+                    e = h - want; while (e > 3.14159265f) e -= 6.2831853f; while (e < -3.14159265f) e += 6.2831853f;
+                    P.faceErr = fabsf(e) * 57.29578f;
+                    printf(P2 ": talk starts: door %s (%d ticks), Alec %.2f from the plate spot, %.1f deg off the plate, decoder %s, bond in %d\n",
+                           shut ? "shut" : "not fully shut", P.doorShutT, P.spotErr, P.faceErr, facend_dec_state_name(facend_dec_state()), bondInside()); }
+                talkLine(0, "the door is shut, Alec at the plate");
+            } else P.talkT += dt;
+            if (P.talkN == 1 && P.talkT >= FACEND_P2_TALK_LUCK_T) talkLine(1, "Alec, to the plate");
+            if (P.talkN == 2 && P.talkT >= FACEND_P2_TALK_HALF_T) talkLine(2, "Bond");
+            if (P.talkT >= FACEND_P2_TALK_REACH_T && !P.plugT) { P.plugT = 1; printf(P2 ": Alec plugs the door decoder into the right-side reader plate (bottling-room side)\n"); }
+            if (P.talkN == 3 && P.talkT >= FACEND_P2_TALK_FATE_T) {   /* decoder in -> "Fate." + lock + alarm + beat, same tick */
+                facend_dec_note_ticks(-1, P.talkT - FACEND_P2_TALK_REACH_T);
+                facend_dec_alec_plug(a, "the right-side (room-68) plate, on \"Fate.\"");
+                P.placed = 1; P.sprintTicks = 0; P.plugAge = 0;
+                talkLine(3, "plugged in");
+                P.plugTick = P.fateTick = g_GlobalTimer;
+                portArkFacendP2Seal("package 2: Alec plugged the decoder in");
+                if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
+                if (!P.alarm) { P.alarm = 1; portArkFacendP2Alarm("decoder plugged in: bottling room sealed (package 2)"); }
+            }
+            break;
+        }
+        if (P.sprintTicks >= FACEND_P2_TALK_RUN_T) {
             runTo(a, P2_LAND_X, P2_LAND_Z, SPEED_SPRINT);
             stage(PS_LAND, P.sealed ? "decoder in, sealed: sprint" : "decoder in (door not reported locked yet): sprint");
         }
@@ -729,6 +861,7 @@ void facend_p2_tick_seal(s32 dt)
         break; }
     default: break;
     }
+    sprintTalk();
     if (P.stT % 60 < dt && P.stage >= PS_LAND) { f32 ax, ay, az; authOf(a, &ax, &ay, &az); printf(P2 ": sprint t %d: alec %s at %.1f %.1f %.1f room %d act %d\n", P.sprintTicks, kStage[P.stage], ax, ay, az, a->prop->stan ? (s32)a->prop->stan->room : -1, a->actiontype); }
 }
 
@@ -822,6 +955,7 @@ void facend_p2_tick_ambush(s32 dt)
     ChrRecord *a = alecC();
     s32 i;
     P.stT += dt; P.ambushT += dt;
+    if (P.placed && P.talkN < FACEND_P2_TALK_N) { P.plugAge += dt; sprintTalk(); }   /* GM-17: the reply even if Alec reached the circle first */
     if ((P.g[0].out && !P.g[0].arrived && gLive(0)) || (P.g[1].out && !P.g[1].arrived && gLive(1))) holdDoor69();
     for (i = 0; i < 2; i++) {   /* the guards: out, to their spots, then fight */
         P2Guard *g = &P.g[i];
@@ -954,5 +1088,8 @@ void facend_p2_info(FacendP2Info *o)
     o->pickup = P.pickup; o->pickCollected = P.pickCollected; o->pickGun = P.pickGun; o->pickAssist = P.pickAssist; o->pickX = P.pickX; o->pickZ = P.pickZ; o->alecGun = a ? facend_gun_held(a) : 0;
     o->door69 = P.door69Opened; o->cover = P.cover; o->coverTicks = P.coverTicks; o->line = P.line; o->ambushTicks = P.ambushT;
     o->trigX = AUTHX(FACEND_P2_TRIG_STOCK_X); o->trigZ = AUTHZ(FACEND_P2_TRIG_STOCK_Z); o->coverX = P2_COVER_X; o->coverZ = P2_COVER_Z; o->alecRoom = -1;
+    o->decApplied = P.decApplied; o->decAppliedT = P.decAppliedT; o->talkN = P.talkN;
+    for (i = 0; i < FACEND_P2_TALK_N; i++) o->talkAt[i] = P.talkAt[i];
+    o->fateTick = P.fateTick; o->plugTick = P.plugTick; o->settle = P.settle; o->talkWaitShut = P.doorShutT; o->spotErr = P.spotErr; o->faceErr = P.faceErr;
     if (a) { authOf(a, &o->alecX, &o->alecY, &o->alecZ); o->alecRoom = a->prop->stan ? (s32)a->prop->stan->room : -1; o->coverDist = distTo(a, P2_COVER_X, P2_COVER_Z); }
 }

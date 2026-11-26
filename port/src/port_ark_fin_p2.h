@@ -46,6 +46,26 @@ struct ChrRecord;
 #define FACEND_LINE_P2_QUICK  "Trevelyan: You are quick, James, respect!\n"
 #define FACEND_LINE_P2_NICE   "Trevelyan: Nice shot, James.\n"
 
+/* GM-17 (Rudi t879u / t886u / t887u): the bottling-room talk, English in-game text as Rudi gave it. Lines 1-3
+ * once the door is shut and Alec stands at the right-side (room-68) plate with the decoder in his hand; line 4
+ * on the very tick he plugs it in (seal + alarm + beat); 5 and 6 while he sprints off down the stairs.
+ * Times in ticks (60 Hz): 1-4 from the talk start, 5-6 from the plug. */
+#define FACEND_P2_TALK_N        6
+#define FACEND_LINE_TOO_EASY    "Bond: It's too easy, Alec.\n"
+#define FACEND_LINE_HALF_LUCK   "Trevelyan: Half of everything is luck, James.\n"
+#define FACEND_LINE_OTHER_HALF  "Bond: And the other half?\n"
+#define FACEND_LINE_FATE        "Trevelyan: Fate.\n"
+#define FACEND_LINE_SET_TIMER   "Trevelyan: Set timer to six minutes.\n"
+#define FACEND_LINE_SIX_OK      "Bond: Six minutes, okay.\n"
+#define FACEND_P2_TALK_LUCK_T   165     /* 2.75 s after "too easy" */
+#define FACEND_P2_TALK_HALF_T   345     /* 3.0 s for the longer line */
+#define FACEND_P2_TALK_REACH_T  435     /* 1.5 s: Alec lifts the decoder to the plate */
+#define FACEND_P2_TALK_FATE_T   470     /* plugged in: "Fate." + seal + alarm + beat, same tick */
+#define FACEND_P2_TALK_RUN_T    24      /* from the plug: he lets go and sprints */
+#define FACEND_P2_TALK_SET_T    30      /* from the plug: first strides toward the stairs */
+#define FACEND_P2_TALK_SIX_T    180     /* from the plug: Bond answers 2.5 s later */
+#define FACEND_P2_SPOT_TOL      0.75f   /* Alec stands this close (auth) to his spot in front of the plate */
+
 void facend_p2_reset(void);
 void facend_p2_arm(void);                         /* ark_finale: bind + blind the room-65 guards, take over the legacy seal */
 s32  facend_p2_wait_tick(struct ChrRecord *alec, s32 dt);   /* WAIT_DECODER, from the package-1 tick: 1 = package 2 drives Alec */
@@ -68,6 +88,11 @@ typedef struct FacendP2Info {
     s32 door69, cover, coverTicks, line, ambushTicks;
     s32 pickup, pickCollected, pickGun, pickAssist, alecGun; f32 pickX, pickZ;   /* the KF7 pickup at guard 2's body */
     f32 alecX, alecY, alecZ, trigX, trigZ, coverX, coverZ, coverDist; s32 alecRoom;
+    /* GM-17 */
+    s32 decApplied, decAppliedT;               /* Bond applied the decoder to the door (g_GlobalTimer), seated at once */
+    s32 talkN, talkAt[FACEND_P2_TALK_N];       /* talk lines shown (g_GlobalTimer of each) */
+    s32 fateTick, plugTick, settle, talkWaitShut; /* "Fate." and the plug (g_GlobalTimer), settle steps, ticks waited for the door */
+    f32 spotErr, faceErr;                      /* at the talk start: Alec to his plate spot (auth), heading off the plate (deg) */
 } FacendP2Info;
 void facend_p2_info(FacendP2Info *o);
 const char *facend_p2_stage_name(s32 st);

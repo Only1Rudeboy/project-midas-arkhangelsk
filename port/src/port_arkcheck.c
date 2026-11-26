@@ -112,7 +112,8 @@ static struct {
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
     f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
     s32 fin59, f59Leg, f59Reset0;
-    s32 findec, decPh, decPhT; f32 decPh6[6]; char decPhName[40];   /* GM-11 GE_ARK_FINDEC: decoder photo stops in the finp2 flow */
+    s32 findec, decPh, decPhT; f32 decPh6[6], decRet[4]; char decPhName[40];   /* GM-11 GE_ARK_FINDEC: decoder photo stops in the finp2 flow */
+    s32 p2DecApp, p2TalkDone;   /* GM-17: decoder apply seen this leg, the talk checked */
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
@@ -2250,6 +2251,30 @@ static void finp1Spec(void)
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_decals.h"
 #include "port_ark_fin_dec.h"
+extern s32 g_GlobalTimer;
+/* GM-17: the bottling-room talk (Rudi t887u). part 0 at the plug: lines 1-4 in order, natural gaps, "Fate." on the
+ * plug tick, Alec right in front of the right-side plate facing it; part 1 after the sprint start: lines 5 and 6 */
+static void p2TalkCheck(const FacendP2Info *r, s32 part)
+{
+    static const s32 lo[FACEND_P2_TALK_N] = { 0, 120, 120, 90, 15, 120 }, hi[FACEND_P2_TALK_N] = { 0, 240, 240, 200, 90, 240 };
+    s32 k, from = part ? 4 : 1, to = part ? FACEND_P2_TALK_N : 4;
+    lg("finp2: leg %d: talk part %d: %d/%d lines, at %d %d %d %d %d %d, fate %d plug %d, spot err %.2f face err %.1f deg, settle %d, door wait %d", K.p2Leg + 1, part, r->talkN, FACEND_P2_TALK_N,
+       r->talkAt[0], r->talkAt[1], r->talkAt[2], r->talkAt[3], r->talkAt[4], r->talkAt[5], r->fateTick, r->plugTick, r->spotErr, r->faceErr, r->settle, r->talkWaitShut);
+    if (part) K.p2TalkDone = 1;
+    if (r->talkN < to) { issue("finp2: talk: only %d of the lines up to %d shown", r->talkN, to); return; }
+    for (k = from; k < to; k++) {
+        s32 g = r->talkAt[k] - r->talkAt[k - 1];
+        if (g < lo[k] || g > hi[k]) issue("finp2: talk: line %d came %d ticks after line %d, want %d..%d", k + 1, g, k, lo[k], hi[k]);
+    }
+    if (!part) {
+        FacendDecInfo dd; facend_dec_info(&dd);
+        if (r->fateTick != r->plugTick || r->talkAt[3] != r->plugTick) issue("finp2: talk: \"Fate.\" at %d, the plug at %d - want the same tick", r->talkAt[3], r->plugTick);
+        if (dd.state != FACEND_DEC_SLOT68) issue("finp2: talk: decoder %s on \"Fate.\", want in the room-68 plate", facend_dec_state_name(dd.state));
+        if (r->spotErr > FACEND_P2_SPOT_TOL + 0.05f) issue("finp2: talk: Alec %.2f from his spot in front of the right-side plate", r->spotErr);
+        if (r->faceErr > 10.0f) issue("finp2: talk: Alec %.1f deg off facing the right-side plate", r->faceErr);
+        if (r->talkWaitShut >= 150) issue("finp2: talk: started with the door not shut (%d ticks)", r->talkWaitShut);
+    }
+}
 static void p2Mark(s32 k, const char *what) { K.p2Mark[k] = K.total - K.p2T0; lg("finp2: leg %d: %s at %.2f s", K.p2Leg + 1, what, K.p2Mark[k] / (f32)TPS); }
 /* ---- package 3 (GE_ARK_FINP3): the glass room 62, after the finp2 flow. Leg 1 normal, leg 2 What-If (Bond breaks
  * pane 311 before Fire!, then Bond kills the squad while they jump), leg 3 What-If (Bond kills the squad before the
@@ -2367,7 +2392,7 @@ static void finp3Cases(FacendP2Info *r)
         set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
-        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p3Placed = 0;
+        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p2DecApp = 0; K.p2TalkDone = 0; K.p3Placed = 0;
         K.p2Leg++; K.rstLeg++; K.rstCalls = 0;
         next(P_RSTWAIT);
         return;
@@ -2613,7 +2638,7 @@ static void finp4Cases(void)
         set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
-        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p3Placed = 0;
+        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p2DecApp = 0; K.p2TalkDone = 0; K.p3Placed = 0;
         K.p2Leg = 2; K.rstLeg++; K.rstCalls = 0;   /* leg 3: the finp3 squad-wipe leg + the package-4 What-Ifs */
         next(P_RSTWAIT);
         return;
@@ -2637,6 +2662,7 @@ static s32 decPhotoTick(void)
     K.decPhT++;
     if (K.decPh == 1) {   /* the catwalk / corridor floor, not the bottling floor below */
         f32 fl = 0;
+        bondAuth(K.decRet); K.decRet[3] = g_CurrentPlayer->vv_theta;   /* GM-17: back here after the shot (the photo has no side effect on the walk) */
         if (!placeAt(K.decPh6[0], ARK_FY + 40.0f, K.decPh6[1], &fl) || fl < ARK_FY - 30.0f) issue("findec: no floor for the photo spot %.0f %.0f (%s, floor %.1f)", K.decPh6[0], K.decPh6[1], K.decPhName, fl);
         K.decPh = 2;
     }
@@ -2644,7 +2670,9 @@ static s32 decPhotoTick(void)
     g_CurrentPlayer->speedtheta = 0.0f; g_CurrentPlayer->speedverta = 0.0f;
     if (K.decPh == 2 && K.decPhT >= 8 && !shotBusy()) { shot(K.decPhName); K.decPh = 3; return 1; }
     if (K.decPh == 3 && !shotBusy()) { FacendDecInfo d; facend_dec_info(&d); lg("findec: photo %s: decoder %s prop flags 0x%x rbits 0x%x flags2 0x%x regen %d, on screen %d ticks", K.decPhName, facend_dec_state_name(d.state), d.pflags, d.rbits, d.flags2, d.regen, d.onTicks);
-        lg("findec: photo %s from %.0f %.0f at %.1f %.1f %.1f", K.decPhName, K.decPh6[0], K.decPh6[1], K.decPh6[2], K.decPh6[3], K.decPh6[4]); K.decPh = 0; return 0; }
+        lg("findec: photo %s from %.0f %.0f at %.1f %.1f %.1f", K.decPhName, K.decPh6[0], K.decPh6[1], K.decPh6[2], K.decPh6[3], K.decPh6[4]); K.decPh = 0;
+        placeAt(K.decRet[0], K.decRet[1] + 40.0f, K.decRet[2], NULL); g_CurrentPlayer->vv_theta = K.decRet[3];
+        return 0; }
     if (K.decPhT > 4 * TPS) { issue("findec: photo %s stuck", K.decPhName); K.decPh = 0; }
     return 1;
 }
@@ -2838,7 +2866,20 @@ static void finp2Spec(void)
         return;
     case 6:   /* Z: the stock decoder opens the door */
         g_PortTrainFire = K.t >= 10 && (K.t - 10) % 240 < 12;
-        if (portArkFacendDoorOpenPos() > 0.05f) { g_PortTrainFire = 0; p2Mark(2, "decoder door opening"); K.sub = 7; K.t = 0; K.p2Calls0 = r.calls; return; }
+        if (r.decApplied && !K.p2DecApp) {   /* GM-17: seated in the room-61 plate the moment Bond applied it, the door still shut */
+            FacendDecInfo dd; facend_dec_info(&dd); K.p2DecApp = 1;
+            lg("finp2: leg %d: decoder applied at t %d: state %s, objs %d alive %d, door %.2f open", K.p2Leg + 1, r.decAppliedT, facend_dec_state_name(dd.state), dd.objs, dd.alive, portArkFacendDoorOpenPos());
+            if (dd.state != FACEND_DEC_SLOT61 || dd.objs != 1 || !dd.alive) issue("finp2: decoder applied but not seated in the room-61 plate (state %s, objs %d, alive %d)", facend_dec_state_name(dd.state), dd.objs, dd.alive);
+            if (portArkFacendDoorOpenPos() > 0.05f) issue("finp2: the decoder only showed with the door already open (%.2f)", portArkFacendDoorOpenPos());
+        }
+        if (portArkFacendDoorOpenPos() > 0.05f) {
+            FacendDecInfo dd; facend_dec_info(&dd);
+            g_PortTrainFire = 0; p2Mark(2, "decoder door opening");
+            lg("finp2: leg %d: door opening: decoder %s, seated %d ticks before the door moved (applied hook %d)", K.p2Leg + 1, facend_dec_state_name(dd.state), dd.seat61T >= 0 ? g_GlobalTimer - dd.seat61T : -1, r.decApplied);
+            if (!r.decApplied) issue("finp2: the decoder apply was not seen (gunfire.c hook) before the door opened");
+            if (dd.state != FACEND_DEC_SLOT61) issue("finp2: the decoder door opens with the decoder %s, want in the room-61 plate", facend_dec_state_name(dd.state));
+            else if (dd.seat61T < 0 || g_GlobalTimer - dd.seat61T < 90) issue("finp2: decoder seated only %d ticks before the door opened, want it there during the whole unlock (~180)", dd.seat61T >= 0 ? g_GlobalTimer - dd.seat61T : -1);
+            K.sub = 7; K.t = 0; K.p2Calls0 = r.calls; return; }
         if (K.t > 25 * TPS) { g_PortTrainFire = 0; issue("finp2: the decoder door did not open within 25 s"); finish("finp2 door"); }
         return;
     case 7:   /* leg 2 What-If: Bond stays in room 61 for 14 s - Alec goes in and calls, nothing seals
@@ -2878,9 +2919,9 @@ static void finp2Spec(void)
         if (r.stage >= 3) face(r.alecX, r.alecY + 10.0f, r.alecZ);
         if (facend_phase() >= FACEND_PHASE_SEAL_AND_SPRINT && !K.p2Mark[4]) p2Mark(4, "SEAL_AND_SPRINT");
         if (r.sealed && !K.p2Mark[5]) { p2Mark(5, "door shut + locked"); if (!portArkFacendDoorLocked()) issue("finp2: sealed but the door does not read locked"); }
-        if (r.alarm && !K.p2Mark[6]) { p2Mark(6, "decoder placed, alarm + beat cue"); K.p2SealT = K.total; lg("finp2: alarm_timer %d, legacy phase %d", alarm_timer, portArkFacendPhase()); if (alarm_timer <= 0) issue("finp2: no alarm after the seal"); }
+        if (r.alarm && !K.p2Mark[6]) { p2Mark(6, "decoder placed, alarm + beat cue"); K.p2SealT = K.total; lg("finp2: alarm_timer %d, legacy phase %d", alarm_timer, portArkFacendPhase()); if (alarm_timer <= 0) issue("finp2: no alarm after the seal"); p2TalkCheck(&r, 0); }
         if (K.p2Mark[6]) { K.sub = 10; K.t = 0; return; }
-        if (K.t > 10 * TPS) { issue("finp2: no seal 10 s after Bond went in (machine %s, sealed %d placed %d, p2 stage %s, bond in %d alec in %d)", facend_phase_name(facend_phase()), r.sealed, r.placed, facend_p2_stage_name(r.stage), r.bondIn, r.alecIn); finish("finp2 seal"); }
+        if (K.t > 22 * TPS) { issue("finp2: no seal 10 s after Bond went in (machine %s, sealed %d placed %d, p2 stage %s, bond in %d alec in %d)", facend_phase_name(facend_phase()), r.sealed, r.placed, facend_p2_stage_name(r.stage), r.bondIn, r.alecIn); finish("finp2 seal"); }
         return;
     case 10:  /* the sprint: landing, foot of the stairs, the green circle */
         face(r.alecX, r.alecY + 10.0f, r.alecZ);
@@ -2889,6 +2930,7 @@ static void finp2Spec(void)
             if (portArkMusicPhase() >= 2) issue("finp2 music: Facility X before the hostage moment"); }
         if (r.stage == 6 && !K.p2Mark[7]) p2Mark(7, "Alec U-turn on the landing");
         if (r.stage == 8 && !K.p2Mark[8]) { p2Mark(8, "Alec on the bottling floor, sprinting south"); }
+        if (!K.p2TalkDone && (r.talkN >= FACEND_P2_TALK_N || K.total - K.p2SealT > 6 * TPS)) p2TalkCheck(&r, 1);
         if (K.p2Leg == 0 && r.stage >= 7 && r.stage <= 8 && !K.p2Shots && !shotBusy()) { K.p2Shots = 1; shot("finp2_alec_sprint"); lg("finp2: sprint shot: Alec %.1f %.1f %.1f room %d", r.alecX, r.alecY, r.alecZ, r.alecRoom); }
         if (facend_phase() == FACEND_PHASE_BALCONY_AMBUSH) {
             p2Mark(9, "BALCONY_AMBUSH (green circle)");
@@ -2974,7 +3016,7 @@ static void finp2Spec(void)
         set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
         mission_failed_or_aborted = TRUE;
-        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0;
+        memset(K.p2Mark, 0, sizeof K.p2Mark); K.p2Shots = 0; K.p2DecApp = 0; K.p2TalkDone = 0;
         K.p2Leg++; K.rstLeg++; K.rstCalls = 0;
         next(P_RSTWAIT);
         return;

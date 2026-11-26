@@ -18,6 +18,7 @@ extern float fabsf(float);
 #include "port_ark_fin_dec.h"
 
 extern void projectileFree(Projectile *projectile);   /* propobj.c */
+extern s32 g_GlobalTimer;
 
 extern f32 get_room_data_float2(void);
 extern ObjectRecord *create_new_item_instance_of_model(PROP modelnum, s32 weaponid);
@@ -41,6 +42,7 @@ extern s32 portArkFacendRealDoor(f32 *cx, f32 *cy, f32 *cz, f32 *nx, f32 *nz, f3
 
 static struct {
     s32 state, n61, nHand, n68, nGone, takeT, plugT, onTicks;
+    s32 seat61T;             /* GM-17: g_GlobalTimer when it went into the room-61 plate */
     WeaponObjRecord *slot;   /* SLOT61 / SLOT68 */
     PropRecord *hand;        /* HAND (Alec's GUNLEFT) */
     ChrRecord *alec;
@@ -182,7 +184,7 @@ s32 facend_dec_plug_outside(const char *why)
     if (D.state != FACEND_DEC_NONE) return 0;
     D.slot = seatIn(0);
     if (!D.slot) return 0;
-    D.state = FACEND_DEC_SLOT61; D.n61++;
+    D.state = FACEND_DEC_SLOT61; D.n61++; D.seat61T = g_GlobalTimer;
     printf(FDEC ": Bond's decoder sits in the room-61 plate, the door unlocks (%s)\n", why ? why : "");
     return 1;
 }
@@ -231,6 +233,7 @@ void facend_dec_info(FacendDecInfo *o)
     memset(o, 0, sizeof *o);
     o->state = D.state; o->n61 = D.n61; o->nHand = D.nHand; o->n68 = D.n68; o->nGone = D.nGone;
     o->takeT = D.takeT; o->plugT = D.plugT; o->hq = -1;
+    o->seat61T = D.n61 ? D.seat61T : -1;
     for (p = g_ActivePropsHead; p != NULL; p = p->next)
         if (p->type == PROP_TYPE_WEAPON && p->weapon && p->weapon->weaponnum == ITEM_DOORDECODER && (p->weapon->flags & DEC_FLAGS) == DEC_FLAGS) o->objs++;
     if (D.state == FACEND_DEC_SLOT61 || D.state == FACEND_DEC_SLOT68) {

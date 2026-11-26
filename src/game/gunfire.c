@@ -5083,6 +5083,14 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
                 if (temp_v0_8 != NULL)
                 {
                     temp_v0_8->obj->state |= 0x40;
+#ifndef TARGET_N64
+                    { /* Facility finale (port_ark_fin_p2.c): the door decoder shows in the
+                       * door's reader plate the moment it is applied, not when ai_48's 3 s
+                       * unlock timer opens the door. Read-only for the stock flow. */
+                        extern void portArkFinDecoderApplied(ObjectRecord *obj, s32 item);
+                        portArkFinDecoderApplied(temp_v0_8->obj, var_s1);
+                    }
+#endif
                 }
             }
         }
