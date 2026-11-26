@@ -248,6 +248,10 @@ def build_named(name: str, repo: Path | None = None) -> tuple[dict, list[dict]]:
     bones = load_guard_skeleton((repo or ROOT) / "assets/obseg/chr/oliveguard/Model.c")
     idle = load_stocks("idle")["idle"]["frames_data"][0]
     frames = build_frames(doc, idle, bones)
+    # GM-13 (5.3): physics pass (gravity re-timing, secondary motion, impact + flush floor)
+    if name.startswith("death_"):
+        import physpass
+        frames = physpass.apply(name, frames, verbose=False)
     # v25.1: mesh-based foot floor (ankle joints only, root untouched)
     # v25fix: every keyed anim; one-axis pass first for the golden headshot,
     # then the full (1-2 axis, stored-angle) pass for whatever is still low.

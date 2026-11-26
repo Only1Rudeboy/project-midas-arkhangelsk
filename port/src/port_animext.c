@@ -1413,10 +1413,10 @@ s32 portAnimExtPatchExplosions(s32 apply)
 }
 
 
-/* Authored second impact: the body hits the floor (knees are at frame 96).
- * port_anim_death_choke_wild_thudframe is the detected body-hit (~149). */
-#define PORT_ANIM_CHOKE_WILD_THUD1 96
-#define PORT_ANIM_CHOKE_WILD_THUD2 149
+/* Authored second impact: the body hits the floor (knees land at frame 85, GM-13 physics re-time).
+ * port_anim_death_choke_wild_thudframe is the detected body-hit (122). */
+#define PORT_ANIM_CHOKE_WILD_THUD1 85
+#define PORT_ANIM_CHOKE_WILD_THUD2 122
 #define PORT_ANIM_STOCK_NECK_THUD1 87
 #define PORT_ANIM_STOCK_NECK_THUD2 203
 

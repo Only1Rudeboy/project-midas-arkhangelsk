@@ -47,7 +47,9 @@ for MODE in O0 O2 san; do
   cc $FLAGS $GCF -c port/src/port_animext.c -o "$D/port_animext.o"
   cc $FLAGS $GCF -c port/tools/anim_converter/b3_switch_test.c -o "$D/b3_switch_test.o"
   DEATH_OBJS=""
-  for f in port/src/port_anim_death_*.c port/src/port_anim_guard_*.c port/src/port_anim_bond_b3_*.c port/src/port_anim_golden_s2.c port/src/port_anim_golden_s3.c port/src/port_anim_golden_stump_data.c port/src/port_anim_golden_s3_data.c; do
+  for f in port/src/port_anim_death_*.c port/src/port_anim_guard_*.c port/src/port_anim_bond_b3_*.c port/src/port_anim_golden_s2.c port/src/port_anim_golden_s3.c port/src/port_anim_golden_stump_data.c port/src/port_anim_golden_s3_data.c \
+           port/src/port_anim_bond_heli_*.c port/src/port_anim_natalya_heli_*.c \
+           port/src/port_anim_alec_vent_climb.c port/src/port_anim_r65_*.c port/src/port_anim_p3_glass_jump.c; do
     bn=$(basename "$f" .c)
     cc $FLAGS $GCF -c "$f" -o "$D/$bn.o"
     DEATH_OBJS="$DEATH_OBJS $D/$bn.o"

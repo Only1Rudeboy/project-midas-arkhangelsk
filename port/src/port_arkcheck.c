@@ -2716,8 +2716,10 @@ static void finp2Spec(void)
         if (portArkFacendDoorOpenPos() > 0.05f) { g_PortTrainFire = 0; p2Mark(2, "decoder door opening"); K.sub = 7; K.t = 0; K.p2Calls0 = r.calls; return; }
         if (K.t > 25 * TPS) { g_PortTrainFire = 0; issue("finp2: the decoder door did not open within 25 s"); finish("finp2 door"); }
         return;
-    case 7:   /* leg 2 What-If: Bond stays in room 61 for 10 s - Alec goes in and calls, nothing seals */
-        if (K.p2Leg == 1 && K.t < 10 * TPS) {
+    case 7:   /* leg 2 What-If: Bond stays in room 61 for 14 s - Alec goes in and calls, nothing seals
+               * (GM-13: since the decoder scene Alec first pulls the decoder at the room-61 plate and needs
+               * ~8.6 s to the top of the stairs; his first call is due 6 s after the door opened, so 10 s raced it) */
+        if (K.p2Leg == 1 && K.t < 14 * TPS) {
             static f32 hold[3];
             static s32 holdK = -1;   /* the sub's start (K.total - K.t): hold is taken on the first tick of this sub, whatever the clock step */
             if (portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) frSteer(cx, cz, 0);
@@ -2730,7 +2732,7 @@ static void finp2Spec(void)
             return;
         }
         if (K.p2Leg == 1) {
-            lg("finp2: What-If: after 10 s in room 61: alec stage %s inside %d, calls %d, door %.2f", facend_p2_stage_name(r.stage), r.alecIn, r.calls, portArkFacendDoorOpenPos());
+            lg("finp2: What-If: after 14 s in room 61: alec stage %s inside %d, calls %d, door %.2f", facend_p2_stage_name(r.stage), r.alecIn, r.calls, portArkFacendDoorOpenPos());
             if (r.calls < 1) issue("finp2: What-If: Alec did not call Bond in");
             if (!r.alecIn) issue("finp2: What-If: Alec did not go inside while Bond waited");
             if (portArkFacendDoorOpenPos() < 0.6f) issue("finp2: What-If: the decoder door was not held open (%.2f)", portArkFacendDoorOpenPos());

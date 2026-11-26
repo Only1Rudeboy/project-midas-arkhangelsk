@@ -159,7 +159,8 @@ def intended_frames() -> list[dict]:
     stocks = load_stocks("idle", "death_head")
     bones = load_guard_skeleton(ROOT / "assets/obseg/chr/oliveguard/Model.c")
     arm_rest = copy_frame(stocks["death_head"]["frames_data"][-1])
-    return plant_floor(build_frames(stocks["idle"], bones, arm_rest=arm_rest))
+    import physpass  # GM-13 (5.3): gravity re-timing, secondary motion, impact + flush floor
+    return plant_floor(physpass.apply("death_timber", build_frames(stocks["idle"], bones, arm_rest=arm_rest), verbose=False))
 
 
 def main() -> int:

@@ -78,6 +78,7 @@ import importlib  # noqa: E402
 # Floor policy of the general-anim generators (port/tools/anim_*/gen_*.py
 # FLOOR): None = no floor (water, Main's buoyancy), ("end", y) = ends
 # standing on a ledge at y. Everything else: the floor at Y 0.
+import floor_policy as _FP  # noqa: E402
 _floor = {}
 for _gp in sorted((ROOT / "port/tools").glob("anim_*/gen_*.py")):
     sys.path.insert(0, str(_gp.parent))
@@ -90,7 +91,9 @@ for src in sorted((ROOT / "port/src").glob("port_anim_*.c")):
     a = parse_c(src)
     if a is None:
         continue
-    fl = _floor.get(a["name"], 0.0)
+    fl = _floor.get(a["name"], _FP.EXTERNAL.get(a["name"], 0.0))
+    if fl == "room":   # GM-13 floor policy: checked against the room geometry by its generator (floor_policy.py)
+        print(f"  {a['name']:30s} room geometry (generator contact report)  skip"); continue
     if fl is None:
         print(f"  {a['name']:30s} no floor (water)  skip"); continue
     if isinstance(fl, tuple):

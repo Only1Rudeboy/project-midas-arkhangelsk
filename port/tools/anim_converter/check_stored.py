@@ -33,6 +33,7 @@ import rootmotion as RM  # noqa: E402
 from anim_fk import load_guard_skeleton, s16  # noqa: E402
 from footplant import FEET, FOOT_TOL, load_part_vertices, mesh_lowest  # noqa: E402
 from gen_death_common import ROOT, load_stocks  # noqa: E402
+import floor_policy as FP  # noqa: E402
 
 TAIL = 10
 # Generators that are not key files: module -> port_anim_<name>.c
@@ -193,9 +194,14 @@ def main() -> int:
                         break
         m = measure(fr, bones, per)
         m["checked_vs_intended"] = w is not None
-        floor = FLOOR_OF.get(name, 0.0)
+        floor = FLOOR_OF.get(name, FP.EXTERNAL.get(name, 0.0))
         m["floor"] = floor
-        if isinstance(floor, (int, float)):
+        if floor == "room":
+            # GM-13 floor policy (floor_policy.py): room geometry checked by the generator, dY under free fall
+            ff = FP.freefall_dy([s16(f["root"][1]) for f in fr])
+            if m["ystep"] > ff:
+                errs.append(f"root Y jump {m['ystep']} at frame {m['ystep_f']} > free fall {ff:.0f}")
+        elif isinstance(floor, (int, float)):
             if m["foot_min"] - floor < FOOT_TOL - 0.5:
                 errs.append(f"foot mesh {m['foot_min']:.1f} at frame {m['foot_min_f']} < floor {floor:.0f} {FOOT_TOL:+.1f}")
             if m["body_min"] - floor < lim["body"] - 0.5:
@@ -204,7 +210,7 @@ def main() -> int:
             # stands on a ledge at the end: no sinking, no floating
             if not (FOOT_TOL - 0.5 <= m["foot_end"] - floor[1] <= -FOOT_TOL):
                 errs.append(f"end foot mesh {m['foot_end']:.1f} not on the ledge {floor[1]:.0f} (+-{-FOOT_TOL:.0f})")
-        if m["ystep"] > lim["ystep"]:
+        if floor != "room" and m["ystep"] > lim["ystep"]:
             errs.append(f"root Y jump {m['ystep']} at frame {m['ystep_f']} > stock {lim['ystep']}")
         if name not in TRAVEL_OK and not a["loop"] and m["tail"] > lim["tail"] + 0.05:
             errs.append(f"end slide {m['tail']:.1f} > stock {lim['tail']:.1f}")

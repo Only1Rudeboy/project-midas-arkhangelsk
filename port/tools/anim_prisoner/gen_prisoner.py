@@ -1193,6 +1193,11 @@ def build_all(idle, run_stock, bones):
     kneel_hold["yaw_deg"] = 0.0
     loop = build_surrender_kneel_loop(idle["frames_data"][0], bones, kneel_hold)
     death = build_death_executed(idle["frames_data"][0], bones, loop[0])
+    # GM-13 (5.3): physics pass (gravity re-timing of the slump, secondary motion,
+    # impact rebound, flush floor rest); frame 0 stays kneel-loop frame 0.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "anim_converter"))
+    import physpass
+    death = physpass.apply("guard_death_executed", death, verbose=False)
     rescue = build_surrender_rescue_run(
         idle["frames_data"][0], run_stock, bones, loop[0]
     )

@@ -40,7 +40,11 @@ def build_frames(idle, face) -> list[dict]:
 def intended_frames() -> list[dict]:
     """Frames as emitted (v25fix: feet planted on the floor)."""
     stocks = load_stocks("idle", "death_forward_face_down")
-    return plant_floor(build_frames(stocks["idle"], stocks["death_forward_face_down"]))
+    # GM-13 (5.3): the stock-derived engine root is integrated to pose space and run
+    # through the physics pass; the C blob is written from pose (wide root channels).
+    import physpass
+    import rootmotion
+    return plant_floor(physpass.apply("death_knee_faceplant", rootmotion.engine_to_pose(build_frames(stocks["idle"], stocks["death_forward_face_down"])), verbose=False))
 
 
 def main() -> int:
@@ -54,7 +58,7 @@ def main() -> int:
         init_fn="portAnimDeathKneeFaceplantInit",
         frames=frames,
         stock=stocks["death_forward_face_down"],
-        root_space="engine",
+        root_space="pose",
     )
     return 0
 

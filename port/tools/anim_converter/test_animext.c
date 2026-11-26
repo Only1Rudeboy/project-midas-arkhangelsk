@@ -937,8 +937,19 @@ int main(void)
     {
         int all_ram = 1;
         for (i = 0; i < PORT_ANIMEXT_ANIM_COUNT; i++) {
-            if (!ram_anim_ok(portAnimExtAnim(i)))
+            if (i == PORT_ANIMEXT_RESERVED_77 || i == PORT_ANIMEXT_RESERVED_78) {
+                if (portAnimExtAnim(i) != NULL) {   /* reserved slots stay empty */
+                    printf("  id %d: reserved slot is not NULL\n", i);
+                    all_ram = 0;
+                }
+                continue;
+            }
+            if (!ram_anim_ok(portAnimExtAnim(i))) {
+                struct ModelAnimation *a = portAnimExtAnim(i);
+                printf("  id %d: not RAM 68 B/frame (frame bits %d, width %d)\n", i,
+                       a ? a->unk0E : -1, a ? a->unk06 : -1);
                 all_ram = 0;
+            }
         }
         if (all_ram)
             pass("all extra deaths are RAM-resident 68 B/frame guard data");
@@ -962,6 +973,7 @@ int main(void)
             PORT_ANIMEXT_GUARD_AIM_UP, PORT_ANIMEXT_GUARD_FLASHLIGHT_UP,
             PORT_ANIMEXT_GUARD_LIMP, PORT_ANIMEXT_GUARD_SHOULDER_HOLD,
             PORT_ANIMEXT_GUARD_SMOKE_LEAN,
+            PORT_ANIMEXT_NATALYA_HELI_PILOT, PORT_ANIMEXT_NATALYA_HELI_LOOK,
         };
         s32 want[PORT_ANIMEXT_ANIM_COUNT] = {0};
         int ok_flags = 1, ok_seam = 1;
@@ -996,9 +1008,9 @@ int main(void)
             || portAnimExtIsLoop(9999))
             ok_flags = 0;
         if (ok_flags)
-            pass("IsLoop: the 21 loop anims return 1, every other / invalid id 0");
+            pass("IsLoop: the 23 loop anims return 1, every other / invalid id 0");
         else
-            fail("IsLoop: the 21 loop anims return 1, every other / invalid id 0");
+            fail("IsLoop: the 23 loop anims return 1, every other / invalid id 0");
         if (ok_seam)
             pass("IsLoop: every loop's last frame blends into f0");
         else
@@ -1249,8 +1261,8 @@ int main(void)
             && portAnimExtAnim(PORT_ANIMEXT_THROAT_CLUTCH) != NULL
             && portAnimChokeDeathAnim() == portAnimExtAnim(PORT_ANIMEXT_CHOKE_WILD)
             && portAnimChokeDeathAnim() != stock_neck
-            && portAnimChokeDeathThud1() == 96.0f
-            && portAnimChokeDeathThud2() == 149.0f
+            && portAnimChokeDeathThud1() == 85.0f
+            && portAnimChokeDeathThud2() == 122.0f
             && anim_absent(&g_HitReactionTable[1], PORT_ANIMEXT_CHOKE_WILD)
             && anim_absent(&g_HitReactionTable[3], PORT_ANIMEXT_CHOKE_WILD)
             && anim_absent(&g_HitReactionTable[4], PORT_ANIMEXT_CHOKE_WILD)
