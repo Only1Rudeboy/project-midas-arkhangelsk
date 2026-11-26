@@ -2321,6 +2321,10 @@ void generate_player_thrown_object(s32 hand)
             break;
 
             case ITEM_BOMBCASE:
+#ifndef TARGET_N64
+            /* Arkhangelsk solo: the 6-minute bomb, 06.00 (port/src/port_bomb6m.c); else stock */
+            { extern s32 portBomb6mOnThrown(struct WeaponObjRecord *w); if (portBomb6mOnThrown(wor)) break; }
+#endif
             if (getPlayerCount() == 1)
             {
                 wor->timer = THROWN_ITEM_TIMER_SOLO;

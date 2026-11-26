@@ -3559,6 +3559,13 @@ void chrobjWeaponTick(struct PropRecord* prop)
                 if (portTimedMineAdvance(prop, weapon))
                     return;
             }
+            else
+            {
+                extern s32 portBomb6mAdvance(PropRecord *prop, struct WeaponObjRecord *w);
+                /* the 6-minute bomb (port_bomb6m.c): 1 = still counting, 0 = stock fuse / explodes below */
+                if (portBomb6mAdvance(prop, weapon))
+                    return;
+            }
 #endif
             weapon->timer -= g_ClockTimer;
 
@@ -8058,6 +8065,10 @@ void sub_GAME_7F04AC20(PropRecord *prop, ModelRenderData *mrData, s32 arg2)
                 extern Gfx *portMinePropsDraw(PropRecord *prop, Gfx *gdl, s32 opaque);
                 mrData->gdl = portMinePropsDraw(child, mrData->gdl, arg2 == 0 && mrData->flags == 1);
             }
+            {   /* the 6-minute bomb on a tank: timer digits + plunger (port_bomb6m.c) */
+                extern Gfx *portBomb6mDraw(PropRecord *prop, Gfx *gdl, s32 opaque);
+                mrData->gdl = portBomb6mDraw(child, mrData->gdl, arg2 == 0 && mrData->flags == 1);
+            }
 #endif
         }
 
@@ -8246,6 +8257,10 @@ Gfx *chrobjRenderProp(PropRecord *prop, Gfx *gdl, s32 arg2)
     {   /* Remote / Timed mine props: LED chase and countdown ring over the new meshes (port_mineprops.c) */
         extern Gfx *portMinePropsDraw(PropRecord *prop, Gfx *gdl, s32 opaque);
         mrData.gdl = portMinePropsDraw(prop, mrData.gdl, sp44 == 1);
+    }
+    {   /* the 6-minute bomb: timer digits + plunger (port_bomb6m.c) */
+        extern Gfx *portBomb6mDraw(PropRecord *prop, Gfx *gdl, s32 opaque);
+        mrData.gdl = portBomb6mDraw(prop, mrData.gdl, sp44 == 1);
     }
 #endif
 
@@ -16281,6 +16296,7 @@ void handle_alarm_gas_timer_calldamage(void)
     check_guard_detonate_proxmine();
 #ifndef TARGET_N64
     { extern void portMinePropsTick(void); portMinePropsTick(); }   /* mine props: dev self-check only (port_mineprops.c) */
+    { extern void portBomb6mTick(void); portBomb6mTick(); }         /* 6-minute bomb: loadout, detonation chain (port_bomb6m.c) */
 #endif
     g_RemoteMineOwnerTriggerFlag = 0;
 
