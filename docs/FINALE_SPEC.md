@@ -18,15 +18,15 @@
 - [x] 0.2 Vollständiges Film-Drehbuch inkl. What-If-Regeln mit Rudeboy abgestimmt
 - [x] 0.3 `FINALE_SPEC.md` als zentrale Wahrheitsquelle angelegt
 - [x] 0.4 Architektur-Fundament: Finale-State-Machine + zentraler NPC-Slot-Verwalter + `ark_finale` Spawn auf Raum 59 umgestellt (712884b, 26.11.2026: Build Linux+Win 0 Warnungen, Smoke fin59/finreal/fincon/full_d3 PASS; alter Tür-Start = `ark_finale_door`)
-- [ ] 0.5 Blender-Animationspipeline aufsetzen (GE-Guard-Rig + 4 Raum-Referenzen: Luke 60, Balkon-Treppe, Geländer, Glaswand 311/312 + Exporter ins Port-Format)
+- [x] 0.5 Blender-Animationspipeline aufsetzen (GE-Guard-Rig + 4 Raum-Referenzen: Luke 60, Balkon-Treppe, Geländer, Glaswand 311/312 + Exporter ins Port-Format)
 
 ### Paket 1 – Film-Start (Räume 50–62 & Raum 60 Bodenluke)
-- [ ] 1.1 Obere Ebene (Räume 50–62): Bodentextur auf hellen Film-Fliesen-/Terrazzo-Look umgestellt
-- [ ] 1.2 Raum 60 Mitte: quadratische Boden-Lüftungsklappe + Facility-Vent-Ansatz eingebaut (bleibt nach Öffnen offen; langer Bonus-Rückweg-Schacht mit Body Armour + starker Waffe später)
-- [ ] 1.3 Alec-Spawn aus Tankhalle entfernt; Trigger in Raum 60 öffnet Klappe -> Alec kriecht aus dem Schacht (mit eigener Blender-Animation nach `.blend`-Freigabe)
-- [ ] 1.4 Alec läuft vor zu Raum 61/62, öffnet Tür 61↔62 und erschießt Wissenschaftler (What-If: Bond tötet ihn zuerst -> passender englischer Spruch von Alec; Bond betritt 62 -> kein Block)
-- [ ] 1.5 Alec kehrt zur Decoder-Tür (61↔68) zurück und wartet auf Bond mit Tür-Decoder
-- [ ] 1.6 Real-Input-Smoke-Test Paket 1 + Restart-Test + Git-Checkpoint
+- [x] 1.1 Obere Ebene (Räume 50–62): Bodentextur auf hellen Film-Fliesen-/Terrazzo-Look umgestellt (26.11.2026: Runtime-DL-Hook, Floor-Batches tex 311/695/696/235 -> Stock-ROM-Textur 901 helle Marmorfliese + Vertex-Farben aufgehellt, Räume 186–198)
+- [x] 1.2 Raum 60 Mitte: quadratische Boden-Lüftungsklappe + Facility-Vent-Ansatz eingebaut (bleibt nach Öffnen offen; langer Bonus-Rückweg-Schacht mit Body Armour + starker Waffe später) (26.11.2026: port_ark_fin_hatch.c, Öffnung 20×20 auth, Schacht 46 tief, Lamellen-Deckel schwingt 104° in 0,7 s, bleibt offen; Depth-Punch statt Loch, keine Kollision)
+- [~] 1.3 Alec-Spawn aus Tankhalle entfernt; Trigger in Raum 60 öffnet Klappe -> Alec kriecht aus dem Schacht (mit eigener Blender-Animation nach `.blend`-Freigabe) (26.11.2026: Logik fertig — Alec 0x83 aus Tankhalle geparkt, Klettern mit PORT_ANIMEXT_GUARD_WATER_CLIMB_OUT über FACEND_ALEC_CLIMB_ANIM; wartet auf `.blend`-Freigabe = 1-Zeilen-Tausch)
+- [x] 1.4 Alec läuft vor zu Raum 61/62, öffnet Tür 61↔62 und erschießt Wissenschaftler (What-If: Bond tötet ihn zuerst -> passender englischer Spruch von Alec; Bond betritt 62 -> kein Block) (26.11.2026: Kneel-Fire auf den Wissenschaftler, Timeouts + Fallback; What-If-Zeile "You beat me to it, James.")
+- [x] 1.5 Alec kehrt zur Decoder-Tür (61↔68) zurück und wartet auf Bond mit Tür-Decoder (26.11.2026: Wartepunkt 1888/-551, schaut Bond an, kehrt bei Abdrängen zurück; Decoder-Tür -> Stock-Liste zurück bis Paket 2)
+- [x] 1.6 Real-Input-Smoke-Test Paket 1 + Restart-Test + Git-Checkpoint (26.11.2026: GE_ARK_FINP1 finp1_d3 PASS inkl. Abort/Restart + What-If-Leg; fin59/finreal_d3a/fincon_d3 PASS; Build Linux+Win 0 Warnungen)
 
 ### Paket 2 – Versiegelung, Alecs Sprint & Raum-65-Wachen
 - [ ] 2.1 Beide (Bond + Alec) durch Decoder-Tür drinnen -> Tür schließt von selbst -> Alec setzt Decoder innen -> Bottling Room versiegelt -> Alarm + dynamischer Beat-Loop

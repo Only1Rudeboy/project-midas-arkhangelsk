@@ -831,6 +831,7 @@ void portArkFacendAlecOneShot(ChrRecord *shooter)
     s32 i, id;
     coord3d dir;
     ChrRecord *c;
+    { extern void facend_p1_alec_fired(ChrRecord *s); facend_p1_alec_fired(shooter); }   /* finale package 1: the lab scientist */
     if (!shooter || !shooter->prop || S.phase != PORT_ARK_FE_GALLERY) return;
     if (shooter->chrnum != (s16)FE_CHR(PORT_ARK_FE_CHR_ALEC)) return;
     if ((shooter->act_attack.attacktype & TARGET_CHR) == 0) return;

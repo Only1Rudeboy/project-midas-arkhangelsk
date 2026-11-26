@@ -685,6 +685,11 @@ Gfx *sub_GAME_7F0B3C8C(Gfx *gdl)
                 gSPMatrix(gdl++, osVirtualToPhysical((void*)get_BONDdata_field_10E0()), (G_MTX_NOPUSH | G_MTX_LOAD | G_MTX_PROJECTION));
 #ifndef TARGET_N64
                 { extern void portArkRoomFogApply(s32 room); portArkRoomFogApply(dword_CODE_bss_8007FFA0[j].roomid); }
+                {   /* Arkhangelsk finale: geometry that must be in the depth buffer before this room's opaque BG
+                     * (the room-60 vent shaft; no-op elsewhere). The fog / scissor set-up below restores the state. */
+                    extern Gfx *portArkRoomPreDraw(Gfx *g, s32 room);
+                    if (get_debug_do_draw_bg()) gdl = portArkRoomPreDraw(gdl, dword_CODE_bss_8007FFA0[j].roomid);
+                }
 #endif
                 gdl = fogSetRenderFogColor(
                     bgScissorCurrentPlayerViewF(

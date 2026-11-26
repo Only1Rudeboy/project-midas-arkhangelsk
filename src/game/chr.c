@@ -1553,6 +1553,10 @@ s32 sub_GAME_7F01FC10(Model *model, coord3d *src, coord3d *dst, f32 *ground_y)
                 extern f32 portSurbunkChrGround(ChrRecord *chr, f32 ground);
                 ground = portSurbunkChrGround(chr, ground);
             }
+            {   /* Arkhangelsk finale: Alec climbing out of the room-60 floor vent (no-op elsewhere) */
+                extern f32 portArkFinaleChrGround(ChrRecord *chr, f32 ground);
+                ground = portArkFinaleChrGround(chr, ground);
+            }
 #endif
             chr->ground = ground;
 

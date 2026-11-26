@@ -5,6 +5,7 @@
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
 extern int snprintf(char *str, size_t size, const char *format, ...);
+extern char *getenv(const char *);
 #include "bondtypes.h"
 #include "bondconstants.h"
 #include "game/chr.h"
@@ -12,6 +13,8 @@ extern int snprintf(char *str, size_t size, const char *format, ...);
 #include "game/player.h"
 #include "port_ark_facend.h"
 #include "port_ark_finale_sm.h"
+#include "port_ark_fin_hatch.h"
+#include "port_ark_fin_p1.h"
 
 extern s32 portArkLive(void);
 extern s32 portArkFull(void);
@@ -34,12 +37,16 @@ typedef struct FacendPhaseRow {
 static void enterIdle(void);
 static void enterHatch(void);
 static void tickHatch(s32 dt);
+static void enterLab(void)  { facend_p1_enter_lab(); }
+static void tickLab(s32 dt) { facend_p1_tick_lab(dt); }
+static void enterWait(void) { facend_p1_enter_wait(); }
+static void tickWait(s32 dt){ facend_p1_tick_wait(dt); }
 
 static const FacendPhaseRow kPhase[FACEND_PHASE_COUNT] = {
     { FACEND_PHASE_IDLE,               "IDLE",               0, 1, 0, FACEND_PHASE_IDLE, enterIdle,  NULL },
     { FACEND_PHASE_HATCH_APPROACH,     "HATCH_APPROACH",     1, 1, 0, FACEND_PHASE_IDLE, enterHatch, tickHatch },
-    { FACEND_PHASE_ALEC_LAB_SCIENTIST, "ALEC_LAB_SCIENTIST", 1, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
-    { FACEND_PHASE_WAIT_DECODER,       "WAIT_DECODER",       1, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
+    { FACEND_PHASE_ALEC_LAB_SCIENTIST, "ALEC_LAB_SCIENTIST", 1, 1, 45 * 60, FACEND_PHASE_WAIT_DECODER, enterLab, tickLab },
+    { FACEND_PHASE_WAIT_DECODER,       "WAIT_DECODER",       1, 1, 0, FACEND_PHASE_IDLE, enterWait, tickWait },
     { FACEND_PHASE_SEAL_AND_SPRINT,    "SEAL_AND_SPRINT",    2, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
     { FACEND_PHASE_BALCONY_AMBUSH,     "BALCONY_AMBUSH",     2, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
     { FACEND_PHASE_GLASS_VOLLEY,       "GLASS_VOLLEY",       3, 0, 0, FACEND_PHASE_IDLE, NULL, NULL },
@@ -100,6 +107,7 @@ static void enterHatch(void)
 {
     F.hatchZone = 0;
     F.lastRoom = -1;
+    facend_p1_arm();   /* package 1: hatch drawn closed, Alec / scientist bound, room-60 guards cleared */
 }
 static s32 bondRoom(void)
 {
@@ -110,16 +118,16 @@ static s32 bondRoom(void)
 static void tickHatch(s32 dt)
 {
     s32 r = bondRoom();
-    (void)dt;
     if (r != F.lastRoom) {
         printf(FSM ": HATCH_APPROACH: Bond room %d -> %d (tick %d)\n", F.lastRoom, r, F.phaseT);
         F.lastRoom = r;
     }
     if (!F.hatchZone && r == FACEND_ROOM_HATCH) {
         F.hatchZone = 1;
-        printf(FSM ": HATCH_APPROACH: hatch trigger zone reached (room %d, tick %d) - package 1 hook\n", r, F.phaseT);
-        facend_set_phase(FACEND_PHASE_ALEC_LAB_SCIENTIST, "hatch trigger");   /* refused while package 1 is reserved */
+        printf(FSM ": HATCH_APPROACH: hatch trigger zone reached (room %d, tick %d) - the vent opens\n", r, F.phaseT);
+        facend_p1_hatch_trigger();
     }
+    facend_p1_tick_hatch(dt);   /* the swing, Alec's climb; it moves on to ALEC_LAB_SCIENTIST once he is out */
 }
 
 void facend_arm_finale(const char *why)
@@ -128,6 +136,8 @@ void facend_arm_finale(const char *why)
         /* a second ark_finale in the same level: start the flow over */
         printf(FSM ": %s: finale re-armed from %s\n", why ? why : "", facend_phase_name(F.phase));
         F.phase = FACEND_PHASE_IDLE; F.phaseT = 0; enterIdle();
+        { s32 r; for (r = 0; r < FACEND_ROLE_COUNT; r++) if (F.role[r].bound) facend_role_release((FacendRole)r, "finale re-armed"); }
+        facend_p1_reset();
     }
     facend_set_phase(FACEND_PHASE_HATCH_APPROACH, why);
 }
@@ -141,6 +151,7 @@ void facend_reset_all(const char *why)
     F.phase = FACEND_PHASE_IDLE;
     F.lastRoom = -1;
     portArkFacendReset();   /* the legacy v0.3.3 flow */
+    facend_p1_reset();      /* package 1 (+ the hatch: closed, unarmed) */
     s_resets++;
     printf(FSM ": reset all (%s): phase %s -> IDLE, %d role(s) released, reset #%d\n",
            why ? why : "", facend_phase_name(was), held, s_resets);
@@ -155,6 +166,7 @@ void facend_tick(s32 dt)
     F.phaseT += dt;
     row = &kPhase[F.phase];
     if (row->tick) row->tick(dt);
+    else if (facend_hatch_armed()) facend_hatch_tick(dt);   /* the open lid stays drawn in later phases */
     row = &kPhase[F.phase];
     if (row->timeout > 0 && F.phaseT >= row->timeout) {
         printf(FSM ": phase %s timed out after %d ticks\n", row->name, F.phaseT);
@@ -169,11 +181,12 @@ s32 facend_state_text(char *buf, s32 cap)
 {
     s32 n;
     if (!buf || cap <= 0) return 0;
-    n = snprintf(buf, cap, "facend sm: phase %s (%d ticks), hatch zone %d, roles alec %d ouru %d sci %d r65 %d/%d glass %d storm %d, resets %d",
+    n = snprintf(buf, cap, "facend sm: phase %s (%d ticks), hatch zone %d, roles alec %d ouru %d sci %d r65 %d/%d glass %d storm %d, resets %d, hatch %d/%.0f",
                  facend_phase_name(F.phase), F.phaseT, F.hatchZone,
                  peekNum(FACEND_ROLE_ALEC), peekNum(FACEND_ROLE_OURUMOV), peekNum(FACEND_ROLE_SCIENTIST),
                  peekNum(FACEND_ROLE_R65_GUARD_A), peekNum(FACEND_ROLE_R65_GUARD_B),
-                 peekCount(FACEND_ROLE_GLASS_0, FACEND_ROLE_GLASS_LAST), peekCount(FACEND_ROLE_STORM_0, FACEND_ROLE_STORM_LAST), s_resets);
+                 peekCount(FACEND_ROLE_GLASS_0, FACEND_ROLE_GLASS_LAST), peekCount(FACEND_ROLE_STORM_0, FACEND_ROLE_STORM_LAST), s_resets,
+                 facend_hatch_state(), (double)facend_hatch_angle());
     return n > 0 ? n : 0;
 }
 /* bindings held (validated) - for the restart check */

@@ -87,7 +87,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -111,7 +111,8 @@ static struct {
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
     f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
-    s32 fin59, f59Leg, f59Reset0;   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
+    s32 fin59, f59Leg, f59Reset0;
+    s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -211,6 +212,12 @@ void portArkCheckInit(int argc, char **argv)
             K.facend = 0; K.finMode = 0; K.finReal = 0;
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("fin59 spec: difficulty 007, Dam start, console ark_finale (room 59), walk into room 60, abort, restart, again");
+        } }
+    {   const char *s = getenv("GE_ARK_FINP1"); K.finp1 = (s && s[0] && s[0] != '0');
+        if (K.finp1) {
+            K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0;
+            b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+            lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
         } }
     if (K.facend) {
         b3sSetEnv("GE_DIFF", "3");                 /* 007 */
@@ -581,7 +588,7 @@ static void finish(const char *why)
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
-    if (K.facend || K.finReal || K.fin59) {
+    if (K.facend || K.finReal || K.fin59 || K.finp1) {
         /* One result, then leave. A later stage chain or title relaunch
          * otherwise starts the whole bottling run a second time. */
         extern void portRenderThreadShutdown(void);
@@ -1022,7 +1029,7 @@ s32 portArkCheckNextLeg(s32 *diff)
         K.demoDone = 1; K.rstCalls = 0; lg("demo first: demo ended, back at the title; idling %d ticks", K.titleIdle);
     }
     if (++K.rstCalls < (K.demoFirst && K.rstLeg == 0 ? K.titleIdle : 120)) return 0;
-    *diff = K.fin59 ? 3 : (K.rstDiff0 + K.rstLeg) & 3;   /* fin59: 007 on every leg */
+    *diff = (K.fin59 || K.finp1) ? 3 : (K.rstDiff0 + K.rstLeg) & 3;   /* fin59: 007 on every leg */
     lg("restart test: leg %d: starting Arkhangelsk again (difficulty %d)", K.rstLeg + 1, *diff);
     next(P_WAIT);
     return 1;
@@ -1874,10 +1881,10 @@ static void fin59Spec(void)
         if (K.t > 8 * TPS) { g_PortGotoActive = 0; bondAuth(p); issue("fin59: Bond did not reach room 60 in 8 s (room %d, %.1f %.1f)", bondRoom(), p[0], p[2]); K.sub = 3; K.t = 0; }
         return;
     case 3: {
-        s32 i, bound = 0, slot;
+        s32 i, bound = 0, slot, held0 = facend_roles_held();   /* package 1 holds alec + scientist from ark_finale on */
         if (K.t < 30) return;
         if (!facend_hatch_zone_reached()) issue("fin59: the hatch trigger zone was not reached");
-        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("fin59: machine %s after room 60, want HATCH_APPROACH (package 1 not built)", facend_phase_name(facend_phase()));
+        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("fin59: machine %s after room 60, want HATCH_APPROACH (the vent scene runs)", facend_phase_name(facend_phase()));
         if (facend_set_phase(FACEND_PHASE_GLASS_VOLLEY, "fin59 reserved-phase check")) issue("fin59: the machine entered a reserved phase");
         for (i = 0; i < g_NumChrSlots && !bound; i++) {   /* slot manager: bind a live chr, read it back, refuse a second role, release */
             ChrRecord *c = &g_ChrSlots[i];
@@ -1902,7 +1909,7 @@ static void fin59Spec(void)
         slot = facend_slot_claimable();
         lg("fin59: slots: live chr %s, first claimable slot %d of %d, roles held %d", bound ? "found" : "NONE", slot, g_NumChrSlots, facend_roles_held());
         if (!bound) issue("fin59: slots: no live chr to test with");
-        if (facend_roles_held()) issue("fin59: slots: %d role(s) still held after the self-test", facend_roles_held());
+        if (facend_roles_held() != held0) issue("fin59: slots: %d role(s) held after the self-test, %d before", facend_roles_held(), held0);
         {   char b[400]; if (facend_state_text(b, (s32)sizeof b)) lg("%s", b); }
         if (K.f59Leg >= 1) { finish("fin59 ok"); return; }
         /* one bound role on purpose: the restart must clear it */
@@ -1914,6 +1921,145 @@ static void fin59Spec(void)
         K.f59Leg++; K.rstLeg++; K.rstCalls = 0;
         next(P_RSTWAIT);
         return; }
+    }
+}
+
+/* Package 1 GE_ARK_FINP1=1 (FINALE_SPEC 1.6): 007, Dam start, ark_finale (room 59). Leg 1: walk into room 60, the
+ * vent hatch opens, Alec climbs out, HATCH_APPROACH -> ALEC_LAB_SCIENTIST (he shoots the scientist) -> WAIT_DECODER
+ * (he waits at the decoder door), Bond walks into room 61, abort to the title. Leg 2: full reset checked (IDLE, 0
+ * roles, hatch closed + unarmed), ark_finale, the scientist dies to a player-attributed hit first (What-If 1), walk
+ * into room 60: Alec's line, straight on to WAIT_DECODER, he reaches the door. Bond is not invincible (health topped). */
+#include "port_ark_fin_hatch.h"
+#include "port_ark_fin_p1.h"
+static void p1Mark(s32 k, const char *what) { K.p1Mark[k] = K.total - K.p1T0; lg("finp1: leg %d: %s at %.2f s", K.p1Leg + 1, what, K.p1Mark[k] / (f32)TPS); }
+static void finp1Spec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    extern void set_missionstate(s32 state);
+    extern void bossRunTitleStage(void);
+    FacendP1Info q;
+    f32 p[3], cx, cy, cz;
+    char st[480];
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    facend_p1_info(&q);
+    if (K.t > 0 && K.sub >= 2 && (K.t % (5 * TPS)) == 0 && facend_state_text(st, (s32)sizeof st))
+        lg("finp1: t %d %s | alec stage %d room %d at %.1f %.1f %.1f, sci bound %d dead %d byAlec %d", K.t, st, q.alecStage, q.alecRoom, q.alecX, q.alecY, q.alecZ, q.sciBound, q.sciDead, q.sciByAlec);
+    switch (K.sub) {
+    case 0:
+        if (K.t < 60) return;
+        lg("finp1: leg %d: level start: machine %s, roles %d, hatch armed %d state %d angle %.0f, legacy %d, resets %d", K.p1Leg + 1, facend_phase_name(facend_phase()),
+           facend_roles_held(), facend_hatch_armed(), facend_hatch_state(), facend_hatch_angle(), portArkFacendPhase(), facend_restart_count());
+        if (facend_phase() != FACEND_PHASE_IDLE) issue("finp1: leg %d: machine %s at level start, want IDLE", K.p1Leg + 1, facend_phase_name(facend_phase()));
+        if (facend_roles_held()) issue("finp1: leg %d: %d role(s) survived the load", K.p1Leg + 1, facend_roles_held());
+        if (facend_hatch_armed() || facend_hatch_state() != 0 || facend_hatch_angle() != 0.0f) issue("finp1: leg %d: hatch not reset (armed %d state %d angle %.0f)", K.p1Leg + 1, facend_hatch_armed(), facend_hatch_state(), facend_hatch_angle());
+        if (q.armed || q.alecStage) issue("finp1: leg %d: package-1 state survived the load (armed %d stage %d)", K.p1Leg + 1, q.armed, q.alecStage);
+        if (K.p1Leg == 0) K.p1Reset0 = facend_restart_count();
+        else if (facend_restart_count() <= K.p1Reset0) issue("finp1: leg %d: no reset since leg 1", K.p1Leg + 1);
+        portConsoleRunLine("ark_finale");
+        K.p1T0 = K.total;
+        K.sub = 1; K.t = 0; return;
+    case 1:
+        if (K.t < 90) return;
+        lg("finp1: after ark_finale: machine %s, roles %d (alec 0x%x sci 0x%x), hatch armed %d, guards cleared %d, Bond room %d",
+           facend_phase_name(facend_phase()), facend_roles_held(), (u32)facend_role_chrnum(FACEND_ROLE_ALEC), (u32)facend_role_chrnum(FACEND_ROLE_SCIENTIST), facend_hatch_armed(), q.guardsCleared, bondRoom());
+        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("finp1: machine %s after ark_finale, want HATCH_APPROACH", facend_phase_name(facend_phase()));
+        if (!facend_hatch_armed() || facend_hatch_state() != 0) issue("finp1: hatch not armed closed after ark_finale (armed %d state %d)", facend_hatch_armed(), facend_hatch_state());
+        if (facend_role_chrnum(FACEND_ROLE_ALEC) < 0) issue("finp1: no Alec role after ark_finale");
+        if (facend_role_chrnum(FACEND_ROLE_SCIENTIST) < 0) issue("finp1: no scientist role after ark_finale");
+        if (q.alecRoom == FACEND_ROOM(60) || q.alecRoom == FACEND_ROOM(61)) issue("finp1: Alec already in room %d before the vent scene", q.alecRoom);
+        if (K.p1Leg == 1) {   /* What-If 1: Bond was first */
+            if (!facend_p1_test_bond_kills_scientist()) issue("finp1: What-If: no scientist to shoot");
+            lg("finp1: What-If leg: the scientist is down before Alec is out (sci role %d)", facend_role_chrnum(FACEND_ROLE_SCIENTIST));
+        }
+        K.sub = 2; K.t = 0; return;
+    case 2:   /* stick forward: west into room 60 */
+        g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 60;
+        if (bondRoom() == FACEND_ROOM_HATCH && K.t > 20) {
+            g_PortGotoActive = 0; g_PortGotoStickY = 0;
+            bondAuth(p); p1Mark(0, "Bond in room 60");
+            lg("finp1: Bond in room 60 at %.1f %.1f %.1f", p[0], p[1], p[2]);
+            K.sub = 3; K.t = 0; return;
+        }
+        if (K.t > 8 * TPS) { g_PortGotoActive = 0; issue("finp1: Bond did not reach room 60 in 8 s (room %d)", bondRoom()); K.sub = 3; K.t = 0; }
+        return;
+    case 3:   /* look down at the vent; the swing; the climb */
+        if (facend_hatch_centre(&cx, &cy, &cz)) face(cx, cy - 6.0f, cz);
+        if (facend_hatch_state() >= 1 && !K.p1Mark[1]) p1Mark(1, "hatch opening");
+        if (facend_hatch_state() == 2 && !K.p1Mark[2]) { p1Mark(2, "hatch open"); }
+        if (q.climbing && !K.p1Mark[3]) p1Mark(3, "Alec climbing");
+        if (q.climbing && K.p1Leg == 0 && !shotBusy() && K.midShot < 4 && q.climbTicks >= 50 + K.midShot * 50) { char nm[40]; snprintf(nm, sizeof nm, "finp1_climb_%d", q.climbTicks); K.midShot++; shot(nm);
+            lg("finp1: climb t %d: Alec %.1f %.1f %.1f room %d", q.climbTicks, q.alecX, q.alecY, q.alecZ, q.alecRoom); }
+        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) {
+            p1Mark(4, facend_phase_name(facend_phase()));
+            if (!K.p1Mark[2]) issue("finp1: left HATCH_APPROACH before the hatch was open");
+            if (!q.climbDone) issue("finp1: left HATCH_APPROACH before Alec's climb was done");
+            if (facend_hatch_angle() < 90.0f) issue("finp1: hatch angle %.0f after the climb, want open", facend_hatch_angle());
+            K.sub = 4; K.t = 0; return;
+        }
+        if (K.t > 12 * TPS) { issue("finp1: still HATCH_APPROACH 12 s after room 60 (hatch %d %.0f, alec stage %d climb %d)", facend_hatch_state(), facend_hatch_angle(), q.alecStage, q.climbTicks); K.sub = 4; K.t = 0; }
+        return;
+    case 4:   /* ALEC_LAB_SCIENTIST -> WAIT_DECODER */
+        if (shotBusy()) return;
+        if (facend_phase() == FACEND_PHASE_WAIT_DECODER) {
+            p1Mark(5, "WAIT_DECODER");
+            lg("finp1: lab result: sci dead %d byAlec %d byOther %d, line %d, door opened %d, assists %d, forced %d", q.sciDead, q.sciByAlec, q.sciByOther, q.beatLine, q.doorOpened, q.labAssist, q.labForced);
+            if (K.p1Leg == 0) {
+                if (!q.sciByAlec) issue("finp1: the scientist was not shot by Alec");
+                if (facend_role_chrnum(FACEND_ROLE_SCIENTIST) >= 0) issue("finp1: the scientist role is still live");
+                if (q.beatLine) issue("finp1: the What-If line was shown in the normal leg");
+                if (q.labForced) lg("finp1: note: the lab shot needed the forced fallback");
+            } else {
+                if (!q.beatLine) issue("finp1: What-If: Alec's line was not shown");
+                if (q.sciByAlec) issue("finp1: What-If: the scientist counted as Alec's");
+                if (K.p1Mark[5] - K.p1Mark[4] > 2 * TPS) issue("finp1: What-If: ALEC_LAB_SCIENTIST held %.1f s, want straight on", (K.p1Mark[5] - K.p1Mark[4]) / (f32)TPS);
+            }
+            K.sub = 5; K.t = 0; return;
+        }
+        if (facend_phase() != FACEND_PHASE_ALEC_LAB_SCIENTIST) { issue("finp1: machine %s, want ALEC_LAB_SCIENTIST / WAIT_DECODER", facend_phase_name(facend_phase())); K.sub = 5; K.t = 0; return; }
+        if (K.t > 50 * TPS) { issue("finp1: ALEC_LAB_SCIENTIST did not end in 50 s"); K.sub = 5; K.t = 0; }
+        return;
+    case 5:   /* Alec at the decoder door */
+        if (q.waitReached) {
+            p1Mark(6, "Alec at the decoder door");
+            lg("finp1: Alec waits at %.1f %.1f %.1f room %d, %.1f auth from the wait spot", q.alecX, q.alecY, q.alecZ, q.alecRoom, q.alecWaitDist);
+            if (q.alecWaitDist > 10.0f) issue("finp1: Alec %.1f auth from the wait spot", q.alecWaitDist);
+            if (q.alecRoom != FACEND_ROOM(61)) issue("finp1: Alec waits in room %d, want room 61 (%d)", q.alecRoom, FACEND_ROOM(61));
+            if (facend_role_chrnum(FACEND_ROLE_ALEC) < 0) issue("finp1: Alec role lost");
+            frPlan(1928.0f, -6612.0f, -512.0f);
+            K.sub = 6; K.t = 0; return;
+        }
+        if (K.t > 20 * TPS) { issue("finp1: Alec did not reach the decoder door in 20 s (stage %d, %.1f %.1f)", q.alecStage, q.alecX, q.alecZ); K.sub = 7; K.t = 0; }
+        return;
+    case 6: {   /* Bond walks into room 61 (waypoints), looks at Alec */
+        f32 d = 0;
+        if (K.frI < K.frN) { d = frSteer(K.frPt[K.frI][0], K.frPt[K.frI][1], 1); if (d < (K.frI == K.frN - 1 ? 8.0f : 12.0f)) K.frI++; }
+        if (K.frI >= K.frN || K.t > 15 * TPS) {
+            g_PortGotoActive = 0; g_PortGotoStickY = 0;
+            bondAuth(p); lg("finp1: Bond at %.1f %.1f room %d (point %d/%d)", p[0], p[2], bondRoom(), K.frI, K.frN);
+            if (K.frI < K.frN) lg("finp1: note: Bond's walk to room 61 timed out (screenshot from where he stands)");
+            K.sub = 7; K.t = 0;
+        }
+        return; }
+    case 7:
+        face(q.alecX, q.alecY + 12.0f, q.alecZ);
+        if (K.t == 20 && K.p1Leg == 0) shot("finp1_alec_wait");
+        if (K.t < 60 || shotBusy()) return;
+        facend_p1_info(&q);
+        if (q.alecWaitDist > 12.0f) {   /* he walks back when nudged off; give him 3 s */
+            if (K.t < 60 + 3 * TPS) return;
+            issue("finp1: Alec left the wait spot (%.1f auth)", q.alecWaitDist);
+        }
+        if (facend_phase() != FACEND_PHASE_WAIT_DECODER) issue("finp1: machine %s at the end, want WAIT_DECODER", facend_phase_name(facend_phase()));
+        if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
+        if (K.p1Leg >= 1) { finish("finp1 ok"); return; }
+        lg("finp1: leg 1 done (machine %s, roles %d, hatch %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held(), facend_hatch_state());
+        set_missionstate(0);
+        bossRunTitleStage();
+        mission_failed_or_aborted = TRUE;
+        memset(K.p1Mark, 0, sizeof K.p1Mark);
+        K.p1Leg++; K.rstLeg++; K.rstCalls = 0;
+        next(P_RSTWAIT);
+        return;
     }
 }
 
@@ -1957,6 +2103,7 @@ void portArkCheckTick(void)
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
+        if (K.finp1) { g_PlayerInvincible = 0; lg("finp1: leg %d start", K.p1Leg + 1); next(P_FINP1); return; }
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
@@ -1995,6 +2142,7 @@ void portArkCheckTick(void)
     case P_FINREAL:
         finRealSpec();
         return;
+    case P_FINP1: finp1Spec(); return;
     case P_FIN59:
         fin59Spec();
         return;

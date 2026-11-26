@@ -605,7 +605,14 @@ static s32 arkMask(s32 room, s32 list, u8 *dst, s32 expanded)
     }
     return expanded;
 }
-s32 portArkRoomGdl(s32 room, u8 *dst, s32 allocsize, s32 expanded) { (void)allocsize; return N.live && expanded > 0 ? arkMask(room, 0, dst, expanded) : expanded; }
+s32 portArkRoomGdl(s32 room, u8 *dst, s32 allocsize, s32 expanded)
+{
+    extern s32 facend_floor_room_gdl(s32 room, u8 *dl, s32 len);   /* finale 1.1: the upper-level film floor */
+    (void)allocsize;
+    if (!N.live || expanded <= 0) return expanded;
+    expanded = arkMask(room, 0, dst, expanded);
+    return facend_floor_room_gdl(room, dst, expanded);
+}
 s32 portArkRoomSecGdl(s32 room, u8 *dst, s32 expanded) { return N.live && expanded > 0 ? arkMask(room, 1, dst, expanded) : expanded; }
 /* a stock tile of the combined stan (src 1..3, stock index) / a generated one (src 4) */
 StandTile *portArkTile(s32 src, s32 idx)
