@@ -89,6 +89,7 @@ enum { SRC_GLASS, SRC_SPAWN, SRC_OURU };
 typedef struct P4Storm {
     ChrRecord *c; s16 num; s32 src, st, leg, nLeg, t, legT, assist, arrived, engT, slot, hostageHold;
     f32 lx[P4_MAXLEG], lz[P4_MAXLEG];
+    f32 bestD; s32 noProgT, snaps;   /* GM-14 QA: stall watchdog of the assist steps */
 } P4Storm;
 
 /* the hostage lines: stock LarkE text, stock order; the stock ai_22 timing shifted by Alec's line */
@@ -582,15 +583,34 @@ static void tickMember(P4Storm *m, s32 i, s32 dt)
     x = m->lx[m->leg]; z = m->lz[m->leg];
     if (distTo(c, x, z) < (m->leg == m->nLeg - 1 && m->slot ? 6.0f : 10.0f)) {
         if (m->leg == m->nLeg - 1 && m->slot) { arrive(m, i); return; }
-        m->leg++; m->legT = 0; m->assist = 0;
+        m->leg++; m->legT = 0; m->assist = 0; m->bestD = 0; m->noProgT = 0;
         runTo(c, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT);
         return;
     }
     m->legT += dt;
     if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && (m->legT % 30) < dt) runTo(c, x, z, SPEED_SPRINT);
     if (m->legT > 5 * TPS) {   /* stalled on this leg: walk him along it */
-        if (!m->assist++) { R.stormAssist++; printf(P4 ": storm %d slow on leg %d (%.1f off, act %d) - assist steps\n", i, m->leg, distTo(c, x, z), c->actiontype); }
-        glideStep(c, x, z, 2.5f);
+        f32 d = distTo(c, x, z);
+        s32 moved;
+        if (!m->assist++) { R.stormAssist++; printf(P4 ": storm %d slow on leg %d (%.1f off, act %d) - assist steps\n", i, m->leg, d, c->actiontype); }
+        moved = glideStep(c, x, z, 2.5f);
+        /* GM-14 QA (finp4 leg 1, 3 of 3 runs): the glide only steps onto floor; at the room-62 glass wall the straight
+         * step has no tile, so Ourumov stood 34 auth short of portal 79 for the whole storm (60 s timeout, hostage
+         * without his men). No floor on the step or no progress for 2 s: set him on the leg's own point (on the
+         * route, so it has floor), else go on to the next leg. */
+        if (m->bestD <= 0.0f || d < m->bestD - 1.0f) { m->bestD = d; m->noProgT = 0; } else m->noProgT += dt;
+        if (!moved || m->noProgT > 2 * TPS) {
+            f32 ax, ay, az;
+            authOf(c, &ax, &ay, &az);
+            m->snaps++; m->noProgT = 0; m->bestD = 0;
+            if (placeChr(c, x, ay - 22.0f, z) || placeChr(c, x, P4_UPPER_FLOOR, z))
+                printf(P4 ": storm %s %d stuck on leg %d (%.1f off, %s) - set on the leg point\n", i == R.ouruIdx ? "Ourumov" : "soldier", i, m->leg, d, moved ? "no progress 2 s" : "no floor on the step");
+            else if (m->leg < m->nLeg - 1) {
+                printf(P4 ": storm %s %d stuck on leg %d (%.1f off) - no floor at the leg point, next leg\n", i == R.ouruIdx ? "Ourumov" : "soldier", i, m->leg, d);
+                m->leg++; m->legT = 0; m->assist = 0;
+                runTo(c, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT);
+            }
+        }
     }
 }
 static void alecHold(ChrRecord *a)

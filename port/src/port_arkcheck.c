@@ -203,7 +203,7 @@ static void musMon(void)
         MM.dblBad = 1; issue("music: a cue started twice in one life (beat %d, Facility X %d, Runway %d, Runway X %d)", S[MS_NBEAT], S[MS_NFACX], S[MS_NRUN], S[MS_NRUNX]); }
 
     /* the watch pause / resume, once: finp2 flow, leg 1, the beat running for 3 s */
-    if (K.finp2 && K.p2Leg == 0 && MM.pz < 3 && !S[MS_FROZEN]) {
+    if (K.finp2 && K.p2Leg == 0 && MM.pz < 3 && !S[MS_FROZEN] && !(getenv("GE_ARK_MUSPAUSETEST") && getenv("GE_ARK_MUSPAUSETEST")[0] == '0')) {
         s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
         if (MM.pz == 0 && mst == 4 && since >= 3 * TPS && ms == MISSION_STATE_1) {
             MM.pzVol = mmVol(3); MM.pzT = K.total; MM.pz = 1;
