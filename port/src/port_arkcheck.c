@@ -87,7 +87,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -111,6 +111,7 @@ static struct {
     s32 galDrop;  /* case 4: the gallery-drop shot, separate from the kill check */
     s32 finReal;  /* v0.3.3c GE_ARK_FINALREAL: ark_finale + real pad input only, no GE_ARK_FACEND, no test hooks */
     f32 frLast[3], frErr, frPt[32][2]; s32 frSeal, frGal, frGlass, frN, frI, frShoot, frShot, frFreed, frMusBad, frBeatOk, frHostT, frHost;
+    s32 fin59, f59Leg, f59Reset0;   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
@@ -204,6 +205,12 @@ void portArkCheckInit(int argc, char **argv)
             K.facend = 0; K.finMode = 0;
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finreal spec: difficulty 007, Dam start, console ark_finale, then pad input only (Z, stick) - no GE_ARK_FACEND, no invincibility, no teleports");
+        } }
+    {   const char *s = getenv("GE_ARK_FIN59"); K.fin59 = (s && s[0] && s[0] != '0');
+        if (K.fin59) {
+            K.facend = 0; K.finMode = 0; K.finReal = 0;
+            b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+            lg("fin59 spec: difficulty 007, Dam start, console ark_finale (room 59), walk into room 60, abort, restart, again");
         } }
     if (K.facend) {
         b3sSetEnv("GE_DIFF", "3");                 /* 007 */
@@ -574,7 +581,7 @@ static void finish(const char *why)
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
-    if (K.facend || K.finReal) {
+    if (K.facend || K.finReal || K.fin59) {
         /* One result, then leave. A later stage chain or title relaunch
          * otherwise starts the whole bottling run a second time. */
         extern void portRenderThreadShutdown(void);
@@ -1015,7 +1022,7 @@ s32 portArkCheckNextLeg(s32 *diff)
         K.demoDone = 1; K.rstCalls = 0; lg("demo first: demo ended, back at the title; idling %d ticks", K.titleIdle);
     }
     if (++K.rstCalls < (K.demoFirst && K.rstLeg == 0 ? K.titleIdle : 120)) return 0;
-    *diff = (K.rstDiff0 + K.rstLeg) & 3;
+    *diff = K.fin59 ? 3 : (K.rstDiff0 + K.rstLeg) & 3;   /* fin59: 007 on every leg */
     lg("restart test: leg %d: starting Arkhangelsk again (difficulty %d)", K.rstLeg + 1, *diff);
     next(P_WAIT);
     return 1;
@@ -1175,7 +1182,7 @@ static void finaleStart(void)
     if (shotBusy()) return;
     if (K.wp == 0) {
         if (K.t < 60) return;
-        if (K.finMode == 1) { lg("finale: typed ark_finale into the console"); portConsoleRunLine("ark_finale"); }
+        if (K.finMode == 1) { lg("finale: typed ark_finale_door into the console"); portConsoleRunLine("ark_finale_door"); }   /* phase 0.4: ark_finale is room 59 now */
         else lg("finale: --ark-spawn-finale start");
         K.wp = 1; K.t = 0; return;
     }
@@ -1341,8 +1348,8 @@ static void finRealSpec(void)
             K.frFreed = n;
             lg("finreal: %d Dam guard slots freed (as when their corpses fade)", n);
         }
-        lg("finreal: typed ark_finale into the console");
-        portConsoleRunLine("ark_finale");
+        lg("finreal: typed ark_finale_door into the console");   /* phase 0.4: ark_finale is room 59 now */
+        portConsoleRunLine("ark_finale_door");
         K.sub = 1; K.t = 0; return;
     case 1:
         if (K.t < 90) return;
@@ -1810,6 +1817,106 @@ static s32 mineHarness(void)
     return 1;
 }
 
+/* phase 0.4 GE_ARK_FIN59=1: the film-finale foundation. Dam start at 007, console ark_finale: Bond in room 59
+ * (runtime 195) on the stock spot, facing room 60 (yaw 90), decoder drawn, objectives 3..5 done, the machine in
+ * HATCH_APPROACH, the legacy flow idle. Stick forward walks him into room 60: the hatch trigger zone is logged and
+ * the machine holds (package 1 not built). The slot manager binds / validates / releases a live chr and refuses a
+ * dead one. Then abort to the title and start again (007): the machine, roles and legacy state must come back idle. */
+#include "port_ark_finale_sm.h"
+static void fin59Spec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    extern OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum);
+    extern void set_missionstate(s32 state);
+    extern void bossRunTitleStage(void);
+    f32 p[3];
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;   /* 007 corridor guards: health topped up, not invincible */
+    switch (K.sub) {
+    case 0:
+        if (K.t < 60) return;
+        lg("fin59: leg %d: before ark_finale: machine %s, roles %d, legacy phase %d, resets %d",
+           K.f59Leg + 1, facend_phase_name(facend_phase()), facend_roles_held(), portArkFacendPhase(), facend_restart_count());
+        if (facend_phase() != FACEND_PHASE_IDLE) issue("fin59: leg %d: machine %s at level start, want IDLE", K.f59Leg + 1, facend_phase_name(facend_phase()));
+        if (facend_roles_held()) issue("fin59: leg %d: %d role binding(s) survived the load", K.f59Leg + 1, facend_roles_held());
+        if (portArkFacendPhase() != PORT_ARK_FE_IDLE) issue("fin59: leg %d: legacy facend phase %d at level start", K.f59Leg + 1, portArkFacendPhase());
+        if (K.f59Leg == 0) K.f59Reset0 = facend_restart_count();
+        else if (facend_restart_count() <= K.f59Reset0) issue("fin59: leg %d: no reset since leg 1 (%d, leg 1 %d)", K.f59Leg + 1, facend_restart_count(), K.f59Reset0);
+        lg("fin59: typed ark_finale into the console");
+        portConsoleRunLine("ark_finale");
+        K.sub = 1; K.t = 0; return;
+    case 1: {
+        f32 sx, sz, d, th; s32 i;
+        if (K.t < 90) return;
+        bondAuth(p);
+        sx = (f32)(ARK_AX + ARK_FA * (FACEND_SPAWN_STOCK_X - ARK_FSX)); sz = (f32)(ARK_AZ + ARK_FA * (FACEND_SPAWN_STOCK_Z - ARK_FSZ));
+        d = sqrtf((p[0] - sx) * (p[0] - sx) + (p[2] - sz) * (p[2] - sz));
+        th = g_CurrentPlayer->vv_theta;
+        lg("fin59: Bond %.1f %.1f %.1f room %d theta %.1f, %.1f auth from the room-59 spot (%.1f %.1f), weapon %d, machine %s",
+           p[0], p[1], p[2], bondRoom(), th, d, sx, sz, (s32)getCurrentPlayerWeaponId(GUNRIGHT), facend_phase_name(facend_phase()));
+        if (bondRoom() != FACEND_ROOM_SPAWN) issue("fin59: Bond in room %d, want %d (room 59)", bondRoom(), FACEND_ROOM_SPAWN);
+        if (d > 6.0f) issue("fin59: Bond %.1f auth from the room-59 spot", d);
+        if (fabsf(th - FACEND_SPAWN_YAW) > 3.0f) issue("fin59: theta %.1f, want %.0f (facing room 60)", th, FACEND_SPAWN_YAW);
+        if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_DOORDECODER) issue("fin59: weapon %d in hand, want the door decoder", (s32)getCurrentPlayerWeaponId(GUNRIGHT));
+        for (i = 3; i <= 5; i++) if (get_status_of_objective(i) != OBJECTIVESTATUS_COMPLETE) issue("fin59: objective %d not complete after ark_finale", i);
+        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("fin59: machine %s after ark_finale, want HATCH_APPROACH", facend_phase_name(facend_phase()));
+        if (portArkFacendPhase() != PORT_ARK_FE_IDLE) issue("fin59: legacy facend phase %d after ark_finale", portArkFacendPhase());
+        shot(K.f59Leg ? "fin59_start_leg2" : "fin59_start");
+        K.sub = 2; K.t = 0; return; }
+    case 2:   /* stick forward: west through portal 76 into room 60 */
+        if (shotBusy()) return;
+        g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 60;
+        if (bondRoom() == FACEND_ROOM_HATCH && K.t > 20) {
+            g_PortGotoActive = 0; g_PortGotoStickY = 0;
+            bondAuth(p);
+            lg("fin59: in room 60 after %d ticks at %.1f %.1f %.1f, hatch zone %d, machine %s", K.t, p[0], p[1], p[2], facend_hatch_zone_reached(), facend_phase_name(facend_phase()));
+            K.sub = 3; K.t = 0; return;
+        }
+        if (K.t > 8 * TPS) { g_PortGotoActive = 0; bondAuth(p); issue("fin59: Bond did not reach room 60 in 8 s (room %d, %.1f %.1f)", bondRoom(), p[0], p[2]); K.sub = 3; K.t = 0; }
+        return;
+    case 3: {
+        s32 i, bound = 0, slot;
+        if (K.t < 30) return;
+        if (!facend_hatch_zone_reached()) issue("fin59: the hatch trigger zone was not reached");
+        if (facend_phase() != FACEND_PHASE_HATCH_APPROACH) issue("fin59: machine %s after room 60, want HATCH_APPROACH (package 1 not built)", facend_phase_name(facend_phase()));
+        if (facend_set_phase(FACEND_PHASE_GLASS_VOLLEY, "fin59 reserved-phase check")) issue("fin59: the machine entered a reserved phase");
+        for (i = 0; i < g_NumChrSlots && !bound; i++) {   /* slot manager: bind a live chr, read it back, refuse a second role, release */
+            ChrRecord *c = &g_ChrSlots[i];
+            if (!facend_chr_live(c)) continue;
+            bound = 1;
+            if (!facend_role_bind(FACEND_ROLE_STORM_0, c, "fin59 self-test")) issue("fin59: slots: bind of live chr 0x%x refused", (u32)(u16)c->chrnum);
+            else {
+                if (facend_role_chr(FACEND_ROLE_STORM_0) != c || facend_role_chrnum(FACEND_ROLE_STORM_0) != c->chrnum) issue("fin59: slots: role read-back wrong");
+                if (facend_role_bind((FacendRole)(FACEND_ROLE_STORM_0 + 1), c, "fin59 double bind")) issue("fin59: slots: one chr bound to two roles");
+                facend_role_release(FACEND_ROLE_STORM_0, "fin59 self-test");
+                if (facend_role_chr(FACEND_ROLE_STORM_0)) issue("fin59: slots: released role still answers");
+            }
+        }
+        for (i = 0; i < g_NumChrSlots; i++) {   /* a corpse / removed record must be refused */
+            ChrRecord *c = &g_ChrSlots[i];
+            if (c->model && c->prop && !facend_chr_live(c)) {
+                if (facend_role_bind(FACEND_ROLE_STORM_LAST, c, "fin59 corpse check")) issue("fin59: slots: dead chr 0x%x was bound", (u32)(u16)c->chrnum);
+                else lg("fin59: slots: dead chr 0x%x refused", (u32)(u16)c->chrnum);
+                break;
+            }
+        }
+        slot = facend_slot_claimable();
+        lg("fin59: slots: live chr %s, first claimable slot %d of %d, roles held %d", bound ? "found" : "NONE", slot, g_NumChrSlots, facend_roles_held());
+        if (!bound) issue("fin59: slots: no live chr to test with");
+        if (facend_roles_held()) issue("fin59: slots: %d role(s) still held after the self-test", facend_roles_held());
+        {   char b[400]; if (facend_state_text(b, (s32)sizeof b)) lg("%s", b); }
+        if (K.f59Leg >= 1) { finish("fin59 ok"); return; }
+        /* one bound role on purpose: the restart must clear it */
+        for (i = 0; i < g_NumChrSlots; i++) if (facend_chr_live(&g_ChrSlots[i]) && facend_role_bind(FACEND_ROLE_ALEC, &g_ChrSlots[i], "fin59 restart probe")) break;
+        lg("fin59: leg 1 done (machine %s, roles held %d), abort to the title (as the watch's Abort)", facend_phase_name(facend_phase()), facend_roles_held());
+        set_missionstate(0);
+        bossRunTitleStage();
+        mission_failed_or_aborted = TRUE;
+        K.f59Leg++; K.rstLeg++; K.rstCalls = 0;
+        next(P_RSTWAIT);
+        return; }
+    }
+}
+
 void portArkCheckTick(void)
 {
     s32 st, L, done[4] = { 0 };
@@ -1849,6 +1956,7 @@ void portArkCheckTick(void)
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
+        if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
             { f32 b[3], s = SC(); extern f32 level_scale; bondAuth(b); lg("stock: Bond feet %.1f %.1f %.1f room %d, SC %.4f level_scale %.4f, pad 100 at %.1f %.1f %.1f", b[0], b[1], b[2], bondRoom(), s, level_scale,
                 g_CurrentSetup.pads[100].pos.x / s, g_CurrentSetup.pads[100].pos.y / s, g_CurrentSetup.pads[100].pos.z / s); } next(P_SV); return; }
@@ -1886,6 +1994,9 @@ void portArkCheckTick(void)
         return;
     case P_FINREAL:
         finRealSpec();
+        return;
+    case P_FIN59:
+        fin59Spec();
         return;
     case P_GUNSHOW:
         gunShowTick();

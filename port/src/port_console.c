@@ -426,7 +426,8 @@ static void conCmdHelp(void)
     conPrintLn(0, "  ark_bungee            Bond to the dam walkway before the jump platform (pad 330), facing the jump");
     conPrintLn(0, "  ark_gashall           Bond to the Facility gas hall before the mines (teleport; film scene reset only if it is on)");
     conPrintLn(0, "  ark_bottling          Bond outside the bottling door-decoder door, Facility loadout");
-    conPrintLn(0, "  ark_finale            Facility finale: Bond outside the bottling door, Dr. Doak met, door decoder in hand");
+    conPrintLn(0, "  ark_finale            Facility finale (film rebuild): Bond in room 59 facing room 60 / the floor hatch, Dr. Doak met, door decoder in hand");
+    conPrintLn(0, "  ark_finale_door       Facility finale (v0.3.3 start): Bond outside the bottling door, Dr. Doak met, door decoder in hand");
     conPrintLn(0, "  ark_facend_state      Facility ending phase and timers");
     conPrintLn(0, "keys: PgUp/PgDn/Home/End scroll, Up/Down recall");
 }
@@ -876,10 +877,10 @@ static void conExecute(char *line)
             portConPrintf(0, "caverns_flut: only in the Caverns level (load Caverns on 007, then try again)\n");
         }
     }
-    else if (conStrEqI(cmd, "ark_bungee") || conStrEqI(cmd, "ark_gashall") || conStrEqI(cmd, "ark_bottling") || conStrEqI(cmd, "ark_finale"))
+    else if (conStrEqI(cmd, "ark_bungee") || conStrEqI(cmd, "ark_gashall") || conStrEqI(cmd, "ark_bottling") || conStrEqI(cmd, "ark_finale") || conStrEqI(cmd, "ark_finale_door"))
     {   /* Arkhangelsk: queued for the game thread (port_ark_rt.c portArkRtTick) */
         extern s32 portArkConCmd(const char *cmd);
-        const char *c = conStrEqI(cmd, "ark_finale") ? "ark_finale" : conStrEqI(cmd, "ark_bottling") ? "ark_bottling" : conStrEqI(cmd, "ark_gashall") ? "ark_gashall" : "ark_bungee";
+        const char *c = conStrEqI(cmd, "ark_finale_door") ? "ark_finale_door" : conStrEqI(cmd, "ark_finale") ? "ark_finale" : conStrEqI(cmd, "ark_bottling") ? "ark_bottling" : conStrEqI(cmd, "ark_gashall") ? "ark_gashall" : "ark_bungee";
 
         if (!portArkConCmd(c))
         {
@@ -898,6 +899,9 @@ static void conExecute(char *line)
         if (!portArkFacendStateText(b, (s32)sizeof b)) b[0] = 0;
         portConPrintf(0, "%s\n", b[0] ? b : "facend: no state");
         printf("ge: console: %s\n", b[0] ? b : "facend: no state");
+        {   extern s32 facend_state_text(char *buf, s32 cap);   /* phase 0.4 film finale machine */
+            if (facend_state_text(b, (s32)sizeof b)) { portConPrintf(0, "%s\n", b); printf("ge: console: %s\n", b); }
+        }
     }
     else if (conStrEqI(cmd, "clear"))
     {

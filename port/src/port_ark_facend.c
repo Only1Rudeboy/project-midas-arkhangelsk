@@ -3757,7 +3757,10 @@ extern void propExecuteTickOperation(PropRecord *prop, TICKOP op);
 extern s32 currentPlayerEquipWeaponWrapper(GUNHAND hand, s32 next_weapon);
 extern s32 bondinvHasPropInInv(PropRecord *prop);
 static s32 s_finaleObj[3] = { 3, 4, 5 };   /* Dam bungee, Facility lab area, double agent (the 13-entry list) */
-s32 portArkFacendFinaleState(const char *why)
+s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor);
+s32 portArkFacendFinaleState(const char *why) { return portArkFacendFinaleStateEx(why, 1); }
+/* faceDoor 0 (phase 0.4 ark_finale, room 59): the same objectives / decoder, Bond keeps the facing of his spawn */
+s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor)
 {
     s32 j, gave = 0, flags = 0, rooms = 0, done = 0;
     for (j = 0; j < 3; j++) {
@@ -3795,7 +3798,7 @@ s32 portArkFacendFinaleState(const char *why)
     if (!bondinvItemAvailable(ITEM_DOORDECODER)) { bondinvAddInvItem(ITEM_DOORDECODER); gave++; }
     currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_DOORDECODER);
     {   /* face the decoder door itself (its prop, not the pad), level, so the decoder can be used on it at once */
-        DoorRecord *d = decoderDoor();
+        DoorRecord *d = faceDoor ? decoderDoor() : NULL;
         if (d && d->prop && g_CurrentPlayer && g_CurrentPlayer->prop) {
             f32 dx = d->prop->pos.x - g_CurrentPlayer->prop->pos.x, dz = d->prop->pos.z - g_CurrentPlayer->prop->pos.z, y;
             if (dx * dx + dz * dz > 1e-6f) {

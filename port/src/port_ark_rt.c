@@ -63,6 +63,7 @@ static inline s32 arkPdLayer(s32 pd)
     return kArksPd[pd].src == 1 ? 2 : kArksPd[pd].src == 2 ? 3 : 1;
 }
 #include "port_ark_scene.h"
+#include "port_ark_finale_sm.h"
 #include "bgfog.h"
 extern vec3d g_ForceBondMoveOffset;
 extern CurrentEnvironmentRecord g_CurrentEnvironment;
@@ -129,7 +130,8 @@ extern stagesetup g_CurrentSetup;
 static s32 s_arrived;   /* v0.3: bit 2 / 3 = the Facility / Runway start loadout credited */
 static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; f32 ylo, yhi; } HF;   /* ylo / yhi: model bottom / top below / above the origin (live) */   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 static s32 s_hatchSeated;
-void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; portArkMusicReset(); { extern void portArkFacendReset(void); portArkFacendReset(); } }
+static s32 s_finaleSpawnDone, s_finaleSpawnWait;   /* --ark-spawn-finale: once per level load (were function statics that survived a restart) */
+void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; s_finaleSpawnDone = 0; s_finaleSpawnWait = 0; portArkMusicReset(); facend_reset_all("level load"); }   /* phase 0.4: the finale machine, its roles and the legacy facend state, on every load / restart */
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
 /* v0.3 full: Bond arrives in the Facility (lv 2) / on the Runway (lv 3) -> that part's stock start loadout (its
@@ -709,7 +711,7 @@ static void gasTick(s32 room, s32 dt)
 }
 static s32 s_dbgHold; static f32 s_dbgH[3];
 static void conTeleport(s32 kind);
-static volatile s32 s_conReq;   /* console teleport: 1 ark_bungee, 2 ark_gashall, 3 ark_bottling, 4 ark_finale */
+static volatile s32 s_conReq;   /* console teleport: 1 ark_bungee, 2 ark_gashall, 3 ark_bottling, 4 ark_finale (room 59), 5 ark_finale_door */
 extern void portArkMusicJumpTo(s32 layer);
 static s32 s_auditOn; static f32 s_ae[3], s_al[3];
 static s32 s_auditKeepLedge;   /* hold stan on room 59 so the moss rim and plate still draw */
@@ -1009,17 +1011,16 @@ void portArkRtTick(void)
     if (s_conReq) { s32 k = s_conReq; s_conReq = 0; conTeleport(k); }
     {   /* v0.3.3 --ark-spawn-finale: the finale state once, on the first live tick after the bottling-door spawn */
         extern s32 portArkSpawnFinale(void);
-        static s32 finaleDone;
-        static s32 finaleWait;
         /* after the intro (first-person view, 30 ticks): the level start's own weapon draw is over by then */
-        if (portArkSpawnFinale() && !finaleDone && g_CameraMode == CAMERAMODE_FP && ++finaleWait >= 30) {
-            finaleDone = 1;
-            conTeleport(4);   /* the same as typing ark_finale: spot, loadout, layer, music, the finale state */
+        if (portArkSpawnFinale() && !s_finaleSpawnDone && g_CameraMode == CAMERAMODE_FP && ++s_finaleSpawnWait >= 30) {
+            s_finaleSpawnDone = 1;
+            conTeleport(5);   /* the same as typing ark_finale_door: the decoder-door spot, loadout, layer, music, the finale state */
         }
     }
     if (g_ClockTimer <= 0) return;
     dt = g_ClockTimer;
     { extern void portArkFacendTick(s32 dt); portArkFacendTick(dt); }
+    facend_tick(dt);   /* phase 0.4: the film finale state machine */
     sc = get_room_data_float2();
     fx = bp->pos.x / sc; fy = g_CurrentPlayer->field_70 / sc; fz = bp->pos.z / sc;
     if (R.st != RT_WALK) fy = R.cur[1];   /* riding: the scripted feet, not the stan floor the engine re-snaps to */
@@ -1466,7 +1467,7 @@ static s32 spotClear(StandTile *t, f32 x, f32 z)
     return stanTestVolume(&tt, x * sc, z * sc, r + 4.0f * sc, CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER, h, a) < 0;
 }
 /* the spot of --ark-spawn-bungee / --ark-spawn-gashall / --ark-spawn-bottling
- * (also the console teleports). mode 0 bungee, 1 gas hall, 2 bottling door. */
+ * (also the console teleports). mode 0 bungee, 1 gas hall, 2 bottling door, 3 finale room 59 (ark_finale). */
 static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh, f32 *look)
 {
     extern stagesetup g_CurrentSetup;
@@ -1475,6 +1476,52 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
     f32 sc, lx, lz, len, ax, az, feet;
     StandTile *t = NULL;
     s32 d;
+    if (gas == 3) {
+        /* phase 0.4 ark_finale: room 59 (runtime FACEND_ROOM_SPAWN), on the axis of portal 76, facing west into room 60
+         * where the floor hatch is. The stock spot is converted with the Facility placement (port_ark_setup.c). If it has
+         * no room-59 floor, nearby spots along the corridor are tried; each must hold an 8 auth ring of level floor. */
+        static const f32 kOff[7][2] = { { 0, 0 }, { 40, 0 }, { -40, 0 }, { 0, 40 }, { 0, -40 }, { 80, 0 }, { 0, 80 } };
+        s32 k;
+        sc = get_room_data_float2();
+        for (k = 0; k < 7 && !t; k++) {
+            f32 sx = FACEND_SPAWN_STOCK_X + kOff[k][0], sz = FACEND_SPAWN_STOCK_Z + kOff[k][1], fl;
+            s32 ok = 1;
+            StandTile *c;
+            ax = (f32)(ARK_AX + ARK_FA * (sx - ARK_FSX));
+            az = (f32)(ARK_AZ + ARK_FA * (sz - ARK_FSZ));
+            feet = (f32)(ARK_FY + ARK_FA * FACEND_SPAWN_STOCK_Y);
+            c = tileBelow(ax, feet + 40.0f, az, NULL);
+            if (!c || (s32)c->room != FACEND_ROOM_SPAWN) continue;
+            fl = bondviewYPositionRelated(c, ax * sc, az * sc) / sc;
+            if (!(fl == fl) || fabsf(fl - feet) > 10.0f) continue;
+            for (s32 q = 0; q < 8 && ok; q++) {
+                f32 px = ax + 8.0f * sinf(q * 0.785398f), pz = az + 8.0f * cosf(q * 0.785398f), f2;
+                StandTile *e = tileBelow(px, fl + 30.0f, pz, NULL);
+                if (!e) { ok = 0; break; }
+                f2 = bondviewYPositionRelated(e, px * sc, pz * sc) / sc;
+                if (!(f2 == f2) || fabsf(f2 - fl) > 3.0f) ok = 0;
+            }
+            if (!ok) continue;
+            t = c; feet = fl;
+            if (k) printf(ARK ": finale spawn: room-59 spot %d used (offset %.0f %.0f stock)\n", k, kOff[k][0], kOff[k][1]);
+        }
+        if (!t) {
+            printf(ARK ": finale spawn: no room-59 floor near stock %.0f %.0f; keeping Bond where he is\n", FACEND_SPAWN_STOCK_X, FACEND_SPAWN_STOCK_Z);
+            return;
+        }
+        pos->x = ax * sc; pos->z = az * sc;
+        *stan = t;
+        *stanh = feet * sc;
+        pos->y = g_CurrentPlayer->eyeheight + *stanh;
+        g_CurrentPlayer->field_70 = *stanh;
+        *look = FACEND_SPAWN_YAW * (M_TAU_F / 360.0f);
+        g_CurrentPlayer->vv_verta = 0.0f;
+        printf(ARK ": finale spawn: Bond at %.1f %.1f %.1f (room %d), yaw %.0f, facing room 60 / the floor hatch (%.1f %.1f, %.1f auth ahead)\n",
+               ax, feet, az, (s32)t->room, FACEND_SPAWN_YAW,
+               (f32)(ARK_AX + ARK_FA * (FACEND_HATCH_STOCK_X - ARK_FSX)), (f32)(ARK_AZ + ARK_FA * (FACEND_HATCH_STOCK_Z - ARK_FSZ)),
+               ax - (f32)(ARK_AX + ARK_FA * (FACEND_HATCH_STOCK_X - ARK_FSX)));
+        return;
+    }
     if (gas == 2) {
         /* Corridor side of Facility pad 121. The side is whichever way is away
          * from Alec, and the spot only has to hold a ~7 auth circle (spotClear's
@@ -1588,12 +1635,12 @@ static void spawnSpot(s32 gas, struct coord3d *pos, StandTile **stan, f32 *stanh
 s32 portArkConCmd(const char *cmd)
 {
     if (!portArkLive()) return 0;
-    s_conReq = !strcmp(cmd, "ark_finale") ? 4 : !strcmp(cmd, "ark_bottling") ? 3 : !strcmp(cmd, "ark_gashall") ? 2 : 1;
+    s_conReq = !strcmp(cmd, "ark_finale_door") ? 5 : !strcmp(cmd, "ark_finale") ? 4 : !strcmp(cmd, "ark_bottling") ? 3 : !strcmp(cmd, "ark_gashall") ? 2 : 1;
     return 1;
 }
 static const char *conKindName(s32 kind)
 {
-    return kind == 4 ? "ark_finale" : kind == 3 ? "ark_bottling" : kind == 2 ? "ark_gashall" : "ark_bungee";
+    return kind == 5 ? "ark_finale_door" : kind == 4 ? "ark_finale" : kind == 3 ? "ark_bottling" : kind == 2 ? "ark_gashall" : "ark_bungee";
 }
 static void conTeleport(s32 kind)
 {
@@ -1601,7 +1648,7 @@ static void conTeleport(s32 kind)
     s32 L;
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return;
     pos = g_CurrentPlayer->prop->pos;
-    spawnSpot(kind >= 3 ? 2 : kind == 2, &pos, &t, &h, &look);
+    spawnSpot(kind == 4 ? 3 : kind >= 3 ? 2 : kind == 2, &pos, &t, &h, &look);
     if (!t) { printf(ARK ": console %s: no spawn floor found - Bond not moved\n", conKindName(kind)); return; }
     s_dbgHold = 0; s_auditOn = 0; s_auditKeepLedge = 0; s_still = -1;
     /* v0.2.12: no music reset here any more - a running fallback crossfade (R.musT) finishes normally; only the
@@ -1630,9 +1677,17 @@ static void conTeleport(s32 kind)
     R.envT = 0; envApplyLerp(R.envL, R.envL, 1.0f);
     portArkMusicJumpTo(L == 2 ? 2 : 1);
     if (kind == 2) portArkSceneConsoleReset();
-    if (kind == 4) {   /* v0.3.3: Doak met, the decoder handed over and drawn, the earlier objectives done */
-        extern s32 portArkFacendFinaleState(const char *why);
-        portArkFacendFinaleState("console ark_finale");
+    if (kind == 5) {   /* v0.3.3: Doak met, the decoder handed over and drawn, the earlier objectives done; facing the decoder door */
+        extern s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor);
+        portArkFacendFinaleStateEx("console ark_finale_door", 1);
+    }
+    if (kind == 4) {   /* phase 0.4: the same state, but Bond in room 59 facing room 60 (the floor hatch); package 1 armed */
+        extern s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor);
+        facend_reset_all("console ark_finale");   /* nothing of an earlier run in this level survives */
+        portArkFacendFinaleStateEx("console ark_finale", 0);
+        g_CurrentPlayer->vv_theta = look * (360.0f / M_TAU_F);
+        g_CurrentPlayer->vv_verta = 0.0f;
+        facend_arm_finale("console ark_finale");
     }
     printf(ARK ": console %s: Bond at %.1f %.1f %.1f (room %d, layer %d, yaw %.0f)\n", conKindName(kind),
            pos.x / sc, h / sc, pos.z / sc, (s32)t->room, R.layer, g_CurrentPlayer->vv_theta);

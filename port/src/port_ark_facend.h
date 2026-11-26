@@ -104,6 +104,9 @@ s32 portArkFacendWantEnglish(void);
 void portArkFacendReleaseDoor(void); /* package 3: stop forcing the decoder door shut */
 
 s32 portArkFacendPhase(void);
+/* ark_finale_door (faceDoor 1) / ark_finale room 59 (faceDoor 0): objectives up to Dr. Doak, decoder drawn */
+s32 portArkFacendFinaleState(const char *why);
+s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor);
 s32 portArkFacendStateText(char *buf, s32 cap);
 
 /* arkcheck queries. Difficulty for those specs is 007. */
