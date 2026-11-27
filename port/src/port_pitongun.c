@@ -131,6 +131,14 @@ static s32 hqRow(const char *base)
     return -1;
 }
 
+/** port_models.c (GM-26): 1 = <base> is one of the mod's content models on this level (an ark row of kHqObj: the
+ *  6-minute bomb, the finale canisters) - loaded even with hd_models=0 */
+s32 portModelContentRow(const char *base)
+{
+    s32 i = hqRow(base);
+    return i >= 0 && kHqObj[i].ark != 0;
+}
+
 /** port_models.c: 1 = <base> has an hq_mode pair (kHqObj) and swaps live */
 s32 portModelHqSwitchable(const char *base)
 {

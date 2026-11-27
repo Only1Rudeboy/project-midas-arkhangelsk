@@ -56,6 +56,8 @@ Gfx *facend_esc_draw(Gfx *gdl, s32 room);             /* portArkRoomPreDraw */
 /* tests */
 s32  facend_esc_test_place_behind(f32 back);          /* Bond back auth east of the cart, facing west (1 = placed) */
 s32  facend_esc_test_set_remain(s32 ticks);
+s32  facend_esc_test_put_on(f32 x, f32 y, f32 z);   /* GM-26 */
+void facend_esc_test_open_tunnel(void);
 s32  facend_esc_cart_roll(s32 *ticks);                 /* GM-25: 0 = not set rolling, 1 = rolling (ticks since B), 2 = done */           /* the bomb (and the shadow clock) to ticks left */
 
 typedef struct FacendEscInfo {
@@ -70,5 +72,7 @@ typedef struct FacendEscInfo {
     s32 clockOn, clockShown, remain, shadow, stalls, zero, zeroT, exploded, exitBlasts, surround, bondDead, bondDeadT;
 } FacendEscInfo;
 void facend_esc_info(FacendEscInfo *o);
+s32  facend_esc_riding(void);        /* GM-26: Bond on the belt / dropped / on the runway */
+s32  facend_esc_distracting(void);   /* GM-26: the conveyor's distraction runs */
 void facend_esc_cart_model(s32 *ok, s32 *tris, f32 lo[3], f32 hi[3]);   /* GM-24: the film cart model (Data/Models/facend_cart.obj): loaded?, tris, extent (auth) */
 #endif

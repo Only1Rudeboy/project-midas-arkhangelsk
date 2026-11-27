@@ -10161,6 +10161,13 @@ void objApplyDamage(ObjectRecord *obj, f32 damage, coord3d *pos, ITEM_IDS itemnu
                 || weaponnum == ITEM_BOMBCASE
                 || weaponnum == ITEM_PLASTIQUE)
         {
+#ifndef TARGET_N64
+            if (weaponnum == ITEM_BOMBCASE)
+            {   /* GM-26 (Arkhangelsk finale): Bond's round on the planted 6-minute bomb sets it off at once */
+                extern void portBomb6mShot(WeaponObjRecord *w, s32 item, s32 playernum);
+                portBomb6mShot((WeaponObjRecord *)obj, itemnum, playernum);
+            }
+#endif
             ((WeaponObjRecord *)obj)->timer = 0;
         }
 

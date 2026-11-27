@@ -21,6 +21,7 @@ extern char *getenv(const char *);
 #include "port_ark_fin_p4.h"
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_esc.h"
+#include "port_ark_fin_squad.h"
 
 extern s32 portArkLive(void);
 extern s32 portArkFull(void);
@@ -182,6 +183,7 @@ void facend_reset_all(const char *why)
     facend_gun_reset();     /* Alec's weapon progression */
     facend_bomb_reset();    /* GM-19: the bomb event (marker, gate, plant, timer, lines) */
     facend_esc_reset();     /* GM-20: the cart, the conveyor panel, the belt ride, the runway pursuit, the clock */
+    facend_squad_reset();   /* GM-26: the bottling-room squad's posts and replacements */
     s_resets++;
     printf(FSM ": reset all (%s): phase %s -> IDLE, %d role(s) released, reset #%d\n",
            why ? why : "", facend_phase_name(was), held, s_resets);
@@ -199,6 +201,7 @@ void facend_tick(s32 dt)
     facend_p4_tick_any(dt);   /* exits, the slab, the belt clamps (no-op in IDLE) */
     if (F.phase != FACEND_PHASE_IDLE) facend_bomb_tick(dt);   /* GM-19: lines, the plant, the timer, the tank hit */
     if (F.phase != FACEND_PHASE_IDLE) facend_esc_tick(dt);    /* GM-20: the cart, the panel, the belt, the runway, the clock */
+    if (F.phase != FACEND_PHASE_IDLE) facend_squad_tick(dt);  /* GM-26: the squad's posts, deaths and replacements from the back rooms */
     if (row->tick) row->tick(dt);
     else if (facend_hatch_armed()) facend_hatch_tick(dt);   /* the open lid stays drawn in later phases */
     row = &kPhase[F.phase];

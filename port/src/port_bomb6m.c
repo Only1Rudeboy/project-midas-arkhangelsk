@@ -137,6 +137,7 @@ typedef struct {
     char shown[8];
     s32 draws, shownQ;
     f32 plunger;     /* 0..1 of the stroke, last drawn */
+    s32 shot;   /* GM-26: set off by Bond's round */
 } Bomb;
 
 static Bomb s_bomb[BM_N];
@@ -346,7 +347,7 @@ s32 portBomb6mAdvance(PropRecord *prop, WeaponObjRecord *w)
     if (b->state == 2)
     {
         b->hold += dt;
-        if (s_holdZero && b->hold > BM_ZERO_HOLD / 2) b->hold = BM_ZERO_HOLD / 2;
+        if (s_holdZero && !b->shot && b->hold > BM_ZERO_HOLD / 2) b->hold = BM_ZERO_HOLD / 2;
         if (b->hold < BM_ZERO_HOLD) { w->timer = 1; return 1; }
         /* the stock bomb case fuse below: timer < 0 -> propExplode; the
          * massive-explosion flag picks EXPLOSION_DEF_MASSIVE (the plastique one) */
@@ -357,6 +358,19 @@ s32 portBomb6mAdvance(PropRecord *prop, WeaponObjRecord *w)
         return 0;
     }
     return 0;
+}
+
+/* GM-26 (finale): objApplyDamage - Bond's round on the planted finale bomb sets it off at once (like the plastique);
+ * other bombs keep the film charge's rule (a hit does not stop the count) */
+void portBomb6mShot(WeaponObjRecord *w, s32 item, s32 playernum)
+{
+    Bomb *b;
+    extern s32 facend_bomb_shot(struct WeaponObjRecord *w, s32 item);
+    if (!portBomb6mOn() || w == NULL || w->weaponnum != ITEM_BOMBCASE || (b = findBomb(w)) == NULL || b->state != 1) return;
+    if (playernum < 0) return;   /* only Bond's own rounds / blasts */
+    if (!facend_bomb_shot(w, item)) return;
+    b->remain = 0; b->state = 2; b->hold = BM_ZERO_HOLD; b->shot = 1;
+    printf("bomb6m: shot (item %d) - the charge goes off at once\n", (int) item);
 }
 
 /* GM-19 (finale): a placed bomb's countdown for the finale module; 1 if w is a live 6-minute bomb */
@@ -395,6 +409,12 @@ static s32 inUseRange(PropRecord *p)
     f32 dx, dy, dz, ang, yaw, diff, ux, uy, uz;
     extern s32 facend_bomb_use_point(struct WeaponObjRecord *w, f32 *x, f32 *y, f32 *z);
     if (p == NULL || g_CurrentPlayer == NULL || (player = g_CurrentPlayer->prop) == NULL) return 0;
+    if (p->type == PROP_TYPE_WEAPON && p->weapon != NULL)
+    {   /* GM-26: the finale bomb has its own generous reach (port_ark_fin_bomb.c) */
+        extern s32 facend_bomb_use_range(struct WeaponObjRecord *w);
+        s32 r = facend_bomb_use_range(p->weapon);
+        if (r >= 0) return r;
+    }
     if (p->type == PROP_TYPE_WEAPON && p->weapon != NULL && facend_bomb_use_point(p->weapon, &ux, &uy, &uz)) { dx = ux - player->pos.x; dy = uy - player->pos.y; dz = uz - player->pos.z; }   /* GM-19: the finale bomb's case on the tank face */
     else { dx = p->pos.x - player->pos.x; dy = p->pos.y - player->pos.y; dz = p->pos.z - player->pos.z; }
     if (dx * dx + dz * dz >= BM_USE_XZ2 || dy > BM_USE_Y || dy < -BM_USE_Y) return 0;

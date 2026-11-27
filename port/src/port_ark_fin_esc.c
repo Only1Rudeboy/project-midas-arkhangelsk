@@ -43,6 +43,7 @@ extern float cosf(float);
 #include "port_ark_fin_bomb.h"
 #include "port_ark_fin_esc.h"
 #include "port_ark_fin_p4geo.h"
+#include "port_ark_ai.h"
 
 extern f32 get_room_data_float2(void);
 extern Mtx *dynAllocateMatrix(void);
@@ -93,18 +94,25 @@ static const u8 kEsFight[] = {
     ai_list_end
 };
 
-/* the Facility exits on the Runway side: a spawn point (out of view, just inside) and the legs out onto the runway */
-typedef struct { const char *name; f32 x, z; s32 nLeg; f32 leg[4][2]; } EsSrc;
-static const EsSrc kSrc[3] = {
-    { "exit doors 57 / 58", 1836.0f, -1292.0f, 4, { { 1938.0f, -1323.5f }, { 1943.0f, -1385.5f }, { 1979.0f, -1440.5f }, { 1979.0f, -1545.5f } } },
-    { "hut door 1",         1752.0f, -1442.0f, 1, { { 1752.0f, -1532.0f } } },
-    { "hut door 2",         1979.0f, -1440.5f, 1, { { 1979.0f, -1545.5f } } },
-};
 static const f32 kHutDoor[2][2] = { { 1752.3f, -1466.2f }, { 1943.8f, -1466.1f } };
 static const f32 kTunnelDoor[2] = { 1577.5f, -1351.4f };
 
 enum { PS_NONE, PS_LEG, PS_CHASE, PS_ENGAGE, PS_DEAD };
-typedef struct { ChrRecord *c; s16 num; s32 st, src, leg, t, stuckT, lastRun, emerged; f32 bestD, bestLeg, d0; } EsPur;
+#define ES_MAXLEG 22
+typedef struct { ChrRecord *c; s16 num; s32 st, src, leg, t, stuckT, lastRun, emerged, nLeg, doorK; f32 bestD, bestLeg, d0, lx[ES_MAXLEG], lz[ES_MAXLEG]; } EsPur;
+/* GM-26 (Rudi t939u): the pursuers start deep in the Facility's back rooms (never at the exits / the transition) and
+ * run the whole way out: the lab rooms behind the decoder door (59 / 60 east, the back of 62 west) or the bottling
+ * hall's north end, down the stairs, south through the hall, out through exit doors 57 / 58 onto the runway. A spot
+ * Bond can see (its room drawn this frame) is skipped. */
+typedef struct { const char *name; f32 x, y, z; s32 nLeg; f32 leg[4][2]; s32 down; } EsBack;
+static const EsBack kBack[] = {
+    { "lab room 59 (east, deep)", 2150.0f, 1, -447.0f, 4, { { 2012.0f, -447.0f }, { 1985.0f, -447.0f }, { 1950.0f, -520.0f }, { 1905.0f, -547.0f } }, 1 },
+    { "lab room 60 (east)",       2012.0f, 1, -447.0f, 3, { { 1985.0f, -447.0f }, { 1950.0f, -520.0f }, { 1905.0f, -547.0f } }, 1 },
+    { "lab room 62 (west, back)", 1600.0f, 1, -470.0f, 1, { { 1848.0f, -547.0f } }, 1 },
+    { "the hall's north end",     1842.0f, 0, -702.0f, 0, { { 0 } }, 0 },
+};
+static const f32 kHallOut[][2] = { { 1874.0f, -840.0f }, { 1860.0f, -1000.0f }, { 1850.0f, -1180.0f }, { 1836.0f, -1292.0f } };
+static const f32 kExitOut[][2] = { { 1938.0f, -1323.5f }, { 1943.0f, -1385.5f }, { 1979.0f, -1440.5f }, { 1979.0f, -1545.5f } };
 
 static struct {
     s32 absT, armedLog;
@@ -115,13 +123,13 @@ static struct {
     s32 rollOn, rollT, rollDone, rollDoneT, rollStuckT, rollCarry, rollSteer, rollStarts, rollBy; f32 rollX0, rollMin, rollMax, rollLastD;   /* GM-25 (t920u): the B roll */
     /* the panel, the belt */
     s32 btnPressed, btnPressT, btnLocked, lastLockMsgT, useOwned, useOwnedT, beltOn, beltOnT;
-    DoorRecord *tunnelDoor; s32 tunnelDoorOpen, tunnelKey0, tunnelKeySaved, tunnelLocked;
+    DoorRecord *tunnelDoor; s32 tunnelDoorOpen, tunnelKey0, tunnelKeySaved, tunnelLocked, tunnelDoorsOpened;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
     s32 qLog, qFullLog, forced, hopWalkT, haveMv; f32 mpx, mdx;
     s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1, landF; StandTile *dropTile;
     /* the runway */
     s32 runway, runwayT, runwayBy, pursuitOn, pursuitT, lastSpawnT, nextNum, spawned, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased, srcRot;
-    EsPur p[ES_MAXP]; s32 nP; s32 hutOpened;
+    EsPur p[ES_MAXP]; s32 nP; s32 hutOpened; s32 srcBad[8], exitHeld[2], prePursuit, seenSkips, seenLog, exitOpens, legSnaps; f32 minSpawnD;   /* GM-26 */
     /* the clock */
     s32 clockOn, clockShown, shadow, lastRemain, stalls, zero, zeroT, exploded, exitBlasts, surround, bondDead, bondDeadT, warn;
 } E;
@@ -518,6 +526,22 @@ static s32 btnAimed(f32 bx, f32 by, f32 bz)
 /* GM-23 (Rudi t924u): the stock Runway door at the tunnel's far end stays as it is - no shutter in front of it any
  * more, so it carries the finale lock itself (the stock door lock bit, as package 4 does for 57 / 58): locked until
  * the exits unlock, then its stock keyflags again; the conveyor panel opens it for the ride. */
+/* GM-26 (t936u): every door along the belt's tunnel (mouth to the runway end) opens and stays unlocked */
+static void tunnelDoorsOpen(const char *why)
+{
+    PropRecord *q; f32 s = sc();
+    s32 n = 0;
+    for (q = g_ActivePropsHead; q; q = q->next) {
+        f32 x, z;
+        if (q->type != PROP_TYPE_DOOR || !q->door) continue;
+        x = q->pos.x / s; z = q->pos.z / s;
+        if (fabsf(x - FACEND_ESC_BELT_X) > 45.0f || z > FACEND_ESC_BTN_Z + 10.0f || z < FACEND_ESC_BELT_END - 30.0f) continue;
+        if (q->door->openPosition >= q->door->maxFrac - 0.01f && !q->door->keyflags) continue;
+        openDoor(q->door, "a door in the belt tunnel"); n++;
+    }
+    E.tunnelDoorsOpened += n;
+    printf(FE ": belt tunnel: %d more door(s) opened (%s)\n", n, why);
+}
 static void tunnelLock(void)
 {
     DoorRecord *d, *s;
@@ -525,11 +549,12 @@ static void tunnelLock(void)
     if (!E.tunnelDoor) E.tunnelDoor = doorNear(kTunnelDoor[0], kTunnelDoor[1], 30.0f);
     d = E.tunnelDoor;
     if (!d || !m || E.tunnelDoorOpen) return;
+    if (m == 1 && facend_bomb_planted()) m = 2;   /* GM-26: from the plant on Bond may open it himself (no key needed) */
     if (!E.tunnelKeySaved) { E.tunnelKeySaved = 1; E.tunnelKey0 = d->keyflags & ~0x80u; printf(FE ": the tunnel door (stock keyflags 0x%02x) locked with the exits\n", (u32)E.tunnelKey0); }
     s = d;
     do {
         if (m == 1) s->keyflags |= 0x80u;
-        else s->keyflags = (s->keyflags & ~0x80u) | E.tunnelKey0;
+        else s->keyflags = 0;   /* GM-26: unlocked = no lock at all (the stock door wanted a key on the Runway side) */
         s->flags2 |= PROPFLAG2_20000000;          /* guards never operate it */
         s = s->linkedDoor;
     } while (s && s != d);
@@ -540,10 +565,12 @@ static void tunnelLock(void)
 static void panelPress(void)
 {
     f32 sx, sy, sz;
-    if (facend_p4_exit_mode() != 2) {
+    /* GM-26 (Rudi t936u): the button works whenever the finale runs from the glass room on (was: only after the shot on
+     * Alec - "The conveyor controls are dead." in every earlier try); the soldiers' distraction stays the film beat's */
+    if (facend_phase() < FACEND_PHASE_GLASS_VOLLEY) {
         E.btnLocked++;
         if (E.absT - E.lastLockMsgT > 40) { HUDMESSAGEBOTTOM("The conveyor controls are dead."); E.lastLockMsgT = E.absT; }
-        printf(FE ": B on the conveyor panel: dead (exits still locked)\n");
+        printf(FE ": B on the conveyor panel: dead (the finale is not that far yet)\n");
         return;
     }
     if (E.btnPressed) { HUDMESSAGEBOTTOM("The conveyor is running."); return; }
@@ -554,9 +581,12 @@ static void panelPress(void)
     if (!E.tunnelDoor) E.tunnelDoor = doorNear(kTunnelDoor[0], kTunnelDoor[1], 30.0f);
     if (E.tunnelDoor) { openDoor(E.tunnelDoor, "the tunnel door behind the conveyor mouth"); E.tunnelDoorOpen = 1; }
     else printf(FE ": WARNING: no tunnel door near %.1f %.1f\n", kTunnelDoor[0], kTunnelDoor[1]);
+    tunnelDoorsOpen("the conveyor panel");
     facend_p4_mouth_centre(&sx, &sy, &sz);
-    E.distractN = facend_p4_distract(1, sx, sz);
-    E.distractOn = 1; E.distractT = 0;
+    if (facend_p4_cart_free() || facend_phase() == FACEND_PHASE_DONE) {   /* the film beat: they look round at the noise */
+        E.distractN = facend_p4_distract(1, sx, sz);
+        E.distractOn = 1; E.distractT = 0;
+    } else E.distractN = 0;
     if (!E.clockOn) { s32 r = -1; if (facend_bomb_timer(&r, NULL)) { E.clockOn = 1; E.shadow = r; } }
     printf(FE ": PANEL: Bond presses the conveyor button - the belt runs out through the open mouth, %d soldier(s) look round at the noise (%d ticks)\n", E.distractN, FACEND_ESC_DISTRACT);
 }
@@ -632,37 +662,56 @@ static s32 claimNum(void)
 }
 static s32 spawnPursuer(void)
 {
-    s32 k, i, slot = -1, free = chrGetNumFree();
+    s32 k, i, slot = -1, free = chrGetNumFree(), nb = (s32)(sizeof kBack / sizeof kBack[0]), pick = -1, seen = 0;
+    f32 bx = 0, by = 0, bz = 0, bd = -1.0f;
     ChrRecord *c;
+    EsPur *m;
     if (free < E.slotsMin) E.slotsMin = free;
     if (free < FACEND_ESC_FREE_SLOTS) { E.spawnFails++; return 0; }
     for (i = 0; i < ES_MAXP; i++) if (i >= E.nP || E.p[i].st == PS_DEAD || E.p[i].st == PS_NONE) { slot = i; break; }
     if (slot < 0) return 0;
-    if (!(c = portArkFacendSpawnSoldier(BODY_Russian_Soldier, claimNum()))) { E.spawnFails++; return 0; }
-    for (k = 0; k < 3; k++) {
-        const EsSrc *s = &kSrc[(E.srcRot + k) % 3];
-        StandTile *t; f32 fy = 0;
-        if (!(t = tileAt(s->x, HALL, s->z, &fy)) || portArkPart(t->room) != 3) continue;
-        if (!placeChr(c, s->x, HALL, s->z)) continue;
-        memset(&E.p[slot], 0, sizeof E.p[slot]);
-        E.p[slot].c = c; E.p[slot].num = c->chrnum; E.p[slot].st = PS_LEG; E.p[slot].src = (E.srcRot + k) % 3; E.p[slot].bestD = 1e9f; E.p[slot].bestLeg = 1e9f;
-        E.p[slot].d0 = distBond(c);
+    bondAuth(&bx, &by, &bz);
+    c = NULL;
+    for (k = 0; k < nb; k++) {   /* the next one in turn that Bond cannot see (the rotation spreads them); a spot without
+                                  * floor is dropped for good */
+        const EsBack *q = &kBack[(E.srcRot + k) % nb];
+        f32 y = q->y ? (f32)ARK_FY : HALL;
+        if (E.srcBad[(E.srcRot + k) % nb]) continue;
+        if (arkAiPointSeen(q->x, y + 20.0f, q->z)) { seen++; continue; }
+        if (!c && !(c = portArkFacendSpawnSoldier(BODY_Russian_Soldier, claimNum()))) { E.spawnFails++; return 0; }
+        if (!arkAiPlace(c, q->x, y, q->z)) { E.srcBad[(E.srcRot + k) % nb] = 1; printf(FE ": WARNING: no floor at %s for a pursuer - that spot is dropped\n", q->name); continue; }
+        pick = (E.srcRot + k) % nb; bd = sqrtf((q->x - bx) * (q->x - bx) + (q->z - bz) * (q->z - bz));
+        break;
+    }
+    E.seenSkips += seen;
+    if (pick < 0) {
+        if (c) c->hidden |= CHRHIDDEN_REMOVE;
+        E.spawnFails++; if (E.seenLog++ < 3) printf(FE ": pursuer waits - every back-room spot is in Bond's view\n"); return 0;
+    }
+    {
+        const EsBack *q = &kBack[pick];
+        f32 down[12][2];
+        s32 n;
+        m = &E.p[slot];
+        memset(m, 0, sizeof *m);
+        m->c = c; m->num = c->chrnum; m->st = PS_LEG; m->src = pick; m->bestD = 1e9f; m->bestLeg = 1e9f; m->doorK = -1;
+        for (k = 0; k < q->nLeg; k++) { m->lx[m->nLeg] = q->leg[k][0]; m->lz[m->nLeg] = q->leg[k][1]; m->nLeg++; }
+        if (q->down) { n = facend_p4_route_down(down, 12, 1); for (k = 0; k < n && m->nLeg < ES_MAXLEG - 8; k++) { m->lx[m->nLeg] = down[k][0]; m->lz[m->nLeg] = down[k][1]; m->nLeg++; } }
+        for (k = 0; k < 4; k++) { m->lx[m->nLeg] = kHallOut[k][0]; m->lz[m->nLeg] = kHallOut[k][1]; m->nLeg++; }
+        for (k = 0; k < 4; k++) { m->lx[m->nLeg] = kExitOut[k][0]; m->lz[m->nLeg] = kExitOut[k][1]; m->nLeg++; }
+        m->d0 = distBond(c);
         if (slot >= E.nP) E.nP = slot + 1;
-        E.srcRot = (E.srcRot + k + 1) % 3;
+        E.srcRot = (pick + 1) % nb;
         c->accuracyrating = 40; c->alertness = 255;
         setAi(c, kEsSleep);
-        runTo(c, s->leg[0][0], s->leg[0][1], SPEED_SPRINT);
+        arkAiDirGoto(c, m->lx[0], m->lz[0], SPEED_SPRINT, 8.0f);
         E.spawned++;
+        if (bd < E.minSpawnD || E.spawned == 1) E.minSpawnD = bd;
         if (pLive() > E.liveMax) E.liveMax = pLive();
-        printf(FE ": pursuer %d (chr 0x%x) comes running out of the Facility exit (%s), %.0f from Bond, %d live, %d chr slots free\n",
-               slot, (u32)(u16)c->chrnum, s->name, E.p[slot].d0, pLive(), chrGetNumFree());
-        return 1;
+        printf(FE ": pursuer %d (chr 0x%x) starts in %s (%.0f from Bond, out of his view) - %d legs out through the hall to the runway, %d live, %d chr slots free\n",
+               slot, (u32)(u16)c->chrnum, q->name, m->d0, m->nLeg, pLive(), chrGetNumFree());
     }
-    /* no exit floor (never seen): the spare soldier is put away */
-    c->hidden |= CHRHIDDEN_REMOVE;
-    E.spawnFails++;
-    printf(FE ": WARNING: no Facility exit floor for a pursuer\n");
-    return 0;
+    return 1;
 }
 static void tickPursuer(EsPur *m, s32 i, s32 dt)
 {
@@ -678,18 +727,28 @@ static void tickPursuer(EsPur *m, s32 i, s32 dt)
     if (m->bestD < m->d0 - 60.0f && !(m->st & 0x100)) { m->st |= 0x100; E.approached++; }
     switch (m->st & 0xff) {
     case PS_LEG: {
-        const EsSrc *s = &kSrc[m->src];
-        f32 lx = s->leg[m->leg][0], lz = s->leg[m->leg][1], dl = sqrtf((x - lx) * (x - lx) + (z - lz) * (z - lz));
-        if (dl < m->bestLeg - 0.5f) { m->bestLeg = dl; m->stuckT = 0; } else m->stuckT += dt;
-        if (dl < 10.0f) {
+        f32 lx = m->lx[m->leg], lz = m->lz[m->leg], dl = sqrtf((x - lx) * (x - lx) + (z - lz) * (z - lz));
+        s32 k;
+        for (k = 0; k < 2; k++) {   /* exit doors 57 / 58: they open for him as he comes (only Bond opens them otherwise) */
+            DoorRecord *dr = (DoorRecord *)facend_p4_exit(k);
+            f32 s = sc();
+            if (dr && dr->prop && !E.exitHeld[k] && sqrtf((dr->prop->pos.x / s - x) * (dr->prop->pos.x / s - x) + (dr->prop->pos.z / s - z) * (dr->prop->pos.z / s - z)) < 55.0f) {
+                m->doorK = k; E.exitHeld[k] = 1; facend_p4_exit_keep_open(k);
+                openDoor(dr, k ? "exit door 58 (a pursuer comes through)" : "exit door 57 (a pursuer comes through)"); E.exitOpens++;
+            }
+        }
+        if (dl < 10.0f || arkAiDirState(c) == ARK_DIR_ARRIVED) {
             m->leg++; m->bestLeg = 1e9f; m->stuckT = 0;
-            if (m->leg >= s->nLeg) { m->st = (m->st & 0x100) | PS_CHASE; m->lastRun = -1000; E.chased++; return; }
-            runTo(c, s->leg[m->leg][0], s->leg[m->leg][1], SPEED_SPRINT);
+            if (m->leg >= m->nLeg) { m->st = (m->st & 0x100) | PS_CHASE; m->lastRun = -1000; E.chased++; setAi(c, kEsSleep); arkAiSetMode(c, ARK_AI_COMBAT, "pursuer: on the runway"); return; }
+            arkAiDirGoto(c, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT, 8.0f);
             return;
         }
-        if (m->stuckT > 50 || (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && m->t > 10)) {   /* the legs are open floor: walk him along */
-            if (!glideStep(c, lx, lz, 2.4f * dt) && m->stuckT > 50) { if (!placeChr(c, lx, HALL - 47.0f, lz)) placeChr(c, lx, HALL, lz); m->stuckT = 0; }
+        if (arkAiDirState(c) == ARK_DIR_BLOCKED) {   /* the stuck guard gave up on this leg: set him on its point (open floor on the route) */
+            m->stuckT = 0; E.legSnaps++;
+            if (!arkAiPlace(c, lx, y - 22.0f, lz) && !arkAiPlace(c, lx, HALL, lz)) arkAiPlace(c, lx, (f32)ARK_FY, lz);
+            arkAiDirGoto(c, lx + 0.01f, lz, SPEED_SPRINT, 8.0f);
         }
+        if (arkAiDirState(c) != ARK_DIR_MOVING && arkAiDirState(c) != ARK_DIR_BLOCKED) arkAiDirGoto(c, lx, lz, SPEED_SPRINT, 8.0f);
         return; }
     case PS_CHASE: {
         f32 bx, by, bz;
@@ -717,11 +776,17 @@ static void runwayTick(s32 dt)
 {
     s32 i;
     if (!E.runway) {
-        if (!onRunway()) return;
-        if (facend_phase() != FACEND_PHASE_DONE && !facend_p4_cart_free()) return;   /* only after the hostage beat */
+        s32 beatOver = facend_phase() == FACEND_PHASE_DONE || facend_p4_cart_free();
+        /* GM-26 (t939u): the pursuers come out of the Facility's back rooms - they set off the moment Bond rides the
+         * belt out (the hall is behind him then), so the first are at the exits as he lands on the runway */
+        if (!E.prePursuit && beatOver && E.btnPressed && (E.onBelt || E.drop || E.dropped)) {
+            E.prePursuit = 1; E.pursuitOn = 1; E.pursuitT = 0; E.lastSpawnT = -1000; E.srcRot = 3;   /* the nearest back spot first */
+            printf(FE ": Bond rides out - the pursuers set off from the back rooms\n");
+        }
+        if (!onRunway() || !beatOver) { if (!E.prePursuit) return; goto pursue; }   /* only after the hostage beat */
         E.runway = 1; E.runwayT = E.absT; E.runwayBy = E.btnPressed && (E.hops || E.dropped) ? 1 : 2;
         if (!E.clockOn) { s32 r = -1; if (facend_bomb_timer(&r, NULL)) { E.clockOn = 1; E.shadow = r; } }
-        E.pursuitOn = 1; E.pursuitT = 0; E.lastSpawnT = -1000;
+        if (!E.prePursuit) { E.pursuitOn = 1; E.pursuitT = 0; E.lastSpawnT = -1000; E.srcRot = 3; }
         printf(FE ": RUNWAY: Bond is out (%s, room %d) - the pursuit starts%s\n", E.runwayBy == 1 ? "by the conveyor" : "by the exit doors", bondRoom(), E.clockOn ? ", the bomb clock runs on" : " (no bomb counting)");
         if (E.clockOn) {
             static char msg[80];
@@ -736,10 +801,11 @@ static void runwayTick(s32 dt)
         if (d0) openDoor(d0, "hut door 1 (the pursuers' way out)");
         if (d1) openDoor(d1, "hut door 2 (the pursuers' way out)");
     }
+pursue:
     E.pursuitT += dt;
     if (E.zero) return;
     /* fresh pursuers: a burst of three, then one every FACEND_ESC_PURSUE_GAP ticks up to the live cap */
-    if (onRunway() && !g_CurrentPlayer->bonddead && pLive() < FACEND_ESC_PURSUE_MAX) {
+    if ((onRunway() || E.prePursuit) && !g_CurrentPlayer->bonddead && pLive() < FACEND_ESC_PURSUE_MAX) {
         s32 gap = E.spawned < 3 ? 30 : FACEND_ESC_PURSUE_GAP;
         if (E.absT - E.lastSpawnT >= gap) { E.lastSpawnT = E.absT; spawnPursuer(); }
     }
@@ -859,6 +925,20 @@ s32 facend_esc_test_place_behind(f32 back)
     g_CurrentPlayer->vv_theta = 90.0f;   /* facing -x (west, toward the belt) */
     E.haveLast = 0;
     return 1;
+}
+/* GM-26 (finbelt walk test): Bond on the belt at (x, y surface, z) auth - the tile below + his feet on the surface */
+s32 facend_esc_test_put_on(f32 x, f32 y, f32 z)
+{
+    f32 fy = 0; StandTile *t = tileAt(x, y + 5.0f, z, &fy);
+    if (!t) return 0;
+    putBond(x, y * sc(), z, t);
+    return 1;
+}
+void facend_esc_test_open_tunnel(void)
+{
+    if (!E.tunnelDoor) E.tunnelDoor = doorNear(kTunnelDoor[0], kTunnelDoor[1], 30.0f);
+    if (E.tunnelDoor) { openDoor(E.tunnelDoor, "the tunnel door (TEST)"); E.tunnelDoorOpen = 1; }
+    tunnelDoorsOpen("TEST");
 }
 s32 facend_esc_test_set_remain(s32 ticks)
 {
@@ -1285,3 +1365,7 @@ Gfx *facend_esc_draw(Gfx *gdl, s32 room)
     if (panel) E.btnDraws++;
     return gdl;
 }
+
+/* GM-26: the squad's hooks */
+s32 facend_esc_riding(void) { return E.onBelt || E.drop || E.dropped || E.runway; }
+s32 facend_esc_distracting(void) { return E.distractOn; }

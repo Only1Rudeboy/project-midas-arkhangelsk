@@ -9857,6 +9857,9 @@ void chrlvTickPatrol(ChrRecord *self)
  * accumulators live in a side table because ChrRecord's layout must not grow.
  * GE_NOAIGOV=1 restores per-tick ai(). */
 #define PORT_AIGOV_SLOTS 512
+extern s32 portArkAiSkipScript(ChrRecord *c);   /* GM-26 port_ark_ai.c */
+extern void portArkAiAfterAction(ChrRecord *c);
+extern void portArkAiFrame(void);
 static u8 portAiGovAcc[PORT_AIGOV_SLOTS];
 static s32 portAiGovOff = -1;
 
@@ -10010,6 +10013,9 @@ void chrlvActionTick(ChrRecord *self)
         {
             self->sleep = 0;
 #ifndef TARGET_N64
+            /* GM-26: a chr in the Arkhangelsk director mode runs no stock script at all - the scene's director is
+             * its only brain (port_ark_ai.c); everyone else (every other level always) runs ai() as before */
+            if (!portArkAiSkipScript(self))
             if (!portAiGovDefer(self))
 #endif
             ai(self, PROP_TYPE_CHR);
@@ -10084,6 +10090,9 @@ void chrlvActionTick(ChrRecord *self)
                     break;
             }
 
+#ifndef TARGET_N64
+            portArkAiAfterAction(self);   /* GM-26: director moves / rules, companion rules, the stuck guard (Arkhangelsk only) */
+#endif
             self->chrflags &= ~CHRFLAG_NEAR_MISS;
             self->hidden &= ~(CHRHIDDEN_ALERT_GUARD_RELATED | CHRHIDDEN_BACKGROUND_AI);
             self->chrseeshot = CHR_FREE;
@@ -10201,6 +10210,7 @@ void chrlvAllChrTick(void)
 
 #ifndef TARGET_N64
     portChrDump();
+    portArkAiFrame();   /* GM-26: separation + mode census (Arkhangelsk only, no-op elsewhere) */
 #endif
 
     g_SeenBondRecentlyGuardCount = 0;

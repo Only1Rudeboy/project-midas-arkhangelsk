@@ -35,7 +35,8 @@ struct DoorRecord;
 #define P4_OURU_LINE_X             1674.0f    /* GM-25: the jumpers' line centre (below panes 311/312) if none is left */
 #define P4_OURU_LINE_Z             (-713.0f)
 #define P4_OURU_FRONT              40.0f      /* GM-25: Ourumov this far in front of the line, toward Alec */
-#define P4_KNEEL_FRONT             16.0f      /* GM-25: Alec kneels this far in front of Ourumov (Bond's side) */
+#define P4_KNEEL_STOCK             34.7f      /* GM-26 (t938u): Alec kneels this far in front of Ourumov - the original finale's
+                                                 * pads 122 / 123 (179 stock units), measured on the runtime pads when they are there */
 #define P4_SURRENDER_BEAT          40         /* GM-25: gun down, then the walk */
 #define FACEND_P4_ALEC_BEAT        120        /* blast -> "Alec?" + the storm comes in */
 #define FACEND_P4_SQ_ENGLAND       10         /* Alec's last line */
@@ -83,7 +84,7 @@ typedef struct FacendP4Info {
     s32 rollAt, rollByB, rollFallback, holdFiredAfter, holdChecks, nervRoll, execRoll;   /* GM-25: the cart-roll beat */
     s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
     /* GM-25 */
-    s32 ouruMid, surSt, surAssist, kneelT, firstSpawnT, spawnBeforeBlast; f32 ouruX, ouruZ, kneelX, kneelZ, alecToOuru;
+    s32 ouruMid, surSt, surAssist, kneelT, firstSpawnT, spawnBeforeBlast; f32 ouruX, ouruZ, kneelX, kneelZ, alecToOuru, kneelD;
 } FacendP4Info;
 void facend_p4_info(FacendP4Info *o);
 const char *facend_p4_stage_name(s32 st);
@@ -91,10 +92,15 @@ const char *facend_p4_stage_name(s32 st);
 s32 facend_p4_test_bond_hits(s32 who);                       /* 0 Ourumov, 1 Alec; 1 if a live chr was hit */
 struct ChrRecord *facend_p4_ourumov(void);
 s32 facend_p4_test_bond_kills(s32 n);                        /* What-If: Bond kills up to n live storm soldiers */
-struct DoorRecord *facend_p4_exit(s32 k);                    /* door 57 (k 0) / 58 (k 1) as last seen, NULL before */
+struct DoorRecord *facend_p4_exit(s32 k);
+void facend_p4_exit_keep_open(s32 k);   /* GM-26: the runway pursuers hold an unlocked exit open */                    /* door 57 (k 0) / 58 (k 1) as last seen, NULL before */
 s32 facend_p4_mouth_centre(f32 *x, f32 *y, f32 *z);           /* auth: the conveyor mouth centre on the hall floor side */
 /* GM-20 (5.9, port_ark_fin_esc.c) */
 s32 facend_p4_cart_free(void);                                 /* 1 from the cease fire after the shot on */
 s32 facend_p4_distract(s32 on, f32 x, f32 z);                  /* the hall soldiers look round at (x, z) / fight again */
-s32 facend_p4_firing(void);                                    /* hall soldiers firing at Bond right now */
+s32 facend_p4_firing(void);
+/* GM-26: the squad (port_ark_fin_squad.c) */
+s32 facend_p4_blasted(void);                                     /* 1 once the decoder door is blown */
+s32 facend_p4_route_down(f32 legs[][2], s32 max, s32 toFloor);   /* room 61 -> through the blown frame (-> the stairs down) */
+s32 facend_p4_squad_behave(void);                                /* SQB_*: what the squad does now */                                    /* hall soldiers firing at Bond right now */
 #endif

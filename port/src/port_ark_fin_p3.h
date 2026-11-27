@@ -74,4 +74,7 @@ s32  facend_p3_test_bond_kills_squad(void);    /* What-If test: Bond kills every
 void facend_p3_tail(s32 dt);                    /* after the handoff: a jumper still in the air lands */
 struct ChrRecord *facend_p3_jumper(s32 i);      /* landed live jumper i, else NULL (i < FACEND_P3_JUMPERS) */
 s32  facend_p3_is_jumper(struct ChrRecord *c);
+/* GM-26: the formation posts (port_ark_fin_squad.c): lane k's window spot (upper 1) or its landing below (upper 0) */
+s32 facend_p3_post(s32 k, s32 upper, f32 *x, f32 *z);
+s32 facend_p3_lanes(void);
 #endif

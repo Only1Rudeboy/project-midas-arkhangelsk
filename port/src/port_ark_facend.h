@@ -172,6 +172,7 @@ s32  portArkFacendP3Prestaged(void);
 s32  portArkFacendP3FireHeld(void);
 void portArkFacendP3ForceBreak(const char *why);   /* What-If / safety: the panes break now (-> PORT_ARK_FE_BROKEN) */
 struct ObjectRecord *portArkFacendPaneObj(s32 k);  /* 0 pane 293 (corridor window), 1 pane 311, 2 pane 312 */
+s32 portArkFacendStockPadAuth(s32 stock, f32 *x, f32 *y, f32 *z);   /* GM-26: a stock Facility pad in auth */
 struct ChrRecord *portArkFacendGlassChr(s32 i);    /* 0 Ourumov, 1..12 the squad */
 s32  portArkFacendGlassArr(s32 i);
 s32  portArkFacendFireOn(void);

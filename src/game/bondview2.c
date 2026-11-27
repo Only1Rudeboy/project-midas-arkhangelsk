@@ -5806,6 +5806,10 @@ void bondviewUpdatePlayerY(s32 use_stanHeight, f32 stanHeight_offset)
                 extern f32 portFlood26Floor(f32 floorY);
                 g_CurrentPlayer->stanHeight = portFlood26Floor(g_CurrentPlayer->stanHeight);
             }
+            {   /* GM-26 (Arkhangelsk finale): on the runtime conveyor (niche, curve, incline) the belt surface is the floor */
+                extern f32 portArkBeltFloor(f32 floorY);
+                g_CurrentPlayer->stanHeight = portArkBeltFloor(g_CurrentPlayer->stanHeight);
+            }
 #endif
         }
 

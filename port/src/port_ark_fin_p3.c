@@ -31,6 +31,8 @@ extern float fabsf(float);
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_decals.h"
 #include "port_ark_fin_p3.h"
+#include "port_ark_fin_squad.h"
+#include "port_ark_ai.h"
 #include "port_ark_fin_clip.h"
 #include "port_ark_fin_bomb.h"
 #include "port_ark_fin_p4.h"
@@ -115,7 +117,16 @@ static struct {
 } Q;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
-static void setAi(ChrRecord *c, const u8 *ai) { if (!c) return; c->ailist = (AIRecord *)ai; c->aioffset = 0; c->sleep = 0; c->chrflags |= CHRFLAG_00040000; }
+static ChrRecord *alecC(void);
+/* GM-26: the scene's sleep list = DIRECTOR on the Arkhangelsk AI layer for the squad (Alec keeps his tuned stock beats
+ * in package 3: his cover, the kneel attacks) */
+static void setAi(ChrRecord *c, const u8 *ai)
+{
+    if (!c) return;
+    c->ailist = (AIRecord *)ai; c->aioffset = 0; c->sleep = 0; c->chrflags |= CHRFLAG_00040000;
+    if (ai == kP3Sleep && c != alecC()) arkAiSetMode(c, ARK_AI_DIRECTOR, "p3: scene");
+    else if (ai != kP3Sleep && c != alecC()) arkAiSetMode(c, ARK_AI_COMBAT, "p3: fight");
+}
 static void authOf(ChrRecord *c, f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = c->prop->pos.x / s; *y = c->prop->pos.y / s; *z = c->prop->pos.z / s; }
 static f32 distTo(ChrRecord *c, f32 x, f32 z) { f32 ax, ay, az; authOf(c, &ax, &ay, &az); return sqrtf((ax - x) * (ax - x) + (az - z) * (az - z)); }
 static void faceXZ(ChrRecord *c, f32 x, f32 z)
@@ -439,6 +450,7 @@ static void jumpLand(P3Jumper *j, s32 i)
     j->st = JS_DONE; j->landed = 1;
     holdLine(c);   /* GM-25: lines up and holds - no fire (was kP3Fight / kP3FightAlec) */
     Q.lined++;
+    facend_squad_join(c, SQT_LOWER, j->lx, j->lz, NULL, NULL, 1, "a jumper landed: his post in the line below the glass");   /* GM-26 */
     printf(P3 ": jumper %d landed at %.1f %.1f %.1f room %d (%d ticks) - in the line below the glass, aim only at Alec\n", i, j->lx, c->prop->pos.y / sc(), j->lz,
            c->prop->stan ? (s32)c->prop->stan->room : -1, j->t);
 }
@@ -640,7 +652,22 @@ void facend_p3_enter(void)
 static void ourumovSafe(void)
 {
     ChrRecord *o = portArkFacendGlassChr(0);
+    s32 i;
     if (liveChr(o)) o->chrflags |= CHRFLAG_INVINCIBLE;   /* package 4 needs him */
+    /* GM-26 (Rudi t933u): from the broken glass on Ourumov does not storm the glass wall any more (his stock attack ran
+     * him on the spot into it): DIRECTOR, he holds in the glass room and keeps his gun on Bond (aim only) until
+     * package 4 sends him down; the glass room's other men fight on the stock script with the stuck guard (COMBAT) */
+    if (!portArkFacendGlassBroken() || facend_p4_owns_glass()) return;
+    if (liveChr(o) && arkAiMode(o) != ARK_AI_DIRECTOR) {
+        chrStopFiring(o);
+        arkAiDirHold(o);
+        arkAiDirAim(o, TARGET_BOND, 0, 0);
+        printf(P3 ": Ourumov (chr 0x%x) holds in the glass room behind the broken panes, gun on Bond (director)\n", (u32)(u16)o->chrnum);
+    }
+    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+        ChrRecord *c = portArkFacendGlassChr(i);
+        if (liveChr(c) && !facend_p3_is_jumper(c) && arkAiMode(c) == ARK_AI_STOCK) arkAiSetMode(c, ARK_AI_COMBAT, "p3: glass room, after the break");
+    }
 }
 static void whatIfs(void)
 {
@@ -809,3 +836,28 @@ s32 facend_p3_is_jumper(ChrRecord *c)
     for (i = 0; i < Q.nJ; i++) if (Q.j[i].c == c && Q.j[i].num == c->chrnum) return 1;
     return 0;
 }
+/* GM-26: the bottling-room formation (port_ark_fin_squad.c) - lane k's window spot (upper = room 62 behind the glass)
+ * or its landing (lower = the line below the glass). The jumpers' lanes when they were picked, else the same rule
+ * from the panes (upper) / the line centre (lower). 1 = set */
+s32 facend_p3_post(s32 k, s32 upper, f32 *x, f32 *z)
+{
+    static const f32 kOff[FACEND_P3_JUMPERS] = FACEND_P3_LANE_OFFS;
+    f32 ix = 0.0f, iz = 1.0f, px, py, pz;
+    s32 pane;
+    if (k < 0 || k >= FACEND_P3_JUMPERS) return 0;
+    if (k < Q.nJ) { *x = upper ? Q.j[k].wx : Q.j[k].lx; *z = upper ? Q.j[k].wz : Q.j[k].lz; return 1; }
+    if (!insideNormal(&ix, &iz)) { ix = 0.0f; iz = 1.0f; }
+    pane = k < 4 ? FACEND_P3_LANE_PANE : 3 - FACEND_P3_LANE_PANE;
+    if (!portArkFacendPaneObj(pane)) pane = 3 - pane;
+    if (!paneAuth(pane, &px, &py, &pz)) return 0;
+    if (upper) { *x = px - iz * kOff[k] + ix * FACEND_P3_LANE_IN; *z = pz + ix * kOff[k] + iz * FACEND_P3_LANE_IN; return 1; }
+    {   /* below the glass: as far out as the jumpers landed (their mean), else 60 */
+        f32 dsum = 0.0f; s32 i, n = 0;
+        for (i = 0; i < Q.nJ; i++) { dsum += -(Q.j[i].lx - Q.j[i].wx) * ix - (Q.j[i].lz - Q.j[i].wz) * iz - FACEND_P3_LANE_IN; n++; }
+        dsum = n ? dsum / (f32)n : 60.0f;
+        if (dsum < 30.0f || dsum > 200.0f) dsum = 60.0f;
+        *x = px - iz * kOff[k] - ix * dsum; *z = pz + ix * kOff[k] - iz * dsum;
+    }
+    return 1;
+}
+s32 facend_p3_lanes(void) { return Q.nJ; }

@@ -74,6 +74,8 @@ extern s32 portArkLive(void);
 #include "port_ark_scene.h"
 #include "port_ark_facend.h"
 #include "port_ark_fin_bomb.h"
+#include "port_ark_fin_squad.h"
+#include "port_ark_ai.h"
 #include "port_ark_fin_esc.h"
 extern s32 chrGetNumFree(void);
 extern s32 portBomb6mDetonating(void);
@@ -123,7 +125,9 @@ static struct {
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T, p4RollB, p4RollBT, fpChecked, fpShot, p4HitHT;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
     s32 finlaser, flV, flN, flT, flSub, flGap, flOn, flShots, flB0, flM0, flE0, flAmmo0, flBad, flCur, flWait, flSettle; f32 flView[6][7]; PropRecord *flDoor;   /* GM-22 GE_ARK_FINLASER: the Piton Gun's green beam, no bullet holes */
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
-    s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
+    s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
+    s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
+    s32 finshot, shStep, shT, shDetK;   /* GM-26 GE_ARK_FINSHOT: Bond shoots the planted bomb (on the finp4 spec, leg 1) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
@@ -365,6 +369,8 @@ void portArkCheckInit(int argc, char **argv)
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
+    {   const char *ss = getenv("GE_ARK_FINSHOT"); K.finshot = (ss && ss[0] && ss[0] != '0');
+        if (K.finshot) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finshot spec (GM-26): the finp4 flow, leg 1, up to the 3:00 press, then a round of Bond's on the planted bomb: it goes off at once (the Facility explodes, Bond dies)"); } }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
         if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the tunnel door locked from ark_finale (real use/B checks; the conveyor mouth open, no shutter), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
     {   const char *sd = getenv("GE_ARK_FINDEC");
@@ -2417,7 +2423,7 @@ static void bkPlantTick(void)
         if (!b.planted && K.t - K.bkStepT < 3 * TPS) return;
         lg("bomb: plant: planted %d on the tank %d (parent %d, %.1f from the marker), allowed %d, ammo %d, remain %d", b.planted, b.plantOnTank, b.plantParentTank, b.plantDist, b.gateAllowed, b.ammo, b.remain);
         if (!b.planted) issue("bomb: the bomb was not set at the green marker (allowed %d, thrown %d)", b.gateAllowed, b.thrown);
-        else if (!b.plantOnTank || !b.plantParentTank) issue("bomb: the bomb did not sit on the target tank (on %d parent %d)", b.plantOnTank, b.plantParentTank);
+        else if (!b.plantOnTank || (!b.plantParentTank && !b.snapped)) issue("bomb: the bomb did not sit on the target tank (on %d parent %d snapped %d)", b.plantOnTank, b.plantParentTank, b.snapped);
         K.bkStep = 9; return;
     }
 }
@@ -2431,28 +2437,23 @@ static void bkWatch(void)
     if (i4.blasted && !K.bkBlastK) { K.bkBlastK = K.total; lg("bomb: the decoder door blows %d tick(s) after the plant (by bomb %d, fallback %d)", K.bkPlantK ? K.total - K.bkPlantK : -1, i4.blastByBomb, i4.blastFallback); }
     if (b.markerOn && !K.bkGlassK) { static s32 once; if (!once++) issue("bomb: the green marker is on before the glass is down"); }
     if (K.bkStep > 0 && K.bkStep < 9) bkPlantTick();
-    /* GM-25 (t919u): the plant view - locked on the tank, the hand, the stock placement, the red button; behind Bond
-     * the door blast and the hostage tableau */
-    if (b.fpOn && K.p2Leg == 0 && !shotBusy()) {
-        if (b.fpT >= 50 && !(K.fpShot & 1)) { K.fpShot |= 1; shot("plant_view_hand"); }
-        else if (b.fpT >= 104 && !(K.fpShot & 2)) { K.fpShot |= 2; shot("plant_view_press"); }
-    }
-    if (b.fpDone && !K.fpChecked) {
-        ChrRecord *a = facend_role_chr(FACEND_ROLE_ALEC), *o = facend_p4_ourumov(); FacendP3Info q3; f32 bp[3];
-        K.fpChecked = 1; facend_p3_info(&q3); bondAuth(bp);
-        lg("bomb: GM-25 plant view: %d ticks, the case on the marker at t %d (tries %d, no placement %d), the red button at t %d (pressed %d), input ticks locked %d, hand drawn %d frame(s), Bond at %.1f %.1f (spot %.1f %.1f), view %.1f / %.1f (want %.1f / %.1f)",
-           b.fpT, b.fpPlacedT, b.fpTries, b.fpNoThrow, b.fpPressT, b.fpPressed, b.fpBlocked, b.fpDraws, bp[0], bp[2], b.fpX1, b.fpZ1, g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta, b.fpTh1, b.fpVt1);
-        lg("bomb: GM-25 tableau at the view's end: on %d (during the lock %d), machine %s, Ourumov %s mid %d at %.1f %.1f, Alec act %d (kneel %d) surrender state %d, %.1f from Ourumov, jumpers lined %d of %d, blast +%d after the plant, remain %d",
-           i4.tableau, i4.tableauOnLock, facend_phase_name(facend_phase()), o ? "up" : "missing", i4.ouruMid, i4.ouruX, i4.ouruZ, a ? a->actiontype : -1, ACT_KNEEL, i4.surSt, i4.alecToOuru, q3.lined, q3.jumpLanded,
-           K.bkBlastK && K.bkPlantK ? K.bkBlastK - K.bkPlantK : -1, b.remain);
-        if (b.fpNoThrow || !b.planted || b.fpPlacedT <= 0 || b.fpPlacedT > 110) issue("bomb: GM-25: the plant view did not set the bomb (placed at t %d, no placement %d, planted %d)", b.fpPlacedT, b.fpNoThrow, b.planted);
-        if (!b.fpPressed || b.fpDraws < 30 || b.fpBlocked < 60) issue("bomb: GM-25: the plant view is incomplete (pressed %d, hand frames %d, locked ticks %d)", b.fpPressed, b.fpDraws, b.fpBlocked);
-        if (!b.plantOnTank) issue("bomb: GM-25: the plant view's bomb is not on the target tank");
-        if (!i4.tableau || !i4.tableauOnLock) issue("bomb: GM-25: no hostage tableau during the plant view (tableau %d, on the lock %d)", i4.tableau, i4.tableauOnLock);
-        if (facend_phase() != FACEND_PHASE_HOSTAGE_FACILITY_X) issue("bomb: GM-25: the machine is in %s at the view's end, want HOSTAGE_FACILITY_X", facend_phase_name(facend_phase()));
-        if (!i4.ouruMid || !a || (a->actiontype != ACT_KNEEL && i4.surSt < 3)) issue("bomb: GM-25: the tableau is not set (Ourumov mid %d, Alec act %d state %d)", i4.ouruMid, a ? a->actiontype : -1, i4.surSt);
-        if (q3.lined < q3.jumpLanded) issue("bomb: GM-25: not every landed jumper stands in the line at the view's end (%d of %d)", q3.lined, q3.jumpLanded);
-        if (b.remain < 6 * 60 * TPS - 3 * TPS) issue("bomb: GM-25: the timer is not at 06:00 after the press (remain %d)", b.remain);
+    /* GM-26 (Rudi t934u-t937u): no plant view / hand animation any more; the bomb sits on the rear tank's face, not on
+     * the floor */
+    if ((b.fpOn || b.fpDraws) && !(K.fpShot & 4)) { K.fpShot |= 4; issue("bomb: GM-26: a plant view ran (on %d, hand frames %d)", b.fpOn, b.fpDraws); }
+    if (b.planted && K.bkPlantK && !K.fpChecked && K.total - K.bkPlantK >= 40) {
+        K.fpChecked = 1;
+        lg("bomb: GM-26 on the tank: live %d at %.1f %.1f %.1f, %.1f from the tank axis, %.1f above the hall floor, %.1f from the marker, on %d parent %d snapped %d, plant view frames %d",
+           b.bombLive, b.bombX, b.bombY, b.bombZ, b.bombAxisD, b.bombAboveFloor, b.plantDist, b.plantOnTank, b.plantParentTank, b.snapped, b.fpDraws);
+        if (!b.bombLive) issue("bomb: GM-26: no bomb prop after the plant");
+        else {
+            if (b.bombAboveFloor < 8.0f) issue("bomb: GM-26: the bomb lies on the floor (%.1f above it)", b.bombAboveFloor);
+            if (b.bombAxisD > FACEND_BOMB_TANK_R + 12.0f) issue("bomb: GM-26: the bomb is %.1f from the tank axis - not on its face", b.bombAxisD);
+            /* embedded (parent = the tank): the stock embed keeps the case's origin inside the tank (~30 behind the
+             * face, the visible case on the marker - see bomb_on_tank.png); snapped: on the surface itself */
+            if (b.snapped && b.plantDist > 6.0f) issue("bomb: GM-26: the snapped bomb is %.1f off the marker", b.plantDist);
+            if (!b.snapped && !b.plantParentTank) issue("bomb: GM-26: the bomb is neither embedded in nor snapped onto the tank");
+        }
+        if (K.p2Leg == 0 && !shotBusy()) shot("bomb_on_tank");
     }
 }
 static s32 bkLineOk(const FacendBombInfo *b, s32 a, s32 c) { return b->lineT[a] > 0 && b->lineT[c] > 0 && b->lineT[a] < b->lineT[c]; }
@@ -2735,7 +2736,7 @@ static void finp4Cases(void)
            i.music, portArkMusicPhase(), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], tun.tunnelLocked, tun.tunnelDoorOpen,
            i.bondRoom61, i.bondRoom65, i.clampsBelt);
     /* 4.1 / 4.5: shut + locked until the shot */
-    if (i.unlockT < 0 && (i.exitMode != 1 || i.exitLocked[0] != 1 || i.exitLocked[1] != 1 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || !tun.tunnelDoor || tun.tunnelLocked != 1 || tun.tunnelDoorOpen)) {
+    if (i.unlockT < 0 && (i.exitMode != 1 || i.exitLocked[0] != 1 || i.exitLocked[1] != 1 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || !tun.tunnelDoor || (tun.tunnelLocked != 1 && !facend_bomb_planted()) || tun.tunnelDoorOpen)) {   /* GM-26: the tunnel door unlocks at the plant */
         if (!K.p4LockBad++) issue("finp4: an exit is not shut + locked before the shot (stage %s, mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, tunnel door %d locked %d open %d)",
                                   facend_p4_stage_name(i.stage), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], tun.tunnelDoor, tun.tunnelLocked, tun.tunnelDoorOpen);
     }
@@ -2828,36 +2829,46 @@ static void finp4Cases(void)
     case 32: {   /* the countdown */
         ChrRecord *o = facend_p4_ourumov();
         FacendBombInfo b; facend_bomb_info(&b);
-        /* GM-19: leg 1 - Bond at the bomb: the plunger before "ten seconds" does nothing, during the count it sets 03.00 */
+        /* GM-26 (Rudi t934u): leg 1 - Bond walks back to the bomb; B from a generous distance (40 auth off the marker, the
+         * view 30 deg off it) sets 3:00 at once - the countdown need not have started. A real B press (use key) */
         if (K.p2Leg == 0 && K.bkPress == 0 && K.t >= 30) {
-            if (!facend_bomb_test_stand()) { issue("bomb: no stand spot for the 3:00 switch"); K.bkPress = 9; }
-            else { K.bkPress = 1; K.bkPressT = K.t; lg("bomb: Bond back at the bomb in the countdown (hostage t %d, countdown %d)", i.hostageT, b.countdownOn); }
+            f32 d = facend_bomb_test_stand_far(40.0f, 30.0f);
+            if (d <= 0.0f) { issue("bomb: no spot for the 3:00 reach test"); K.bkPress = 9; }
+            else { K.bkPress = 1; K.bkPressT = K.t; lg("bomb: Bond back at the bomb, %.1f off it (hostage t %d, countdown %d, prompts so far %d)", d, i.hostageT, b.countdownOn, b.prompts); }
         }
-        if (K.bkPress >= 1 && K.bkPress < 4) { bkFaceMark(); g_CurrentPlayer->vv_verta = -10.0f; }
-        if (K.bkPress == 1 && P4X(K.t - K.bkPressT, 20)) {
-            if (b.countdownOn) { lg("bomb: note: the countdown is already on at the early press (hostage t %d) - no early press", i.hostageT); K.bkPress = 2; }   /* GM-25: the plant view's tableau starts the hostage moment at once */
-            else K.p4UseT = 3; }
-        if (K.bkPress == 1 && P4X(K.t - K.bkPressT, 70)) {
-            lg("bomb: plunger before the countdown: blocked %d, switched %d, remain %d", b.pressBlocked, b.switched, b.remain);
-            if (!b.countdownOn && (b.pressBlocked < 1 || b.switched)) issue("bomb: the 3:00 plunger worked before Ourumov's countdown (blocked %d switched %d)", b.pressBlocked, b.switched);
-            K.bkPress = 2; }
-        if (K.bkPress == 2 && b.countdownOn && i.hostageT >= 400) {
-            /* GM-21: the storm / hostage crowd can shove Bond off the stand spot in the 6 s since the first press (the
-             * finp4 3:00 flake, fin_f6dbd12_suite): back onto it, facing the marker, then the press */
-            f32 bp[3]; bondAuth(bp);
-            if (!facend_bomb_test_stand()) issue("bomb: no stand spot for the countdown press");
-            lg("bomb: countdown press: Bond was at %.1f %.1f - back on the stand spot", bp[0], bp[2]);
-            K.p4UseT = 3; K.bkPress = 3; K.bkPressT = K.t; }
-        if (K.bkPress == 3 && !b.switched && K.t - K.bkPressT < 150 && (P4X(K.t - K.bkPressT, 30) || P4X(K.t - K.bkPressT, 60) || P4X(K.t - K.bkPressT, 90))) {
-            lg("bomb: note: the countdown press did not register at low fps - pressing again (t %d)", K.t - K.bkPressT); K.p4UseT = 4; }   /* a player presses again */
-        if (K.bkPress == 3 && ((b.switched && K.t - K.bkPressT >= 60) || P4X(K.t - K.bkPressT, 150))) {
+        if (K.bkPress == 1 && P4X(K.t - K.bkPressT, 20)) K.p4UseT = 3;
+        /* GM-26 (Rudi t939u): the kneel tableau on camera - Alec on his knees in front of Ourumov, after the 3:00 press */
+        if (K.p2Leg == 0 && K.bkPress >= 2 && !K.kneelShot && i.surSt >= 3 && i.kneelX != 0.0f && !shotBusy()) {
+            face((i.kneelX + i.ouruX) * 0.5f, (f32)ARK_DY + 18.0f, (i.kneelZ + i.ouruZ) * 0.5f); K.kneelShot = 1; shot("finp4_kneel"); }
+        if (K.bkPress == 1 && !b.switched && K.t - K.bkPressT < 150 && (P4X(K.t - K.bkPressT, 50) || P4X(K.t - K.bkPressT, 80) || P4X(K.t - K.bkPressT, 110))) {
+            lg("bomb: note: the press did not register yet - pressing again (t %d)", K.t - K.bkPressT); K.p4UseT = 4; }
+        if (K.bkPress == 1 && ((b.switched && K.t - K.bkPressT >= 60) || P4X(K.t - K.bkPressT, 150))) {
             s32 rem = -1, sw = 0, on = facend_bomb_timer(&rem, &sw);
-            lg("bomb: plunger in the countdown (hostage t %d): switched %d (during %d), remain %d (%d:%02d), shared timer %d remain %d switched %d", i.hostageT, b.switched, b.switchDuringCountdown, b.remain, b.remain / 3600, (b.remain / 60) % 60, on, rem, sw);
-            if (!b.switched || !b.switchDuringCountdown) issue("bomb: the 3:00 switch did not take in the countdown (switched %d during %d)", b.switched, b.switchDuringCountdown);
+            lg("bomb: GM-26 3:00 press (hostage t %d, countdown %d): switched %d, in reach %d / out %d, prompts %d, remain %d (%d:%02d), shared timer %d remain %d switched %d",
+               i.hostageT, b.countdownOn, b.switched, b.useOk, b.useFar, b.prompts, b.remain, b.remain / 3600, (b.remain / 60) % 60, on, rem, sw);
+            if (!b.switched) issue("bomb: GM-26: B 40 auth off the bomb did not set 3:00 (in reach %d, out %d)", b.useOk, b.useFar);
             if (!on || !sw || rem > 3 * 60 * TPS || rem < 3 * 60 * TPS - 3 * TPS) issue("bomb: the shared timer is wrong after 3:00 (on %d remain %d switched %d)", on, rem, sw);
             if (!b.lineT[FBL_TIMER3]) issue("bomb: no \"Timer set to 3:00.\" record");
+            if (b.prompts < 1) issue("bomb: GM-26: no \"Press B\" prompt near the bomb");
             if (!shotBusy()) shot("bomb_0300");
             K.bkPress = 4; }
+        if (K.finshot && K.p2Leg == 0 && K.bkPress >= 4) {   /* GM-26 (t935u): shooting the bomb sets it off */
+            FacendEscInfo e3; facend_esc_info(&e3);
+            if (K.shStep == 0) { K.shStep = 1; K.shT = K.t; }
+            if (K.shStep == 1 && K.t - K.shT >= 30) { K.esLetDie = 1; g_PlayerInvincible = 0; if (!facend_bomb_test_shoot()) issue("finshot: no planted bomb to shoot"); K.shStep = 2; K.shT = K.t; }
+            if (K.shStep == 2 && portBomb6mDetonating() && !K.shDetK) K.shDetK = K.t - K.shT + 1;
+            if (K.shStep == 2 && (K.shDetK || e3.exploded || K.t - K.shT > 6 * TPS)) {
+                lg("finshot: %d tick(s) after Bond's round: shot detonations %d, the bomb's detonation chain at +%d, runway clock zero %d exploded %d",
+                   K.t - K.shT, b.shotDet, K.shDetK - 1, e3.zero, e3.exploded);
+                if (b.shotDet < 1) issue("finshot: the bomb did not register Bond's round");
+                if (!K.shDetK && !e3.exploded) issue("finshot: the bomb did not go off within 6 s of the shot");
+                else if (K.shDetK > 3 * TPS) issue("finshot: the blast came %d ticks after the shot, want at once", K.shDetK - 1);
+                if (!shotBusy()) shot("finshot_blast");
+                K.shStep = 3; K.shT = K.t;
+            }
+            if (K.shStep == 3 && (K.t - K.shT > 90 || g_CurrentPlayer->bonddead)) { if (!e3.bondDead && !g_CurrentPlayer->bonddead) issue("finshot: Bond survived the blast next to the bomb"); finish("finshot ok"); }
+            return;
+        }
         if (K.p2Leg == 0 && K.bkPress >= 4 && o && o->prop) face(o->prop->pos.f[0] / SC(), ARK_DY + 25.0f, o->prop->pos.f[2] / SC());
         if (!K.p4MusOk && portArkMusicPhase() == 2) { K.p4MusOk = 1; lg("finp4: Facility X plays %.2f s into the hostage moment", K.t / 60.0f); }
         if (K.p2Leg != 0 && P4X(K.t, 3 * TPS)) {
@@ -2882,6 +2893,20 @@ static void finp4Cases(void)
                 else if (i.kneelT > 900) issue("finp4: GM-25: Alec knelt only %d ticks into the countdown, want within 15 s", i.kneelT);
                 if (i.surAssist) issue("finp4: GM-25: Alec's surrender walk needed %d assist(s)", i.surAssist);
                 if (i.spawnBeforeBlast) issue("finp4: GM-25: %d reinforcement(s) spawned before the decoder door blew", i.spawnBeforeBlast);
+                {   /* GM-26 (Rudi t933u-t939u): the AI rebuild - kneel distance, no running on the spot, no knots, the squad */
+                    FacendSquadInfo sq; ArkAiInfo ai; s32 np = 0; f32 cp;
+                    facend_squad_info(&sq); arkAiInfo(&ai);
+                    cp = arkAiClosestPair(1480.0f, -1330.0f, 2300.0f, -380.0f, &np);
+                    lg("finp4: GM-26: Alec kneels %.1f from Ourumov (original finale %.1f); AI dir %d comb %d comp %d, gotos %d arrivals %d, longest run on the spot %d ticks, stuck events %d (reroutes %d glides %d holds %d), sep pushes %d; closest pair now %.1f (%d live)",
+                       i.alecToOuru, i.kneelD, ai.director, ai.combat, ai.companion, ai.gotos, ai.arrivals, ai.maxRunOnSpot, ai.stuckEvents, ai.stuckReroutes, ai.stuckGlides, ai.stuckHolds, ai.sepPushes, cp, np);
+                    lg("finp4: GM-26 squad: posts upper %d glass %d lower %d, members %d live %d on post %d en route %d, deaths %d, replacements %d (arrived %d, upper %d lower %d, seen skips %d, fails %d), behave %d, nearest spawn to Bond %.1f, closest pair %.1f",
+                       sq.posts[SQT_UPPER], sq.posts[SQT_GLASS], sq.posts[SQT_LOWER], sq.members, sq.live, sq.onPost, sq.enRoute, sq.deaths, sq.replSpawned, sq.replArrived, sq.replUpper, sq.replLower, sq.replSeenSkips, sq.replFails, sq.behave, sq.minSpawnDist, sq.minPairDist);
+                    if (i.surSt >= 3 && i.kneelD > 0.0f && fabsf(i.alecToOuru - i.kneelD) > 10.0f) issue("finp4: GM-26: Alec kneels %.1f from Ourumov, the original finale has %.1f", i.alecToOuru, i.kneelD);
+                    if (ai.maxRunOnSpot > 120) issue("finp4: GM-26: a chr ran on the spot %d ticks before the guard stepped in", ai.maxRunOnSpot);
+                    if (np >= 2 && cp < 9.0f) issue("finp4: GM-26: two chrs stand %.1f apart (a knot)", cp);
+                    if (sq.posts[SQT_UPPER] < 3) issue("finp4: GM-26: only %d walkway posts", sq.posts[SQT_UPPER]);
+                    if (sq.replSpawned && sq.minSpawnDist < 100.0f) issue("finp4: GM-26: a replacement spawned %.1f from Bond", sq.minSpawnDist);
+                }
             } else {
                 if (!i.execEarly || i.ouruHitsHostage < 1) issue("finp4: What-If: Bond's countdown hit did not bring the execution (early %d, hits %d)", i.execEarly, i.ouruHitsHostage);
                 if (K.p4HitHT < 0) issue("finp4: What-If: Bond's countdown hit was not made");
@@ -3382,8 +3407,53 @@ static void finbeltSpec(void)
         lg("finbelt: %d views; belt quads %d / %d (max %d), stock tris masked %d / %d (room 66 / 67)", FB_N, g.quads[0], g.quads[1], g.quadMax, g.masked[0], g.masked[1]);
         if (g.masked[0] < 1 || g.masked[1] < 1) issue("finbelt: the stock belt is not cut out of both rooms (%d / %d)", g.masked[0], g.masked[1]);
         if (g.over) issue("finbelt: the conveyor quad buffer overflowed");
-        finish("finbelt ok");
+        K.sub = 5; K.t = 0; K.bwT = 0;
         return;
+    case 5: {   /* GM-26 (Rudi t936u): the whole belt walkable - niche, curve, incline, tunnel - with real stick input */
+        f32 x, y, z, sy = 0, su = -1, tx, ty, tz, feet;
+        if (K.bwT == 0) {
+            facend_esc_test_open_tunnel();
+            facend_p4geo_test_view(1, 0);   /* the belt stands still, drawn */
+            {   f32 u0;
+                for (u0 = 30.0f; u0 <= 590.0f; u0 += 10.0f) { facend_p4geo_belt_point(u0, &x, &y, &z); if (facend_esc_test_put_on(x, y, z)) break; }
+                if (u0 > 590.0f) { issue("finbelt: GM-26: no tile under the belt's niche end (%.1f %.1f %.1f, belt on %d)", x, y, z, facend_p4geo_belt_point(0.0f, NULL, NULL, NULL)); finish("finbelt ok"); return; }
+                K.bwU = u0; K.bwBestU = u0;
+                lg("finbelt: GM-26 walk: the first floor under the belt at %.0f stock units from the niche end (%.1f auth)", u0, u0 * (f32)ARK_FA);
+                /* the niche (x 7532 .. 8080, inside the hall's west wall) is a recess with no stock floor tiles: walkable from the
+                 * wall opening (u 548) on - Bond must get on within 20 units of it */
+                if (u0 > 568.0f) issue("finbelt: GM-26: no floor under the belt %.1f auth past the niche opening", (u0 - 548.0f) * (f32)ARK_FA); } K.bwStill = K.bwOff = K.bwBad = K.bwShots = 0; K.bwDevMax = 0.0f; K.bwFT0 = facend_p4geo_belt_floor_ticks();
+            lg("finbelt: GM-26 walk: Bond on the niche end at %.1f %.1f %.1f (belt %.0f stock units: curve %.0f..%.0f, incline from %.0f)", x, y, z, facend_p4geo_belt_len(3), facend_p4geo_belt_len(0), facend_p4geo_belt_len(1), facend_p4geo_belt_len(2));
+        }
+        K.bwT += g_ClockTimer > 0 ? g_ClockTimer : 1;
+        bondAuth(p); feet = g_CurrentPlayer->prop->pos.y / SC() - g_CurrentPlayer->eyeheight / SC();
+        if (facend_p4geo_belt_surface(p[0], p[2], &sy, &su)) {
+            f32 dev = fabsf(feet - sy);
+            if (K.bwT > 20 && dev > K.bwDevMax) K.bwDevMax = dev;
+            if (K.bwT > 20 && dev > 6.0f) K.bwBad++;
+            if (su > K.bwBestU + 2.0f) { K.bwBestU = su; K.bwStill = 0; } else K.bwStill += g_ClockTimer;
+            K.bwU = su;
+        } else { K.bwOff++; K.bwStill += g_ClockTimer; }
+        facend_p4geo_belt_point(K.bwBestU + 160.0f, &tx, &ty, &tz);
+        face(tx, ty + 30.0f, tz);
+        g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
+        if (!shotBusy()) {
+            if (!(K.bwShots & 1) && K.bwBestU > facend_p4geo_belt_len(0) * 0.5f) { K.bwShots |= 1; shot("belt_walk_niche"); }
+            else if (!(K.bwShots & 2) && K.bwBestU > (facend_p4geo_belt_len(0) + facend_p4geo_belt_len(1)) * 0.5f) { K.bwShots |= 2; shot("belt_walk_curve"); }
+            else if (!(K.bwShots & 4) && K.bwBestU > facend_p4geo_belt_len(2) + 150.0f) { K.bwShots |= 4; shot("belt_walk_incline"); }
+            else if (!(K.bwShots & 8) && K.bwBestU > facend_p4geo_belt_len(3) - 450.0f) { K.bwShots |= 8; shot("belt_walk_tunnel"); }
+        }
+        if (K.bwBestU >= facend_p4geo_belt_len(3) - 300.0f || K.bwStill > 4 * TPS || K.bwT > 60 * TPS) {
+            g_PortGotoActive = 0; g_PortGotoStickY = 0;
+            lg("finbelt: GM-26 walk: %.0f of %.0f stock units in %.1f s (on the surface: max deviation %.1f auth, %d tick(s) > 6, %d tick(s) off the belt), Bond at %.1f %.1f %.1f, belt floor ticks %d",
+               K.bwBestU, facend_p4geo_belt_len(3), K.bwT / 60.0f, K.bwDevMax, K.bwBad, K.bwOff, p[0], p[1], p[2], facend_p4geo_belt_floor_ticks() - K.bwFT0);
+            if (K.bwBestU < facend_p4geo_belt_len(3) - 300.0f) issue("finbelt: GM-26: the walk along the belt stopped at %.0f of %.0f stock units (%s)", K.bwBestU, facend_p4geo_belt_len(3),
+                                                                   K.bwBestU < facend_p4geo_belt_len(0) ? "the niche" : K.bwBestU < facend_p4geo_belt_len(1) ? "the curve" : K.bwBestU < facend_p4geo_belt_len(2) ? "before the incline" : "the incline / tunnel");
+            if (K.bwBad > 10) issue("finbelt: GM-26: Bond's feet left the belt surface %d tick(s) (max %.1f auth)", K.bwBad, K.bwDevMax);
+            if (K.bwOff > 30) issue("finbelt: GM-26: Bond was off the belt %d tick(s) on the walk", K.bwOff);
+            facend_p4geo_test_view(0, 0);
+            finish("finbelt ok");
+        }
+        return; }
     }
 }
 

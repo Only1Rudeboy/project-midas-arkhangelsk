@@ -41,4 +41,10 @@ typedef struct FacendP4GeoInfo {
     f32 phase, travel, pathLen;                             /* stock units */
 } FacendP4GeoInfo;                                          /* [0] room 66, [1] room 67 */
 void facend_p4geo_info(FacendP4GeoInfo *o);
+/* GM-26 (t936u): the walkable belt - surface under (x, z) auth, the nearest centre-strip point, Bond's floor hook */
+s32 facend_p4geo_belt_surface(f32 x, f32 z, f32 *y, f32 *u);
+s32 facend_p4geo_belt_nearest(f32 x, f32 z, f32 reach, f32 inset, f32 *ox, f32 *oy, f32 *oz);
+s32 facend_p4geo_belt_floor_ticks(void);
+s32 facend_p4geo_belt_point(f32 u, f32 *x, f32 *y, f32 *z);   /* GM-26 tests */
+f32 facend_p4geo_belt_len(s32 part);   /* 0 niche end, 1 curve end, 2 incline foot, 3 the whole belt (stock units) */
 #endif

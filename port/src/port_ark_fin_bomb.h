@@ -71,6 +71,7 @@ typedef struct FacendBombInfo {
     s32 fpOn, fpDone, fpT, fpPlacedT, fpPressT, fpPressed, fpBlocked, fpDraws, fpNoThrow, fpTries, fpStartT; f32 fpX1, fpZ1, fpTh1, fpVt1;   /* GM-25: the plant view */
     s32 tanksForced;   /* GM-25: tank bound pads that got their missing stand tile (007: the 10th tank) */
     s32 lineOrder[24], nLines, lineT[FBL_N];
+    s32 snapped, useOk, useFar, shotDet, prompts, bombLive; f32 bombX, bombY, bombZ, bombAxisD, bombAboveFloor;   /* GM-26 */
 } FacendBombInfo;
 s32  facend_bomb_plant_view(void);     /* GM-25 (t919u): 1 while the locked plant view runs */
 s32  facend_bomb_plant_view_t(void);   /* its tick (-1 = off) */
@@ -80,4 +81,8 @@ void facend_bomb_info(FacendBombInfo *o);
 s32  facend_bomb_use_point(struct WeaponObjRecord *w, f32 *x, f32 *y, f32 *z);
 /* tests: Bond onto the stand spot facing the marker (1 = placed) */
 s32  facend_bomb_test_stand(void);
+f32  facend_bomb_test_stand_far(f32 back, f32 offDeg);   /* GM-26: the reach test */
+s32  facend_bomb_test_shoot(void);                       /* GM-26: a PP7 round of Bond's on the planted bomb */
+s32  facend_bomb_use_range(struct WeaponObjRecord *w);   /* GM-26: -1 not the finale bomb, else 1 = B reaches the 3:00 switch */
+s32  facend_bomb_shot(struct WeaponObjRecord *w, s32 item);   /* GM-26: Bond's round hit it: 1 = it goes off now */
 #endif

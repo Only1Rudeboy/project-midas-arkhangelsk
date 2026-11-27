@@ -714,7 +714,8 @@ static void motionWatch(s32 dt)
         /* GM-25 (t916u): no kneel anywhere in the gallery fight - a stock attack he picks up on his own (after a kill,
          * on the way to the KF7) takes the standing variant at once (6 kneel ticks seen in finp4) */
         if (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0) { a->act_attack.unk54 = 1; if (!P.monKneelFix++) printf(P2 ": GM-25: a kneeling attack in the gallery fight -> standing\n"); }
-        if (a->actiontype == ACT_KNEEL || (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0)) P.monKneel += dt;
+        /* the crouch over the KF7 (PS_PICKUP) is the one wanted kneel - not a kneeling shot */
+        if ((a->actiontype == ACT_KNEEL && P.stage != PS_PICKUP) || (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0)) P.monKneel += dt;
         P.monHave = 1; P.monYaw = y; P.monLastAct = a->actiontype; P.monOn = 1;
     } else P.monHave = 0;
 }

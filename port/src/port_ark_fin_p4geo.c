@@ -29,6 +29,7 @@
 #include <string.h>
 #include <math.h>
 #include <ultra64.h>
+extern float atan2f(float, float);
 extern void *memset(void *, int, size_t);
 extern float sinf(float);
 extern float cosf(float);
@@ -39,6 +40,7 @@ extern float fabsf(float);
 #include "game/dyn.h"
 #include "game/bgroomtrans.h"
 #include "game/stan.h"
+#include "game/player.h"
 #include "game/matrixmath.h"
 #include "game/image.h"
 #include "port_ark_geo.h"
@@ -64,6 +66,7 @@ static struct {
     s32 draws[3], logged;
     f32 phase; s32 running, runTicks;       /* the belt's travel (stock units, wrapped to one seam period) */
     s32 tvOn, tvRun;            /* arkcheck finbelt: view override */
+    s32 beltFloorTicks;         /* GM-26: ticks Bond stood on the runtime belt surface */
 } G;
 /* the DL masks survive facend_p4geo_reset (a finale restart keeps the loaded room DLs): set on every DL load */
 static struct { s32 loads, found, masked, applied; } s_mask[2];   /* [0] room 66, [1] room 67 */
@@ -164,6 +167,66 @@ s32 facend_p4geo_belt_block(f32 x, f32 y, f32 z, f32 margin, f32 *ox, f32 *oz)
     }
     return 0;
 }
+
+/* ------------------------------------------------------------------ GM-26 (Rudi t936u): the walkable belt */
+/* the belt surface under (x, z) auth: the niche run, the 90-degree curve, the incline and the N-S run to the tunnel
+ * mouth - the runtime pieces have no collision, so Bond's floor comes from here (bondview2.c, portArkBeltFloor).
+ * 1 = on the surface (|lateral| <= half width), *y = its height (auth), *u = arc length (stock) */
+s32 facend_p4geo_belt_surface(f32 x, f32 z, f32 *y, f32 *u)
+{
+    f32 sx = (f32)ARK_FSX + (x - (f32)ARK_AX) / (f32)ARK_FA, sz = (f32)ARK_FSZ + (z - (f32)ARK_AZ) / (f32)ARK_FA, uu = -1.0f, px, pz, py, tx, tz;
+    if (!facend_p4geo_belt_on()) return 0;
+    if (sx >= PB_X0 && sx <= PB_XC && fabsf(sz - PB_ZEW) <= PB_HW) uu = sx - PB_X0;
+    else if (sx >= PB_XC && sz >= PB_ZC) {
+        f32 dx = sx - PB_XC, dz = sz - PB_ZC, r = sqrtf(dx * dx + dz * dz);
+        if (fabsf(r - PB_R) <= PB_HW) uu = PB_U0 + atan2f(dx, dz) * PB_R;
+    } else if (fabsf(sx - PB_XNS) <= PB_HW && sz <= PB_ZC && sz >= PB_ZEND) uu = PB_U1 + (PB_ZC - sz);
+    if (uu < 0.0f) return 0;
+    pathAt(uu, &px, &pz, &py, &tx, &tz);
+    if (y) *y = FACEND_P4G_AY(py);
+    if (u) *u = uu;
+    return 1;
+}
+/* the nearest point on the belt's centre strip (|lateral| <= half width - inset) to (x, z) auth, within reach;
+ * the hop onto it from the floor beside it */
+s32 facend_p4geo_belt_nearest(f32 x, f32 z, f32 reach, f32 inset, f32 *ox, f32 *oy, f32 *oz)
+{
+    f32 sx = (f32)ARK_FSX + (x - (f32)ARK_AX) / (f32)ARK_FA, sz = (f32)ARK_FSZ + (z - (f32)ARK_AZ) / (f32)ARK_FA;
+    f32 bu = 0.0f, bd = 1e30f, u;
+    f32 px, pz, py, tx, tz, lat, hw = PB_HW - inset / (f32)ARK_FA;
+    if (!facend_p4geo_belt_on()) return 0;
+    for (u = 0.0f; u <= PB_U3; u += 8.0f) {
+        f32 d;
+        pathAt(u, &px, &pz, &py, &tx, &tz);
+        d = (px - sx) * (px - sx) + (pz - sz) * (pz - sz);
+        if (d < bd) { bd = d; bu = u; }
+    }
+    if (sqrtf(bd) * (f32)ARK_FA > reach + PB_HW * (f32)ARK_FA) return 0;
+    pathAt(bu, &px, &pz, &py, &tx, &tz);
+    lat = (sx - px) * -tz + (sz - pz) * tx;   /* signed lateral offset (outside +) */
+    if (lat > hw) lat = hw;
+    if (lat < -hw) lat = -hw;
+    if (ox) *ox = FACEND_P4G_AX(px - tz * lat);
+    if (oz) *oz = FACEND_P4G_AZ(pz + tx * lat);
+    if (oy) *oy = FACEND_P4G_AY(py);
+    return 1;
+}
+/* bondview2.c bondviewUpdatePlayerY: the floor under Bond -> the belt surface when he is on it (his feet at or above
+ * it, a step of 8 auth at most) - no-op elsewhere */
+f32 portArkBeltFloor(f32 floorY)
+{
+    f32 s, y, feet;
+    if (!g_CurrentPlayer || !facend_p4geo_belt_on() || facend_phase() == FACEND_PHASE_IDLE) return floorY;
+    s = get_room_data_float2(); if (s < 0.0001f) s = 1.0f;
+    if (!facend_p4geo_belt_surface(g_CurrentPlayer->field_488.collision_position.x / s, g_CurrentPlayer->field_488.collision_position.z / s, &y, NULL)) return floorY;
+    y *= s;
+    if (y <= floorY) return floorY;
+    feet = g_CurrentPlayer->field_70;
+    if (feet < y - 8.0f * s) return floorY;   /* below it (walking beside it on the floor): the side keeps him off */
+    G.beltFloorTicks++;
+    return y;
+}
+s32 facend_p4geo_belt_floor_ticks(void) { return G.beltFloorTicks; }
 
 /* ------------------------------------------------------------------ the stock belt out of the room DLs */
 /* stock-coordinate boxes (x0 x1, y0 y1, z0 z1) per room: everything of 677 / 915 / 708 completely inside is the
@@ -567,3 +630,17 @@ Gfx *facend_p4geo_draw(Gfx *gdl, s32 room)
     if (!G.logged && belt) { G.logged = 1; printf(PG ": first conveyor draw (room %d): %d + %d quads, textures %d / %d via texSelect\n", room, s_bRoomQ[ri], s_nq, kTexId[1], kTexId[2]); }
     return gdl;
 }
+
+/* GM-26 tests: a point on the belt's centre line at path length u (stock units, 0 = the niche end), auth; the length */
+s32 facend_p4geo_belt_point(f32 u, f32 *x, f32 *y, f32 *z)
+{
+    f32 px, pz, py, tx, tz;
+    if (u < 0.0f) u = 0.0f;
+    if (u > PB_U3) u = PB_U3;
+    pathAt(u, &px, &pz, &py, &tx, &tz);
+    if (x) *x = FACEND_P4G_AX(px);
+    if (y) *y = FACEND_P4G_AY(py);
+    if (z) *z = FACEND_P4G_AZ(pz);
+    return facend_p4geo_belt_on();
+}
+f32 facend_p4geo_belt_len(s32 part) { return part == 0 ? PB_U0 : part == 1 ? PB_U1 : part == 2 ? PB_U2 : PB_U3; }

@@ -4184,3 +4184,15 @@ s32 portArkFacendDoorBlown(s32 first)
     if (first) printf(FE ": tick %d decoder door blown open (package 4): lock bit cleared, open for good\n", S.absT);
     return 1;
 }
+/* GM-26 (Rudi t938u): a stock Facility pad (plan pad number) in auth - the original finale's spots (pad 122 Alec,
+ * pad 123 Ourumov) give the hostage distance. 1 = found */
+s32 portArkFacendStockPadAuth(s32 stock, f32 *x, f32 *y, f32 *z)
+{
+    PadRecord *p = padAt(stock);
+    f32 s = sc();
+    if (!p) return 0;
+    if (x) *x = p->pos.x / s;
+    if (y) *y = p->pos.y / s;
+    if (z) *z = p->pos.z / s;
+    return 1;
+}

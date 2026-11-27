@@ -132,7 +132,8 @@ static s32 s_arrived;   /* v0.3: bit 2 / 3 = the Facility / Runway start loadout
 static struct { s32 state, ticks, cleared; f32 rot[3][3], x0, z0, y0, x1, z1, y1; StandTile *floor; f32 ylo, yhi; } HF;   /* ylo / yhi: model bottom / top below / above the origin (live) */   /* 0 idle, 1 sliding aside, 2 at rest on the ledge */
 static s32 s_hatchSeated;
 static s32 s_finaleSpawnDone, s_finaleSpawnWait;   /* --ark-spawn-finale: once per level load (were function statics that survived a restart) */
-void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; s_finaleSpawnDone = 0; s_finaleSpawnWait = 0; portArkMusicReset(); facend_dec_forget("level load"); facend_reset_all("level load"); }   /* phase 0.4: the finale machine, its roles and the legacy facend state, on every load / restart */
+extern void portArkAiReset(const char *why);   /* GM-26: the Arkhangelsk AI layer (port_ark_ai.c) */
+void portArkRtReset(void) { memset(&R, 0, sizeof R); memset(&HF, 0, sizeof HF); memset(s_doorsSkipped, 0, sizeof s_doorsSkipped); s_nDoorPd = 0; s_arrived = 0; s_hatchSeated = 0; s_finaleSpawnDone = 0; s_finaleSpawnWait = 0; portArkMusicReset(); facend_dec_forget("level load"); facend_reset_all("level load"); portArkAiReset("level load"); }   /* phase 0.4: the finale machine, its roles and the legacy facend state, on every load / restart */
 s32 portArkGasState(s32 *coughs, f32 *damage, s32 *entries) { if (coughs) *coughs = R.gasCoughs; if (damage) *damage = R.gasDamage; if (entries) *entries = R.gasEntries; return R.gasOn; }
 s32 portArkGasReleased(void) { return R.gasReleased; }
 /* v0.3 full: Bond arrives in the Facility (lv 2) / on the Runway (lv 3) -> that part's stock start loadout (its

@@ -52,6 +52,9 @@ extern s32 portBomb6mDetonating(void);
 #define TPS 60
 #define FB_HALL ((f32)ARK_DY)
 #define FB_FXS 8.0f
+#define FACEND_BOMB_USE_R 64.0f   /* GM-26: the 3:00 switch within this much of the bomb (auth) - generous: Bond 40 back and nudged by a body still reaches it */
+extern void sub_GAME_7F0439B8(ObjectRecord *obj, coord3d *pos, StandTile *stan, coord3d *arg3);
+extern void projectileFree(struct Projectile *p);
 
 /* the film beats of this event, in Rudi's order (t888u-t891u). Own wording for every beat (not the film's script
  * text); edit here. */
@@ -92,6 +95,7 @@ static struct {
     /* lines */
     s32 qId[FB_QN], qDelay[FB_QN], qN, lastLineT; const char *qTxt[FB_QN];
     s32 order[24], nOrder, saidT[FBL_N];
+    s32 useOk, useFar, shotDet, shotDetT, snapped, promptOn, promptT, prompts;   /* GM-26 */
 } B;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
@@ -253,24 +257,6 @@ static void fpPutBond(f32 x, f32 z)
     g_CurrentPlayer->prop->pos = eye;
     g_CurrentPlayer->prop->stan = t;
     g_CurrentPlayer->field_70 = fy;
-}
-static void fpStart(void)
-{
-    f32 bx, by, bz, ey, dx, dz, d, fy = 0;
-    if (!bondAuth(&bx, &by, &bz)) return;
-    memset(&V, 0, sizeof V);
-    V.on = 1; V.absStart = B.absT; V.hideGun = 1;
-    V.x0 = bx; V.z0 = bz;
-    V.x1 = B.mx + B.nx * FP_STAND; V.z1 = B.mz + B.nz * FP_STAND;
-    if (!(V.t1 = fpTile(V.x1, g_CurrentPlayer->field_70 / sc(), V.z1, &fy)) || fabsf(fy / sc() - g_CurrentPlayer->field_70 / sc()) > 6.0f) { V.x1 = bx; V.z1 = bz; }
-    V.th0 = g_CurrentPlayer->vv_theta; V.vt0 = g_CurrentPlayer->vv_verta;
-    ey = by;
-    dx = B.mx - V.x1; dz = B.mz - V.z1; d = sqrtf(dx * dx + dz * dz);
-    V.th1 = angWrap(360.0f - atan2f(dx, dz) * 360.0f / M_TAU_F);
-    V.vt1 = atan2f(B.my + 0.6f - ey, d > 1.0f ? d : 1.0f) * 57.29578f;
-    V.th = V.th0; V.vt = V.vt0;
-    printf(FB ": PLANT VIEW: Bond at %.1f %.1f steps to %.1f %.1f (%.1f from the tank face), view %.1f/%.1f -> %.1f/%.1f on the marker, %d ticks locked\n",
-           bx, bz, V.x1, V.z1, FP_STAND, V.th0, V.vt0, V.th1, V.vt1, FP_LEN);
 }
 s32 facend_bomb_plant_view(void) { return V.on; }
 s32 facend_bomb_plant_view_t(void) { return V.on ? V.t : -1; }
@@ -544,15 +530,47 @@ s32 facend_bomb_place_gate(void)
         return 0;
     }
     B.allowed++;
-    printf(FB ": gate: Bond at the green marker (%.1f from the tank face, facing cos %.2f) - the plant view\n", d, c);
-    fpStart();   /* GM-25 (t919u): the hand sets it - the stock placement comes from the view */
-    return 0;
+    printf(FB ": gate: Bond at the green marker (%.1f from the tank face, facing cos %.2f) - he sets the bomb (no plant view, GM-26)\n", d, c);
+    return 1;   /* GM-26 (Rudi t934u): no hand animation / locked view any more - the bomb goes straight onto the tank */
 }
 void facend_bomb_on_thrown(struct WeaponObjRecord *w)
 {
     if (!facend_bomb_active() || !w || B.thrown) return;
     B.w = w; B.thrown = 1; B.thrownT = B.absT;
     printf(FB ": the 6-minute bomb leaves Bond's hand toward the marker (06.00)\n");
+}
+/* GM-26 (t935u): the 3:00 switch's reach - generous: within FACEND_BOMB_USE_R of the bomb on the tank, facing it
+ * roughly (cos >= 0.5, or right at it), on the hall floor. 1 = in reach */
+static s32 nearUse(f32 *dOut, f32 *cOut)
+{
+    f32 bx, by, bz, dx, dz, d, yaw, c;
+    if (!B.planted || !B.tankOk || !bondAuth(&bx, &by, &bz)) return 0;
+    dx = B.mx - bx; dz = B.mz - bz; d = sqrtf(dx * dx + dz * dz);
+    yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
+    c = d > 0.01f ? (dx * -sinf(yaw) + dz * cosf(yaw)) / d : 1.0f;
+    if (dOut) *dOut = d;
+    if (cOut) *cOut = c;
+    if (fabsf(by - (B.my - FACEND_BOMB_MARK_UP + 22.0f)) > 50.0f) return 0;
+    return d <= FACEND_BOMB_USE_R && (d < 16.0f || c >= 0.5f);
+}
+s32 facend_bomb_use_range(struct WeaponObjRecord *w)
+{
+    s32 ok;
+    f32 d = 0, c = 0;
+    if (!facend_bomb_active() || !w || w != B.w || !B.planted) return -1;
+    ok = nearUse(&d, &c);
+    printf(FB ": B at the bomb: %.1f from it, facing cos %.2f - %s\n", d, c, ok ? "in reach" : "out of reach");
+    if (ok) B.useOk++; else B.useFar++;
+    return ok;
+}
+/* GM-26 (t935u): Bond's round hits the planted bomb - it goes off at once (like the plastique) */
+s32 facend_bomb_shot(struct WeaponObjRecord *w, s32 item)
+{
+    if (!facend_bomb_active() || !w || w != B.w || !B.planted) return 0;
+    B.shotDet++; B.shotDetT = B.absT;
+    HUDMESSAGEBOTTOM("The bomb is hit!");
+    printf(FB ": Bond's round (item %d) hits the planted bomb - it goes off NOW\n", item);
+    return 1;
 }
 s32 facend_bomb_use_point(struct WeaponObjRecord *w, f32 *x, f32 *y, f32 *z)
 {
@@ -564,9 +582,7 @@ s32 facend_bomb_use_point(struct WeaponObjRecord *w, f32 *x, f32 *y, f32 *z)
 s32 facend_bomb_press_gate(struct WeaponObjRecord *w)
 {
     if (!facend_bomb_active() || !w || w != B.w) return 1;
-    if (B.countdown || B.cdSeen || B.switchT) return 1;
-    if (B.pressBlocked++ < 4) printf(FB ": plunger before the countdown - not yet\n");
-    return 0;
+    return 1;   /* GM-26 (Rudi t935u): the 3:00 switch works from the plant on (was: only from Ourumov's countdown) */
 }
 void facend_bomb_on_press(struct WeaponObjRecord *w, s32 before, s32 after)
 {
@@ -658,6 +674,36 @@ static void tankFxTick(s32 dt)
 }
 
 /* ------------------------------------------------------------------ tick */
+/* GM-26 (Rudi t934u): the bomb sits on the rear tank's face, at the marker: the stock wall stick (sub_GAME_7F0439B8:
+ * the case's back on the surface along the face normal) at the marker point - whatever the throw hit (the floor,
+ * the air next to the tank, a neighbour) */
+static s32 bombOnTarget(PropRecord *bp, f32 *dist);
+static void snapToTank(PropRecord *bp)
+{
+    ObjectRecord *obj;
+    coord3d pos, n;
+    f32 s = sc(), d0 = B.plantDist;
+    if (!bp || !bp->obj || !B.tankOk || !B.tank) return;
+    if (bp->parent && bp->parent != B.tank) { printf(FB ": WARNING: the bomb hangs on another prop - not moved\n"); return; }
+    if (bp->parent == B.tank) return;   /* embedded in the tank already */
+    obj = bp->obj;
+    if (obj->runtime_bitflags & RUNTIMEBITFLAG_HASPROJECTILE) {
+        if (obj->projectile) projectileFree(obj->projectile);
+        obj->projectile = NULL;
+        obj->runtime_bitflags &= ~RUNTIMEBITFLAG_HASPROJECTILE;
+    }
+    pos.x = (B.mx - B.nx * 0.6f) * s; pos.y = B.my * s; pos.z = (B.mz - B.nz * 0.6f) * s;   /* on the surface (the marker floats 0.6 off it) */
+    n.x = B.nx; n.y = 0.0f; n.z = B.nz;
+    obj->runtime_pos.f[0] = pos.x; obj->runtime_pos.f[1] = pos.y; obj->runtime_pos.f[2] = pos.z;
+    sub_GAME_7F0439B8(obj, &pos, bp->stan ? bp->stan : B.tank->stan, &n);
+    bp->pos.x = obj->runtime_pos.f[0]; bp->pos.y = obj->runtime_pos.f[1]; bp->pos.z = obj->runtime_pos.f[2];
+    B.snapped = 1;
+    B.onTank = 1;
+    bombOnTarget(bp, &B.plantDist);
+    B.onTank = 1;
+    printf(FB ": the bomb set onto the rear tank's face at %.1f %.1f %.1f (it was %.1f off the marker) - on the surface, %.1f above the floor\n",
+           bp->pos.x / s, bp->pos.y / s, bp->pos.z / s, d0, bp->pos.y / s - (B.my - FACEND_BOMB_MARK_UP));
+}
 static s32 bombOnTarget(PropRecord *bp, f32 *dist)
 {
     f32 s = sc(), dx, dy, dz;
@@ -695,6 +741,7 @@ void facend_bomb_tick(s32 dt)
             B.planted = 1; B.plantT = B.absT; B.markerOn = 0;
             B.onTank = bombOnTarget(bp, &B.plantDist);
             B.parentTank = bp && bp->parent == B.tank;
+            if (!B.onTank || B.plantDist > 3.0f) snapToTank(bp);   /* GM-26 (t934u / t937u): on the tank face, never in the air / on the floor */
             if (!portBomb6mInfo(B.w, &B.remain, NULL, NULL)) B.remain = BOMB6M_FUSE;
             if (bp) printf(FB ": the bomb at %.1f %.1f %.1f (tank centre %.1f %.1f: %.1f off the axis, %.1f above the floor), marker %.1f %.1f %.1f\n", bp->pos.x / sc(), bp->pos.y / sc(), bp->pos.z / sc(), B.tx, B.tz,
                            sqrtf((bp->pos.x / sc() - B.tx) * (bp->pos.x / sc() - B.tx) + (bp->pos.z / sc() - B.tz) * (bp->pos.z / sc() - B.tz)), bp->pos.y / sc() - (B.my - FACEND_BOMB_MARK_UP), B.mx, B.my, B.mz);
@@ -704,6 +751,11 @@ void facend_bomb_tick(s32 dt)
             /* Ourumov never got to his demand: the beat is skipped (the blast is now) */
             B.comeOutDone = 1;
         }
+    }
+    if (B.planted && !B.switched && B.w) {   /* GM-26 (t935u): the clear prompt when Bond is at the bomb */
+        s32 near = nearUse(NULL, NULL);
+        if (near && (!B.promptOn || B.absT - B.promptT >= 4 * TPS)) { HUDMESSAGEBOTTOM("Press B to set the bomb timer to 3:00."); B.promptT = B.absT; B.prompts++; }
+        B.promptOn = near;
     }
     if (B.planted && B.w) {
         s32 r = 0, st = 0;
@@ -808,6 +860,13 @@ void facend_bomb_info(FacendBombInfo *o)
     o->nLines = B.nOrder;
     for (i = 0; i < B.nOrder && i < 24; i++) o->lineOrder[i] = B.order[i];
     for (i = 0; i < FBL_N; i++) o->lineT[i] = B.saidT[i];
+    o->snapped = B.snapped; o->useOk = B.useOk; o->useFar = B.useFar; o->shotDet = B.shotDet; o->prompts = B.prompts;
+    if (B.w && B.planted && ((ObjectRecord *)B.w)->prop && (propListed(((ObjectRecord *)B.w)->prop) || ((ObjectRecord *)B.w)->prop->parent)) {   /* embedded: a child of the tank */
+        PropRecord *bp = ((ObjectRecord *)B.w)->prop; f32 s = sc();
+        o->bombLive = 1; o->bombX = bp->pos.x / s; o->bombY = bp->pos.y / s; o->bombZ = bp->pos.z / s;
+        o->bombAxisD = sqrtf((o->bombX - B.tx) * (o->bombX - B.tx) + (o->bombZ - B.tz) * (o->bombZ - B.tz));
+        o->bombAboveFloor = o->bombY - (B.my - FACEND_BOMB_MARK_UP);
+    }
 }
 s32 facend_bomb_test_stand(void)
 {
@@ -825,5 +884,42 @@ s32 facend_bomb_test_stand(void)
     if (g_CurrentPlayer->vv_theta < 0.0f) g_CurrentPlayer->vv_theta += 360.0f;
     g_CurrentPlayer->vv_verta = -6.0f;
     printf(FB ": TEST: Bond on the stand spot %.1f %.1f, facing the marker (theta %.1f)\n", B.sx, B.sz, g_CurrentPlayer->vv_theta);
+    return 1;
+}
+
+/* GM-26 (t934u) test: Bond stands `back` auth off the marker along the face normal (shorter if no floor there), his
+ * view `offDeg` off the marker - the generous reach of the 3:00 press. Returns the distance used (0 = no spot) */
+f32 facend_bomb_test_stand_far(f32 back, f32 offDeg)
+{
+    f32 s = sc(), fy = 0, d, x = 0, z = 0;
+    StandTile *t = NULL;
+    coord3d eye;
+    if (!B.tankOk || !g_CurrentPlayer || !g_CurrentPlayer->prop) return 0;
+    for (d = back; d >= 14.0f; d -= 4.0f) {
+        x = B.mx + B.nx * d; z = B.mz + B.nz * d;
+        if ((t = tileAt(x, FB_HALL, z, &fy)) != NULL) break;
+    }
+    if (!t) return 0;
+    eye.x = x * s; eye.y = fy + g_CurrentPlayer->eyeheight; eye.z = z * s;
+    change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
+    g_CurrentPlayer->prop->pos = eye;
+    g_CurrentPlayer->prop->stan = t;
+    g_CurrentPlayer->field_70 = fy;
+    g_CurrentPlayer->vv_theta = atan2f(-(B.mx - x), B.mz - z) * (360.0f / M_TAU_F) + offDeg;
+    while (g_CurrentPlayer->vv_theta < 0.0f) g_CurrentPlayer->vv_theta += 360.0f;
+    while (g_CurrentPlayer->vv_theta >= 360.0f) g_CurrentPlayer->vv_theta -= 360.0f;
+    g_CurrentPlayer->vv_verta = -6.0f;
+    printf(FB ": TEST: Bond %.1f off the marker at %.1f %.1f, view %.0f deg off it\n", d, x, z, offDeg);
+    return d;
+}
+s32 facend_bomb_test_shoot(void)
+{
+    ObjectRecord *obj;
+    coord3d pos;
+    if (!B.w || !B.planted || !((ObjectRecord *)B.w)->prop) return 0;
+    obj = (ObjectRecord *)B.w;
+    pos = obj->prop->pos;
+    printf(FB ": TEST: a round of Bond's (PP7) on the planted bomb\n");
+    objApplyDamage(obj, 1.0f, &pos, ITEM_WPPK, 0);
     return 1;
 }

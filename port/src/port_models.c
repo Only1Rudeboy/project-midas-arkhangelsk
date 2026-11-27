@@ -1572,9 +1572,20 @@ void portModelReplaceCompiled(ModelFileHeader *hdr, const char *name)
     if (disabled < 0)
     {
         const char *e = getenv("GE_NOMODELS");
-        disabled = (e != NULL) ? e[0] != '0' : portSwitch("hd_models") == 0; /* midas.ini hd_models */
+        /* 2 = only the midas.ini switch is off: the mod's own content models still load (below) */
+        disabled = (e != NULL) ? (e[0] != '0') : (portSwitch("hd_models") == 0 ? 2 : 0); /* midas.ini hd_models */
     }
-    if (disabled || hdr == NULL || name == NULL || hdr->RootNode == NULL) return;
+    if (hdr == NULL || name == NULL || hdr->RootNode == NULL) return;
+    if (disabled == 2)
+    {   /* GM-26 (Rudi t934u, black tanks): hd_models=0 is the "HD look" option - the finale's own content models (the
+         * canister rows and the 6-minute bomb, port_pitongun.c kHqObj ark rows) are part of the level, not an HD
+         * upgrade, and the stock gas tank they replace draws pitch black in this port. They load anyway; only
+         * GE_NOMODELS (tests) turns them off */
+        extern s32 portModelContentRow(const char *base);
+        modelBaseName(name, base, sizeof(base));
+        if (!portModelContentRow(base)) return;
+    }
+    else if (disabled) return;
 
     /* v-piton: a model may come in variants (pitongun / pitongun_glove);
      * the cache key is the OBJ file, so switching variants needs no rebuild */
