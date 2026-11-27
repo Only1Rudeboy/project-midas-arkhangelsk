@@ -1,5 +1,6 @@
 /* Facility Finale package 4: runtime geometry - the conveyor of the bottling room (GM-23: rebuilt from scratch, one
- * belt "wie aus einem Guss"), the roller shutter over the conveyor tunnel mouth, the blown decoder-door slab. See
+ * belt "wie aus einem Guss"), the blown decoder-door slab (GM-23, Rudi t923u / t924u: no roller shutter over the
+ * conveyor tunnel mouth any more - the belt runs out through the open passage, like the film). See
  * port_ark_fin_p4geo.h. Drawn from the one bg.c hook (portArkRoomPreDraw, port_ark_fin_hatch.c) right before the
  * owning room's opaque BG, in that room's matrix, with the stock ROM textures 677 (belt) and 915 (steel) loaded into
  * the stage pool by texSelect -> texLoad. Nothing of the ROM is copied or changed.
@@ -16,7 +17,7 @@
  *     S1  a 90-degree curve, centre (8121, -4811.5), radius 100 (inner rail 20, outer rail 180 from the centre)
  *     S2  the incline: z -4811.5 .. -5087 at x 8221, y -417 -> -449 (cosine eased, max 10 degrees)
  *     S3  the N-S run: z -5087 .. -6234 (the tunnel mouth, portal 97) at y -449 - exactly the stock N-S belt line,
- *         so its stock collision (Bond rides on it), the shutter (4.1) and the 5.9 ride stay as they were
+ *         so its stock collision (Bond rides on it) and the 5.9 ride stay as they were
  *   profile (the stock belts' measures: belt 128 wide, rails 16 wide / 16 above the belt, body 48 below)
  *     belt surface 677 (dark rubber shade, the splice seams across the belt every 248 units), the side channels 915
  *     (top cap, chamfer, outer web with the texture's light top / dark bottom band, bottom flange, inner web), the
@@ -59,11 +60,10 @@ static sImageTableEntry s_tex[PGM_N];
 static s32 s_texLod[PGM_N];
 
 static struct {
-    s32 shutDrawn; f32 shut;
     s32 slabOn, slabRoom; f32 sx, sy, sz, shw, shh, syaw, stilt, sspin;
     s32 draws[3], logged;
     f32 phase; s32 running, runTicks;       /* the belt's travel (stock units, wrapped to one seam period) */
-    s32 tvOn, tvRun; f32 tvShut;            /* arkcheck finbelt: view override */
+    s32 tvOn, tvRun;            /* arkcheck finbelt: view override */
 } G;
 /* the DL masks survive facend_p4geo_reset (a finale restart keeps the loaded room DLs): set on every DL load */
 static struct { s32 loads, found, masked, applied; } s_mask[2];   /* [0] room 66, [1] room 67 */
@@ -74,11 +74,6 @@ void facend_p4geo_reset(void)
     memset(&G, 0, sizeof G);
     memset(s_tex, 0, sizeof s_tex); memset(s_texLod, 0, sizeof s_texLod);
     for (i = 1; i < PGM_N; i++) { s_tex[i].index = kTexId[i]; s_tex[i].width = s_tex[i].height = 64; s_tex[i].format = G_IM_FMT_RGBA; s_tex[i].depth = G_IM_SIZ_16b; }
-}
-void facend_p4geo_set_shutter(s32 drawn, f32 open01)
-{
-    G.shutDrawn = drawn;
-    G.shut = open01 < 0.0f ? 0.0f : open01 > 1.0f ? 1.0f : open01;
 }
 void facend_p4geo_slab(s32 on, f32 x, f32 y, f32 z, f32 halfW, f32 halfH, f32 yaw, f32 tilt, f32 spin, s32 roomDraw)
 {
@@ -104,7 +99,8 @@ s32 facend_p4geo_belt_on(void) { return portArkLive() && portArkFull(); }
 #define PB_R       100.0f
 #define PB_XNS     8221.0f
 #define PB_ZINC    (-5087.0f) /* the incline ends where the stock N-S belt started */
-#define PB_ZEND    (-6234.0f) /* the tunnel mouth (portal 97) */
+#define PB_ZEND    (-6234.0f) /* the tunnel mouth (portal 97): the belt runs on in the ark's tunnel room (ARK_R_F70CAP,
+                                 * F70's stock section lofted to the Runway) - the same section at the mouth */
 #define PB_ZROOM   (-5064.0f) /* room 67 | room 66 */
 #define PB_XWALL   8080.0f    /* the niche opening in the hall's west wall */
 #define PB_U0      (PB_XC - PB_X0)                     /* 589 */
@@ -112,7 +108,6 @@ s32 facend_p4geo_belt_on(void) { return portArkLive() && portArkFull(); }
 #define PB_U2      (PB_U1 + (PB_ZC - PB_ZINC))         /* 1021.58 */
 #define PB_U3      (PB_U2 + (PB_ZINC - PB_ZEND))       /* 2168.58 */
 #define PB_UT      (PB_DR + 2.0f)                      /* the tail drum's centre (2 off the back wall) */
-#define PB_UH      (PB_U3 - PB_DR - 2.0f)              /* the head drum's centre (2 short of the mouth plane) */
 #define PB_TL      0.129f     /* 677 texels per unit along the belt (the stock belts' 68.7 over 534) */
 #define PB_SEAM    (32.0f / PB_TL)                     /* one 677 repeat along = one splice seam */
 #define PB_TX      0.25f      /* 915 texels per unit */
@@ -241,11 +236,11 @@ s32 facend_p4geo_room_gdl(s32 room, u8 *dl, s32 len)
 /* ------------------------------------------------------------------ quads (auth) */
 typedef struct { f32 p[4][3]; f32 st[4][2]; u8 c[4][3]; u8 mat; s8 scroll; u8 room; } PGQuad;
 #define PG_MAXQ 160
-static PGQuad s_q[PG_MAXQ];   /* the per-frame pieces (the shutter, the slab) */
+static PGQuad s_q[PG_MAXQ];   /* the per-frame pieces (the slab) */
 static s32 s_nq;
 #define PB_MAXQ 1100
 static PGQuad s_bq[PB_MAXQ];  /* the conveyor, built once */
-static s32 s_nbq, s_bBuilt, s_bOver, s_bRoomQ[2];   /* s_bBuilt: 0 not yet, 2 built */
+static s32 s_nbq, s_bBuilt, s_bOver, s_bRoomQ[2], s_drawsR[2];   /* s_bBuilt: 0 not yet, 2 built */
 static PGQuad *qNew(void) { return s_nq < PG_MAXQ ? &s_q[s_nq++] : NULL; }
 static void q4(const f32 a[3], const f32 b[3], const f32 c[3], const f32 d[3], const u8 ca[3], const u8 cb[3], s32 mat, f32 s0, f32 s1, f32 t0, f32 t1)
 {
@@ -258,7 +253,7 @@ static void q4(const f32 a[3], const f32 b[3], const f32 c[3], const f32 d[3], c
 }
 /* stock-coordinate helpers */
 static void S(f32 o[3], f32 x, f32 y, f32 z) { o[0] = FACEND_P4G_AX(x); o[1] = FACEND_P4G_AY(y); o[2] = FACEND_P4G_AZ(z); }
-#define TX 0.25f    /* 915 texels per stock unit (the shutter) */
+#define TX 0.25f    /* 915 texels per stock unit */
 static void sQuad(f32 ax, f32 ay, f32 az, f32 bx, f32 by, f32 bz, f32 cx, f32 cy, f32 cz, f32 dx, f32 dy, f32 dz,
                   const u8 ca[3], const u8 cb[3], s32 mat, f32 s0, f32 s1, f32 t0, f32 t1)
 {
@@ -404,32 +399,25 @@ static void buildConveyor(void)
         if (s_bU[s_nbU - 1] < ub - 0.5f && u > ub + 0.5f) station(ub);
         station(u);
     }
-    station(1300.0f); station(1580.0f); station(1860.0f); station(PB_UH); station(PB_U3);
+    station(1300.0f); station(1580.0f); station(1860.0f); station(PB_U3);
     for (i = 0; i + 1 < s_nbU; i++) {
         f32 u0 = s_bU[i], u1 = s_bU[i + 1];
         channel(u0, u1, 1); channel(u0, u1, -1);
-        if (u0 >= PB_UT - 0.01f && u1 <= PB_UH + 0.01f) {
+        if (u0 >= PB_UT - 0.01f) {   /* to the mouth: the tunnel's belt carries on from there */
             /* the belt (dark rubber; splice seams every PB_SEAM) and its return run */
             strip(u0, u1, -PB_HW, 0.0f, PB_HW, 0.0f, 205.0f, 205.0f, PGM_BELT, 0.0f, 64.0f, PB_TL, 1, 0);
             strip(u0, u1, PB_HW, -2.0f * PB_DR, -PB_HW, -2.0f * PB_DR, 96.0f, 96.0f, PGM_BELT, 64.0f, 0.0f, PB_TL, -1, 0);
         }
     }
     /* the drums: belt wrap, the drum's steel ends inside the channels, bearing blocks on the outer webs */
-    drumWrap(PB_UT, -1, 6); drumWrap(PB_UH, 1, 6);
-    for (k = 0; k < 2; k++) {
-        f32 uc = k ? PB_UH : PB_UT;
-        s32 sd;
-        for (sd = -1; sd <= 1; sd += 2) pbox(uc, sd * (PB_RO + 1.5f), -PB_DR - 7.0f + (k ? PB_YNS : PB_YEW), -PB_DR + 7.0f + (k ? PB_YNS : PB_YEW), 7.0f, 1.5f, 175.0f, 1 | 2 | 4, PB_TX);
-    }
-    /* the head end of the frame at the mouth plane: the channel end faces (into the tunnel) */
+    drumWrap(PB_UT, -1, 6);   /* the tail drum only: at the mouth the belt runs on into the tunnel */
     {
-        f32 a[3], b[3], c[3], d[3], sh[4] = { 0.5f, 0.5f, 0.5f, 0.5f }, st[4][2] = { { 0, 0 }, { 4, 0 }, { 4, 16 }, { 0, 16 } };
+        f32 uc = PB_UT;
         s32 sd;
-        for (sd = -1; sd <= 1; sd += 2) {
-            secPt(PB_U3, sd * PB_HW, PB_RT, a); secPt(PB_U3, sd * PB_RO, PB_RT, b); secPt(PB_U3, sd * PB_RO, -PB_BB, c); secPt(PB_U3, sd * PB_HW, -PB_BB, d);
-            bQuad(a, b, c, d, sh, 200.0f, PGM_STEEL, st, 0);
-        }
+        for (sd = -1; sd <= 1; sd += 2) pbox(uc, sd * (PB_RO + 1.5f), -PB_DR - 7.0f + PB_YEW, -PB_DR + 7.0f + PB_YEW, 7.0f, 1.5f, 175.0f, 1 | 2 | 4, PB_TX);
     }
+    /* no head drum, no end faces: at the mouth the belt, the rails and the return run hand over to the tunnel's belt
+     * (ARK_R_F70CAP: F70's stock section, the same 128 belt / 16 rails at the same heights) without a joint */
     for (k = 0; k < (s32)(sizeof kLeg / sizeof kLeg[0]); k++) leg(kLeg[k]);
     s_bBuilt = 2;
     printf(PG ": conveyor built: %d quads (room 66 %d, room 67 %d), %d stations, %d legs, path %.1f units%s\n", s_nbq, s_bRoomQ[0], s_bRoomQ[1], s_nbU,
@@ -445,46 +433,19 @@ void facend_p4geo_belt_run(s32 on, s32 dt)
     G.phase += PB_SPEED * (f32)dt / 60.0f;
     while (G.phase >= PB_SEAM) G.phase -= PB_SEAM;
 }
-void facend_p4geo_test_view(s32 on, f32 shut, s32 run) { G.tvOn = on; G.tvShut = shut; G.tvRun = run; }
+void facend_p4geo_test_view(s32 on, s32 run) { G.tvOn = on; G.tvRun = run; }
 void facend_p4geo_info(FacendP4GeoInfo *o)
 {
+    s32 r;
     memset(o, 0, sizeof *o);
     o->on = facend_p4geo_belt_on();
-    o->masked[0] = s_mask[0].masked; o->masked[1] = s_mask[1].masked;
-    o->found[0] = s_mask[0].found; o->found[1] = s_mask[1].found;
-    o->loads[0] = s_mask[0].loads; o->loads[1] = s_mask[1].loads;
-    o->quads[0] = s_bRoomQ[0]; o->quads[1] = s_bRoomQ[1]; o->quadMax = PB_MAXQ; o->over = s_bOver;
+    for (r = 0; r < 2; r++) { o->masked[r] = s_mask[r].masked; o->found[r] = s_mask[r].found; o->loads[r] = s_mask[r].loads; o->quads[r] = s_bRoomQ[r]; o->drawsR[r] = s_drawsR[r]; } o->quadMax = PB_MAXQ; o->over = s_bOver;
     o->draws = G.draws[0]; o->running = G.running; o->runTicks = G.runTicks;
     o->phase = G.phase;
     o->travel = (f32)G.runTicks * PB_SPEED / 60.0f;
     o->pathLen = PB_U3;
 }
 
-/* the roller shutter, recessed in the mouth frame (z -6230, the portal is at -6234): 16-unit slats of 915 with
- * alternating shade; it rolls up into the wall above the mouth (y -272) */
-static void buildShutter(void)
-{
-    static const u8 sA[3] = { 178, 180, 184 }, sB[3] = { 132, 134, 138 }, sBar[3] = { 88, 90, 94 };
-    const f32 z = -6230.0f, top = -272.0f, closed = -448.5f;
-    f32 yb = closed + (top - closed) * G.shut, y;
-    s32 k = 0;
-    if (G.shut >= 0.999f) return;
-    /* bottom bar (8 units, darker), then slats up to the top; the slats are counted from the bottom edge so they
-     * move with it */
-    for (y = yb; y < top - 0.01f; k++) {
-        f32 h = k == 0 ? 8.0f : 16.0f, y1 = y + h > top ? top : y + h;
-        f32 x0 = y1 <= -432.5f + 0.01f ? 8157.0f : FACEND_P4G_MOUTH_X0, x1 = y1 <= -432.5f + 0.01f ? 8285.0f : FACEND_P4G_MOUTH_X1;
-        const u8 *c = k == 0 ? sBar : (k & 1) ? sA : sB;
-        if (y < -432.5f && y1 > -432.5f) {   /* across the rail tops: the narrow part between the rails, the full width above */
-            sQuad(8157, -432.5f, z, 8285, -432.5f, z, 8285, y, z, 8157, y, z, c, c, PGM_STEEL, 0, 128 * TX, 0, (-432.5f - y) * TX);
-            sQuad(FACEND_P4G_MOUTH_X0, y1, z, FACEND_P4G_MOUTH_X1, y1, z, FACEND_P4G_MOUTH_X1, -432.5f, z, FACEND_P4G_MOUTH_X0, -432.5f, z, c, c, PGM_STEEL, 0, 160 * TX, 0, (y1 + 432.5f) * TX);
-        } else sQuad(x0, y1, z, x1, y1, z, x1, y, z, x0, y, z, c, c, PGM_STEEL, 0, (x1 - x0) * TX, 0, (y1 - y) * TX);
-        y = y1;
-    }
-    /* the side guides (thin steel strips at both jambs, full height) */
-    sQuad(FACEND_P4G_MOUTH_X0, top, z + 1.0f, FACEND_P4G_MOUTH_X0 + 6.0f, top, z + 1.0f, FACEND_P4G_MOUTH_X0 + 6.0f, -433.0f, z + 1.0f, FACEND_P4G_MOUTH_X0, -433.0f, z + 1.0f, sBar, sBar, PGM_STEEL, 0, 6 * TX, 0, 161 * TX);
-    sQuad(FACEND_P4G_MOUTH_X1 - 6.0f, top, z + 1.0f, FACEND_P4G_MOUTH_X1, top, z + 1.0f, FACEND_P4G_MOUTH_X1, -433.0f, z + 1.0f, FACEND_P4G_MOUTH_X1 - 6.0f, -433.0f, z + 1.0f, sBar, sBar, PGM_STEEL, 0, 6 * TX, 0, 161 * TX);
-}
 /* the blown door slab: a thin box (halfW x halfH x 1 auth), yawed to the wall normal, tilted forward, spun */
 static void buildSlab(void)
 {
@@ -550,18 +511,16 @@ static Gfx *emitList(Gfx *gdl, const f32 o[3], f32 k, s32 mat, const PGQuad *L, 
 
 Gfx *facend_p4geo_draw(Gfx *gdl, s32 room)
 {
-    f32 o[3], k, mf[4][4], shut;
-    s32 i, j, mat, belt = 0, shut1 = 0, slab = 0, ri = room == FACEND_ROOM(66) ? 0 : room == FACEND_ROOM(67) ? 1 : -1, shutDrawn;
+    f32 o[3], k, mf[4][4];
+    s32 i, j, mat, belt = 0, slab = 0, ri = room == FACEND_ROOM(66) ? 0 : room == FACEND_ROOM(67) ? 1 : room == FACEND_ROOM(70) ? 2 : -1;
     Mtx *m;
     if (!facend_p4geo_belt_on()) return gdl;
     if (ri < 0 && !(G.slabOn && room == G.slabRoom)) return gdl;
     k = get_room_data_float2() * get_room_data_float1();
     if (k <= 0.0f) return gdl;
     if (!s_bBuilt) buildConveyor();
-    shutDrawn = G.tvOn ? 1 : G.shutDrawn; shut = G.tvOn ? G.tvShut : G.shut;
     s_nq = 0;
     if (ri >= 0 && s_mask[ri].applied && s_bRoomQ[ri] > 0) belt = 1;   /* never on top of a stock belt that was not cut out */
-    if (ri == 0 && shutDrawn && shut < 0.999f) { f32 keep = G.shut; G.shut = shut; buildShutter(); G.shut = keep; shut1 = 1; }
     if (G.slabOn && room == G.slabRoom) { buildSlab(); slab = 1; }
     if (!s_nq && !belt) return gdl;
     o[0] = ptr_bgdata_room_fileposition_list[room].pos.x; o[1] = ptr_bgdata_room_fileposition_list[room].pos.y; o[2] = ptr_bgdata_room_fileposition_list[room].pos.z;
@@ -603,8 +562,7 @@ Gfx *facend_p4geo_draw(Gfx *gdl, s32 room)
     gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
     gSPSetGeometryMode(gdl++, G_CULL_BACK);
     gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
-    if (belt) G.draws[0]++;
-    if (shut1) G.draws[1]++;
+    if (belt) { G.draws[0]++; s_drawsR[ri]++; }
     if (slab) G.draws[2]++;
     if (!G.logged && belt) { G.logged = 1; printf(PG ": first conveyor draw (room %d): %d + %d quads, textures %d / %d via texSelect\n", room, s_bRoomQ[ri], s_nq, kTexId[1], kTexId[2]); }
     return gdl;

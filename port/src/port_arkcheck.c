@@ -358,9 +358,9 @@ void portArkCheckInit(int argc, char **argv)
     {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
-        if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (shutter, belt, tunnel door, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
+        if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
-        if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the shutter locked from ark_finale (real use/B checks), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
+        if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the tunnel door locked from ark_finale (real use/B checks; the conveyor mouth open, no shutter), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
     {   const char *sd = getenv("GE_ARK_FINDEC");
         K.findec = (sd && sd[0] && sd[0] != '0');
         if (K.findec) { b3sSetEnv("GE_ARK_FINP2", "1"); lg("findec spec: the finp2 flow, leg 1, with photo stops on the film door decoder: room-61 plate, Alec's hand, the room-68 plate, live HQ/LQ swap"); } }
@@ -2448,11 +2448,12 @@ static void finp3Cases(FacendP2Info *r)
             if (b.markerOn && o.stage < P3S_BROKEN) issue("bomb: the green marker is on before the glass");
         }
         if (K.finp4 && K.t == 1) {   /* 4.1: shut and locked since ark_finale */
-            FacendP4Info i4; DoorRecord *d0 = (DoorRecord *)facend_p4_exit(0), *d1 = (DoorRecord *)facend_p4_exit(1);
-            facend_p4_info(&i4);
-            lg("finp4: exits before package 3: mode %d, 57 locked %d open %.2f, 58 locked %d open %.2f, shutter %d", i4.exitMode, i4.exitLocked[0], i4.exitOpen[0], i4.exitLocked[1], i4.exitOpen[1], i4.shutState);
-            if (i4.exitMode != 1 || !d0 || !d1 || i4.exitLocked[0] != 1 || i4.exitLocked[1] != 1 || i4.exitClosed[0] != 1 || i4.exitClosed[1] != 1 || i4.shutState != 0)
-                issue("finp4: the exits are not shut + locked during the finale (mode %d, locked %d/%d, closed %d/%d, shutter %d)", i4.exitMode, i4.exitLocked[0], i4.exitLocked[1], i4.exitClosed[0], i4.exitClosed[1], i4.shutState);
+            FacendP4Info i4; FacendEscInfo te; DoorRecord *d0 = (DoorRecord *)facend_p4_exit(0), *d1 = (DoorRecord *)facend_p4_exit(1);
+            facend_p4_info(&i4); facend_esc_info(&te);
+            lg("finp4: exits before package 3: mode %d, 57 locked %d open %.2f, 58 locked %d open %.2f, tunnel door found %d locked %d open %d (no shutter: drawn %d)", i4.exitMode, i4.exitLocked[0], i4.exitOpen[0], i4.exitLocked[1], i4.exitOpen[1], te.tunnelDoor, te.tunnelLocked, te.tunnelDoorOpen, facend_p4geo_draws(1));
+            if (i4.exitMode != 1 || !d0 || !d1 || i4.exitLocked[0] != 1 || i4.exitLocked[1] != 1 || i4.exitClosed[0] != 1 || i4.exitClosed[1] != 1 || !te.tunnelDoor || te.tunnelLocked != 1 || te.tunnelDoorOpen)
+                issue("finp4: the exits are not shut + locked during the finale (mode %d, locked %d/%d, closed %d/%d, tunnel door %d locked %d open %d)", i4.exitMode, i4.exitLocked[0], i4.exitLocked[1], i4.exitClosed[0], i4.exitClosed[1], te.tunnelDoor, te.tunnelLocked, te.tunnelDoorOpen);
+            if (facend_p4geo_draws(1)) issue("finp4: a roller shutter was drawn - there is none any more");
         }
         if (facend_phase() == FACEND_PHASE_GLASS_VOLLEY && o.entered) {
             f32 fl = 0;
@@ -2588,9 +2589,8 @@ static void finp3Cases(FacendP2Info *r)
     (void)r;
 }
 /* ---- package 4 (GE_ARK_FINP4): after the finp3 flow. Leg 1 normal: the exits shut + locked (a real use/B on door 57
- * and on the shutter changes nothing), the blast, the storm (Bond's hits on Ourumov / Alec: both stay up), the full
- * hostage countdown, Facility X, the shot, the exits only unlocked (shut for 5 s, then Bond opens door 57 and the
- * shutter with use/B). Leg 3 (after a restart, the finp3 squad-wipe leg): Bond kills storm soldiers (reinforcements),
+ * changes nothing; the tunnel door locked with them, the conveyor mouth open - no shutter), the blast, the storm (Bond's hits on Ourumov / Alec: both stay up), the full
+ * hostage countdown, Facility X, the shot, the exits only unlocked (shut for 5 s, then Bond opens door 57 with use/B). Leg 3 (after a restart, the finp3 squad-wipe leg): Bond kills storm soldiers (reinforcements),
  * goes back up into room 61, camps in room 65 and hits Ourumov during the countdown (the execution comes at once). */
 #define P4_VIEW_X  2000.0f
 #define P4_VIEW_Z  (-1125.0f)
@@ -2613,15 +2613,6 @@ static s32 p4Front(DoorRecord *d)
     face(dx, dy, dz);
     return 1;
 }
-static s32 p4ShutterSpot(void)
-{
-    static const f32 kSpot[3][2] = { { 1594.0f, -1252.0f }, { 1537.0f, -1252.0f }, { 1594.0f, -1240.0f } };
-    f32 fl = 0, x, y, z;
-    s32 k;
-    facend_p4_shutter_centre(&x, &y, &z);
-    for (k = 0; k < 3; k++) if (placeAt(kSpot[k][0], ARK_DY + 40.0f, kSpot[k][1], &fl) && fabsf(fl - (f32)ARK_DY) < 8.0f) { face(x, ARK_DY + 25.0f, z); return 1; }
-    return 0;
-}
 static void finp4Cases(void)
 {
     extern s32 g_PortTrainUse;
@@ -2635,23 +2626,25 @@ static void finp4Cases(void)
     s32 st = K.t - K.p4StepT, p4Dt = g_ClockTimer > 0 ? g_ClockTimer : 1;
 #define P4X(v, T) ((v) >= (T) && (v) - p4Dt < (T))   /* crossed T this tick (low fps steps the clock by more than 1) */
     char tx[480];
+    FacendEscInfo tun;
     if (K.p4UseT > 0) { g_PortTrainUse = 1; K.p4UseT--; } else g_PortTrainUse = 0;
     if (g_CurrentPlayer->bondhealth < 1.0f && !K.esLetDie) g_CurrentPlayer->bondhealth = 1.0f;
     facend_p4_info(&i);
+    facend_esc_info(&tun);
     K.p4T++;
     if (K.t > 0 && (K.t % (5 * TPS)) == 0)
-        lg("finp4: t %d sub %d stage %s (%d) | blast %d expl %d door %d slab %d/%d | storm surv %d spawned %d live %d arrived %d dead %d reinf %d assist %d engaged %d | ouru 0x%x inv %d arrived %d hits %d/%d | alec hits %d/%d dead %d | hostage %d t %d lines %d exec %d early %d | music %d phase %d | exits mode %d locked %d/%d closed %d/%d open %.2f/%.2f | shutter %d %.2f uses %d/%d | room61 %d room65 %d clamps %d/%d",
+        lg("finp4: t %d sub %d stage %s (%d) | blast %d expl %d door %d slab %d/%d | storm surv %d spawned %d live %d arrived %d dead %d reinf %d assist %d engaged %d | ouru 0x%x inv %d arrived %d hits %d/%d | alec hits %d/%d dead %d | hostage %d t %d lines %d exec %d early %d | music %d phase %d | exits mode %d locked %d/%d closed %d/%d open %.2f/%.2f | tunnel door locked %d open %d | room61 %d room65 %d clamps %d",
            K.t, K.sub, facend_p4_stage_name(i.stage), i.stT, i.blasted, i.explosion, i.doorOpen, i.slab, i.slabLanded, i.stormSurvivors, i.stormSpawned, i.stormLive, i.stormArrived, i.stormDead, i.reinforcements, i.stormAssist, i.stormEngaged,
            (u32)i.ouruNum, i.ouruInvincible, i.ouruArrived, i.ouruHitsStorm, i.ouruHitsHostage, i.alecHitsStorm, i.alecHitsHostage, i.alecDead, i.hostage, i.hostageT, i.lines, i.executed, i.execEarly,
-           i.music, portArkMusicPhase(), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState, i.shutFrac, i.shutUsesLocked, i.shutUses,
-           i.bondRoom61, i.bondRoom65, i.clampsBelt, i.clampsShutter);
+           i.music, portArkMusicPhase(), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], tun.tunnelLocked, tun.tunnelDoorOpen,
+           i.bondRoom61, i.bondRoom65, i.clampsBelt);
     /* 4.1 / 4.5: shut + locked until the shot */
-    if (i.unlockT < 0 && (i.exitMode != 1 || i.exitLocked[0] != 1 || i.exitLocked[1] != 1 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || i.shutState != 0)) {
-        if (!K.p4LockBad++) issue("finp4: an exit is not shut + locked before the shot (stage %s, mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, shutter %d)",
-                                  facend_p4_stage_name(i.stage), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState);
+    if (i.unlockT < 0 && (i.exitMode != 1 || i.exitLocked[0] != 1 || i.exitLocked[1] != 1 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || !tun.tunnelDoor || tun.tunnelLocked != 1 || tun.tunnelDoorOpen)) {
+        if (!K.p4LockBad++) issue("finp4: an exit is not shut + locked before the shot (stage %s, mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, tunnel door %d locked %d open %d)",
+                                  facend_p4_stage_name(i.stage), i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], tun.tunnelDoor, tun.tunnelLocked, tun.tunnelDoorOpen);
     }
     switch (K.sub) {
-    case 30:   /* DOOR_BLAST_STORM: real use/B on the locked door 57 and on the locked shutter */
+    case 30:   /* DOOR_BLAST_STORM: real use/B on the locked door 57; the conveyor mouth is open (no shutter) */
         if (K.p4Step == 0) {
             if (facend_phase() < FACEND_PHASE_DOOR_BLAST_STORM) { if (K.t > 5 * TPS) { issue("finp4: no DOOR_BLAST_STORM after the handoff (machine %s)", facend_phase_name(facend_phase())); finish("finp4 start"); } return; }
             d = (DoorRecord *)facend_p4_exit(0);
@@ -2666,18 +2659,8 @@ static void finp4Cases(void)
             if (P4X(st, 75)) {
                 lg("finp4: door 57 after use/B: open %.2f, locked %d, state %d", i.exitOpen[0], i.exitLocked[0], d ? d->openstate : -1);
                 if (i.exitOpen[0] > 0.01f || i.exitLocked[0] != 1) issue("finp4: the locked door 57 opened on use/B (open %.2f locked %d)", i.exitOpen[0], i.exitLocked[0]);
-                if (!p4ShutterSpot()) { issue("finp4: no spot at the shutter"); K.p4Step = 3; K.p4StepT = K.t; return; }
-                lg("finp4: Bond at the locked shutter - use/B");
-                K.p4Step = 2; K.p4StepT = K.t;
-            }
-            return;
-        }
-        if (K.p4Step == 2) {
-            if (P4X(st, 10)) K.p4UseT = 3;
-            if (P4X(st, 50)) {
-                lg("finp4: shutter after use/B: state %d frac %.2f, locked uses %d", i.shutState, i.shutFrac, i.shutUsesLocked);
-                if (i.shutUsesLocked < 1) issue("finp4: use/B at the locked shutter was not seen");
-                if (i.shutState != 0 || i.shutFrac > 0.0f) issue("finp4: the locked shutter moved (state %d frac %.2f)", i.shutState, i.shutFrac);
+                lg("finp4: the conveyor mouth: open (shutter drawn %d frame(s)), the tunnel door locked %d", facend_p4geo_draws(1), tun.tunnelLocked);
+                if (facend_p4geo_draws(1)) issue("finp4: a roller shutter was drawn - there is none any more");
                 K.p4Step = 3; K.p4StepT = K.t;
             }
             return;
@@ -2808,14 +2791,14 @@ static void finp4Cases(void)
         if (K.p4UnlT < 0) { if (K.t > 4 * TPS) { issue("finp4: the exits were not unlocked 4 s after the shot"); K.p4UnlT = K.t; } return; }
         if (K.p2Leg == 0 && P4X(i.seqT, FACEND_P4_SQ_TANKHIT + 20) && !shotBusy()) shot("bomb_nervous");
         if (K.t - K.p4UnlT <= 5 * TPS) {   /* Rudi: unlocked - they do not open by themselves */
-            if (i.exitMode != 2 || i.exitLocked[0] != 0 || i.exitLocked[1] != 0 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || i.shutState != 1) {
-                if (!K.p4LockBad++) issue("finp4: after the shot the exits must be unlocked AND still shut (mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, shutter %d)",
-                                          i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], i.shutState);
+            if (i.exitMode != 2 || i.exitLocked[0] != 0 || i.exitLocked[1] != 0 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || (K.t - K.p4UnlT > 2 && tun.tunnelLocked != 0) || tun.tunnelDoorOpen) {   /* the tunnel door follows a tick later (the esc tick) */
+                if (!K.p4LockBad++) issue("finp4: after the shot the exits must be unlocked AND still shut (mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, tunnel door locked %d open %d)",
+                                          i.exitMode, i.exitLocked[0], i.exitLocked[1], i.exitClosed[0], i.exitClosed[1], i.exitOpen[0], i.exitOpen[1], tun.tunnelLocked, tun.tunnelDoorOpen);
             }
             if (P4X(K.t - K.p4UnlT, 5 * TPS)) {
                 ChrRecord *o = facend_p4_ourumov();
-                lg("finp4: 5 s after the unlock: doors open %.2f / %.2f (shut), shutter %d, machine %s, Alec dead %d, Ourumov %s (invincible %d)",
-                   i.exitOpen[0], i.exitOpen[1], i.shutState, facend_phase_name(facend_phase()), i.alecDead, o ? "up" : "down", i.ouruInvincible);
+                lg("finp4: 5 s after the unlock: doors open %.2f / %.2f (shut), tunnel door locked %d, machine %s, Alec dead %d, Ourumov %s (invincible %d)",
+                   i.exitOpen[0], i.exitOpen[1], tun.tunnelLocked, facend_phase_name(facend_phase()), i.alecDead, o ? "up" : "down", i.ouruInvincible);
                 if (!i.alecDead) issue("finp4: Alec is not down after the shot");
                 K.p4Step = 0; K.p4StepT = K.t;
             }
@@ -2856,17 +2839,7 @@ static void finp4Cases(void)
             if (P4X(st, 70)) {
                 lg("finp4: door 57 after use/B: open %.2f, opened-after flag %d", i.exitOpen[0], i.exitOpenedAfter[0]);
                 if (i.exitOpen[0] <= 0.05f && !i.exitOpenedAfter[0]) issue("finp4: the unlocked door 57 did not open on use/B (open %.2f)", i.exitOpen[0]);
-                if (!p4ShutterSpot()) { issue("finp4: no spot at the shutter (after the shot)"); K.sub = 34; K.t = 0; return; }
-                K.p4Step = 2; K.p4StepT = K.t;
-            }
-            return;
-        }
-        if (K.p4Step == 2) {
-            if (P4X(st, 10)) K.p4UseT = 3;
-            if (P4X(st, 10 + FACEND_P4_SHUTTER_TICKS + 30)) {
-                lg("finp4: shutter after use/B: state %d frac %.2f uses %d", i.shutState, i.shutFrac, i.shutUses);
-                if (i.shutState != 3 || i.shutUses < 1) issue("finp4: the unlocked shutter did not roll up on use/B (state %d frac %.2f)", i.shutState, i.shutFrac);
-                if (!shotBusy()) shot("finp4_shutter_open");
+                if (!shotBusy()) shot("finp4_door57_open");
                 K.sub = 34; K.t = 0;
             }
         }
@@ -2951,7 +2924,7 @@ static void finp4Cases(void)
             if (es < 40 || shotBusy()) return;
             if (!placeAt(1600.0f, ARK_DY + 40.0f, -1241.0f, &fl)) { issue("finesc: no floor in front of the conveyor panel"); K.sub = 34; K.t = 0; return; }
             face(FACEND_ESC_BTN_X, ARK_DY + 38.0f, FACEND_ESC_BTN_Z);
-            lg("finesc: Bond at the conveyor panel (drawn %d), shutter %d", e.btnDraws, i.shutState);
+            lg("finesc: Bond at the conveyor panel (drawn %d), tunnel door locked %d", e.btnDraws, e.tunnelLocked);
             {   FacendP4GeoInfo g; facend_p4geo_info(&g);   /* GM-23: one conveyor, still until the button */
                 lg("finesc: conveyor: stock belt cut out %d / %d triangle(s), %d + %d quads drawn %d frame(s), running %d, travel %.1f", g.masked[0], g.masked[1], g.quads[0], g.quads[1], g.draws, g.running, g.travel);
                 if (g.masked[0] < 1 || g.masked[1] < 1 || g.draws < 1) issue("finesc: the conveyor is not the rebuilt one (cut %d / %d, draws %d)", g.masked[0], g.masked[1], g.draws);
@@ -2962,10 +2935,10 @@ static void finp4Cases(void)
             face(FACEND_ESC_BTN_X, ARK_DY + 38.0f, FACEND_ESC_BTN_Z);
             if (P4X(es, 10)) K.p4UseT = 3;
             if (es < 24) return;
-            lg("finesc: after use/B: pressed %d, belt %d, shutter %d %.2f, tunnel door %d, distraction %d (%d soldier(s)), firing now %d",
-               e.btnPressed, e.beltOn, i.shutState, i.shutFrac, e.tunnelDoor, e.distractOn, e.distractN, facend_p4_firing());
+            lg("finesc: after use/B: pressed %d, belt %d, tunnel door %d (opening %d), distraction %d (%d soldier(s)), firing now %d",
+               e.btnPressed, e.beltOn, e.tunnelDoor, e.tunnelDoorOpen, e.distractOn, e.distractN, facend_p4_firing());
             if (!e.btnPressed || !e.beltOn) issue("finesc: the conveyor button did not start the belt (pressed %d belt %d)", e.btnPressed, e.beltOn);
-            if (i.shutState < 2) issue("finesc: the shutter did not start to roll up on the button (state %d)", i.shutState);
+            if (facend_p4geo_draws(1)) issue("finesc: a roller shutter was drawn - there is none any more");
             if (!e.tunnelDoor) issue("finesc: the tunnel door behind the mouth was not found");
             if (!e.distractOn) issue("finesc: no distraction window on the button");
             {   FacendP4GeoInfo g; facend_p4geo_info(&g); K.esF[5] = g.travel; lg("finesc: conveyor after the button: running %d, travel %.1f", g.running, g.travel);
@@ -2976,12 +2949,12 @@ static void finp4Cases(void)
         if (K.esStep == 2) {   /* the window: nobody fires; it ends after 2.5 - 3.5 s with Ourumov's order */
             face(FACEND_ESC_BELT_X, ARK_DY + 30.0f, -1262.0f);
             if (e.distractOn) { K.esSamp++; if (es > 12 && (f = facend_p4_firing()) > 0) K.esFireN++; return; }
-            lg("finesc: distraction over after %d ticks: %d sample(s) with a soldier firing (of %d), order line %d, shutter %d %.2f, tunnel door open %d",
-               e.distractT, K.esFireN, K.esSamp, e.orderLine, i.shutState, i.shutFrac, e.tunnelDoorOpen);
+            lg("finesc: distraction over after %d ticks: %d sample(s) with a soldier firing (of %d), order line %d, tunnel door open %d",
+               e.distractT, K.esFireN, K.esSamp, e.orderLine, e.tunnelDoorOpen);
             if (e.distractT < 150 || e.distractT > 210) issue("finesc: the distraction window ran %d ticks, want 2.5 - 3.5 s", e.distractT);
             if (K.esFireN > 3) issue("finesc: soldiers fired during the distraction window (%d samples)", K.esFireN);
             if (!e.orderLine) issue("finesc: no order line after the distraction");
-            if (i.shutState != 3) issue("finesc: the shutter is not up after the window (state %d)", i.shutState);
+            if (!e.tunnelDoorOpen) issue("finesc: the tunnel door is not open after the window");
             K.sub = 42; K.t = 0; K.esStep = 0; K.esStepT = 0;
         }
         return; }
@@ -3054,7 +3027,7 @@ static void finp4Cases(void)
     case 34:   /* leg end */
         if (K.t < 40 || shotBusy()) return;
         if (facend_state_text(tx, (s32)sizeof tx)) lg("%s", tx);
-        lg("finp4: belt connection drawn %d frame(s), shutter %d, slab %d; Bond kept off the belt %d time(s)", facend_p4geo_draws(0), facend_p4geo_draws(1), facend_p4geo_draws(2), i.clampsBelt);
+        lg("finp4: belt connection drawn %d frame(s), shutter %d (none any more), slab %d; Bond kept off the belt %d time(s)", facend_p4geo_draws(0), facend_p4geo_draws(1), facend_p4geo_draws(2), i.clampsBelt);
         if (facend_p4geo_draws(0) < 1) issue("finp4: the belt connection was never drawn");
         if (K.p2Leg >= 2) { finish("finp4 ok"); return; }
         lg("finp4: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
@@ -3192,24 +3165,26 @@ static void finDecCheck(FacendP2Info *r)
 
 
 /* GM-23 (Rudi t907u "designe das foerderband von grund auf neu sodass es wie aus einem Guss aussieht"): the conveyor of
- * the bottling room from the player's eye - views with the belt still and running, the shutter shut / half / up, a
- * ride view - and the geometry checks: the stock belt pieces of rooms 66 / 67 masked out at DL load, the one new belt
+ * the bottling room from the player's eye - views with the belt still and running, the open mouth (no shutter any
+ * more, Rudi t923u / t924u) and the tunnel behind it, ride views - and the geometry checks: the stock belt pieces of rooms 66 / 67 masked out at DL load, the one new belt
  * drawn, its surface scrolls only while running (80 auth/s), Bond kept out of the corner footprint. Bond invincible. */
-static const struct { f32 bx, bz, lx, ly, lz; s32 mode; const char *name; } kFB[] = {
-    { 1640.0f, -1060.0f, 1560.0f, 26.0f, -990.0f, 0, "finbelt_corner" },
-    { 1612.0f, -1250.0f, 1566.0f, 22.0f, -1040.0f, 0, "finbelt_along" },
-    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 0, "finbelt_mouth" },
-    { 1530.0f, -1110.0f, 1566.0f, 14.0f, -1170.0f, 0, "finbelt_west" },
-    { 1600.0f, -1000.0f, 1470.0f, 30.0f, -974.0f, 0, "finbelt_niche" },
-    { 1606.0f, -1130.0f, 1566.0f, 6.0f, -1150.0f, 0, "finbelt_frame" },
-    { 1612.0f, -1035.0f, 1566.0f, 8.0f, -1005.0f, 0, "finbelt_incline_low" },
-    { 1610.0f, -950.0f, 1560.0f, 22.0f, -990.0f, 0, "finbelt_curve" },
-    { 1594.0f, -1240.0f, 1566.0f, 12.0f, -1269.0f, 0, "finbelt_mouth_low" },
-    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 1, "finbelt_mouth_half" },
-    { 1612.0f, -1250.0f, 1566.0f, 22.0f, -1040.0f, 2, "finbelt_along_run" },
-    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 2, "finbelt_mouth_up" },
-    { 1565.7f, -1120.0f, 1566.0f, 20.0f, -1300.0f, 3, "finbelt_ride" },
-    { 1565.7f, -1180.0f, 1566.0f, 26.0f, -1000.0f, 3, "finbelt_ride_back" },
+static const struct { f32 bx, bz, lx, ly, lz; s32 mode; const char *name; s32 inTunnel; } kFB[] = {
+    { 1640.0f, -1060.0f, 1560.0f, 26.0f, -990.0f, 0, "finbelt_corner", 0 },
+    { 1612.0f, -1250.0f, 1566.0f, 22.0f, -1040.0f, 0, "finbelt_along", 0 },
+    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 0, "finbelt_mouth", 0 },
+    { 1530.0f, -1110.0f, 1566.0f, 14.0f, -1170.0f, 0, "finbelt_west", 0 },
+    { 1600.0f, -1000.0f, 1470.0f, 30.0f, -974.0f, 0, "finbelt_niche", 0 },
+    { 1606.0f, -1130.0f, 1566.0f, 6.0f, -1150.0f, 0, "finbelt_frame", 0 },
+    { 1612.0f, -1035.0f, 1566.0f, 8.0f, -1005.0f, 0, "finbelt_incline_low", 0 },
+    { 1610.0f, -950.0f, 1560.0f, 22.0f, -990.0f, 0, "finbelt_curve", 0 },
+    { 1594.0f, -1240.0f, 1566.0f, 12.0f, -1269.0f, 0, "finbelt_mouth_low", 0 },
+    { 1565.7f, -1225.0f, 1566.0f, 22.0f, -1340.0f, 0, "finbelt_tunnel", 0 },
+    { 1565.7f, -1285.0f, 1566.0f, 20.0f, -1360.0f, 0, "finbelt_tunnel_in", 1 },
+    { 1565.7f, -1335.0f, 1566.0f, 24.0f, -1200.0f, 0, "finbelt_tunnel_back", 0 },
+    { 1612.0f, -1250.0f, 1566.0f, 22.0f, -1040.0f, 2, "finbelt_along_run", 0 },
+    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 2, "finbelt_mouth_run", 0 },
+    { 1565.7f, -1120.0f, 1566.0f, 20.0f, -1300.0f, 3, "finbelt_ride", 0 },
+    { 1565.7f, -1180.0f, 1566.0f, 26.0f, -1000.0f, 3, "finbelt_ride_back", 0 },
 };
 #define FB_N ((s32)(sizeof kFB / sizeof kFB[0]))
 static void finbeltSpec(void)
@@ -3235,7 +3210,7 @@ static void finbeltSpec(void)
         if (K.fbI >= FB_N) { K.sub = 4; K.t = 0; return; }
         m = kFB[K.fbI].mode;
         if (K.fbT == 0) {
-            facend_p4geo_test_view(1, m == 0 ? 0.0f : m == 1 ? 0.5f : 1.0f, m >= 2);
+            facend_p4geo_test_view(1, m >= 2);
             if (!placeAt(kFB[K.fbI].bx, ARK_DY + 40.0f, kFB[K.fbI].bz, &fl)) { issue("finbelt: no floor for view %s", kFB[K.fbI].name); K.fbI++; return; }
             bondAuth(p);
             lg("finbelt: view %s: Bond %.1f %.1f %.1f (feet %+.1f) room %d, mode %d", kFB[K.fbI].name, p[0], p[1], p[2], p[1] - ARK_DY, bondRoom(), m);
@@ -3245,17 +3220,20 @@ static void finbeltSpec(void)
         if (K.fbT == 20) { K.fbPhase = g.travel; K.fbDraw0 = g.draws; K.fbTot0 = K.total; }
         if (K.fbT == 50) {
             f32 d = g.travel - K.fbPhase, want = m >= 2 ? (K.total - K.fbTot0) / 60.0f * FACEND_ESC_BELT_SPEED / (f32)ARK_FA : 0.0f;
-            lg("finbelt: view %s: belt travel %.2f stock units in %d ticks (want %.2f, running %d), draws +%d in 30 frames", kFB[K.fbI].name, d, K.total - K.fbTot0, want, g.running, g.draws - K.fbDraw0);
+            lg("finbelt: view %s: belt travel %.2f stock units in %d ticks (want %.2f, running %d), draws +%d in 30 frames (room draws 66 %d / 67 %d so far)", kFB[K.fbI].name, d, K.total - K.fbTot0, want, g.running, g.draws - K.fbDraw0, g.drawsR[0], g.drawsR[1]);
             if (m >= 2 && fabsf(d - want) > 0.1f * want + 8.0f) issue("finbelt: %s: the running belt moved %.1f stock units, want %.1f (80 auth/s)", kFB[K.fbI].name, d, want);
             if (m < 2 && fabsf(d) > 0.01f) issue("finbelt: %s: the belt moved %.2f while stopped", kFB[K.fbI].name, d);
-            if (g.draws - K.fbDraw0 < 20) issue("finbelt: %s: the belt was drawn in only %d of 30 frames", kFB[K.fbI].name, g.draws - K.fbDraw0);
+            if (g.draws - K.fbDraw0 < 20 && !kFB[K.fbI].inTunnel) issue("finbelt: %s: the belt was drawn in only %d of 30 frames", kFB[K.fbI].name, g.draws - K.fbDraw0);
             shot(kFB[K.fbI].name);
         }
         if (K.fbT > 50 && !shotBusy()) { K.fbI++; K.fbT = 0; }
         return; }
     case 4:
-        facend_p4geo_test_view(0, 0.0f, 0);
-        lg("finbelt: %d views; belt quads %d / %d (max %d), stock tris masked %d / %d", FB_N, g.quads[0], g.quads[1], g.quadMax, g.masked[0], g.masked[1]);
+        facend_p4geo_test_view(0, 0);
+        if (facend_p4geo_draws(1)) issue("finbelt: a roller shutter was drawn (%d frames) - there is none any more", facend_p4geo_draws(1));
+        lg("finbelt: %d views; belt quads %d / %d (max %d), stock tris masked %d / %d (room 66 / 67)", FB_N, g.quads[0], g.quads[1], g.quadMax, g.masked[0], g.masked[1]);
+        if (g.masked[0] < 1 || g.masked[1] < 1) issue("finbelt: the stock belt is not cut out of both rooms (%d / %d)", g.masked[0], g.masked[1]);
+        if (g.over) issue("finbelt: the conveyor quad buffer overflowed");
         finish("finbelt ok");
         return;
     }
@@ -3316,9 +3294,9 @@ static void finp2Spec(void)
             if (t3.entered || t3.stage || t3.jumpers || t3.holesCaptured || t3.handoff) issue("finp3: leg %d: package-3 state survived the load (entered %d stage %d jumpers %d holes %d handoff %d)", K.p2Leg + 1, t3.entered, t3.stage, t3.jumpers, t3.holesCaptured, t3.handoff);
             if (facend_decals_count(NULL)) issue("finp3: leg %d: %d persistent hole(s) survived the load", K.p2Leg + 1, facend_decals_count(NULL)); }
         {   FacendP4Info t4; facend_p4_info(&t4);
-            if (t4.entered || t4.stage || t4.blasted || t4.hostage || t4.executed || t4.music || t4.shutState || t4.unlockT >= 0 || t4.exitMode)
-                issue("finp4: leg %d: package-4 state survived the load (entered %d stage %d blasted %d hostage %d executed %d music %d shutter %d unlocked %d exit mode %d)",
-                      K.p2Leg + 1, t4.entered, t4.stage, t4.blasted, t4.hostage, t4.executed, t4.music, t4.shutState, t4.unlockT >= 0, t4.exitMode); }
+            if (t4.entered || t4.stage || t4.blasted || t4.hostage || t4.executed || t4.music || t4.unlockT >= 0 || t4.exitMode)
+                issue("finp4: leg %d: package-4 state survived the load (entered %d stage %d blasted %d hostage %d executed %d music %d unlocked %d exit mode %d)",
+                      K.p2Leg + 1, t4.entered, t4.stage, t4.blasted, t4.hostage, t4.executed, t4.music, t4.unlockT >= 0, t4.exitMode); }
         portConsoleRunLine("ark_finale");
         K.p2T0 = K.total; K.p2SealT = 0; K.p2BeatOk = 0; K.p2FallShot = 0; K.p2Gal = 0;
         K.sub = 1; K.t = 0; return;

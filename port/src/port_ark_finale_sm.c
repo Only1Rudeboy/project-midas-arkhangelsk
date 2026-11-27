@@ -178,7 +178,7 @@ void facend_reset_all(const char *why)
     facend_p1_reset();      /* package 1 (+ the hatch: closed, unarmed) */
     facend_p2_reset();      /* package 2 (the legacy p2 ownership went with portArkFacendReset) */
     facend_p3_reset();      /* package 3 (+ the persistent glass holes; the legacy p3 ownership went with portArkFacendReset) */
-    facend_p4_reset();      /* package 4 (+ the exits' lock, the shutter, the blown door slab) */
+    facend_p4_reset();      /* package 4 (+ the exits' lock, the blown door slab) */
     facend_gun_reset();     /* Alec's weapon progression */
     facend_bomb_reset();    /* GM-19: the bomb event (marker, gate, plant, timer, lines) */
     facend_esc_reset();     /* GM-20: the cart, the conveyor panel, the belt ride, the runway pursuit, the clock */
@@ -196,7 +196,7 @@ void facend_tick(s32 dt)
     F.phaseT += dt;
     row = &kPhase[F.phase];
     if (F.phase != FACEND_PHASE_IDLE) facend_p2_tick_any(dt);   /* the nearsighted room-65 guards, kills, falls */
-    facend_p4_tick_any(dt);   /* exits, the shutter, the belt / mouth clamps (no-op in IDLE) */
+    facend_p4_tick_any(dt);   /* exits, the slab, the belt clamps (no-op in IDLE) */
     if (F.phase != FACEND_PHASE_IDLE) facend_bomb_tick(dt);   /* GM-19: lines, the plant, the timer, the tank hit */
     if (F.phase != FACEND_PHASE_IDLE) facend_esc_tick(dt);    /* GM-20: the cart, the panel, the belt, the runway, the clock */
     if (row->tick) row->tick(dt);

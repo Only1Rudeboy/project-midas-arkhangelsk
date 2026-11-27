@@ -7,8 +7,8 @@
  *     cover: a guard round whose line to Bond crosses the cart (Bond close behind it) is stopped by the cart
  *     (chraction.c, the guard -> Bond hit roll), with sparks / ricochets on the cylinders.
  *   - the conveyor controls: a wall panel right of the conveyor mouth (hall side) with a big red button, B to press.
- *     Dead until the exits unlock (Alec's shot). Pressed: the roller shutter rolls up (package 4's shutter), the belt
- *     runs toward the runway, the tunnel door behind the cap opens, the hall soldiers look round at the noise for
+ *     Dead until the exits unlock (Alec's shot). Pressed (GM-23: no roller shutter any more): the belt runs out through
+ *     the open mouth toward the runway, the tunnel door at the far end opens (locked with the exits until then), the hall soldiers look round at the noise for
  *     FACEND_ESC_DISTRACT ticks (no fire), then Ourumov sends them after Bond and they open up again.
  *   - the belt ride: Bond hops onto the running belt when he walks into its side (or presses B next to it); the
  *     belt carries him south through the mouth and the tunnel (he still turns, aims and fires freely) and drops him
@@ -39,14 +39,14 @@ struct ChrRecord;
 #define FACEND_ESC_BELT_Z0       (-1056.0f) /* the hall part starts south of the stock end roller */
 #define FACEND_ESC_BELT_END      (-1468.0f) /* the belt ends: the drop onto the runway */
 #define FACEND_ESC_BELT_SPEED    80.0f      /* auth per second */
-#define FACEND_ESC_DISTRACT      180        /* ticks: the soldiers look round at the shutter */
+#define FACEND_ESC_DISTRACT      180        /* ticks: the soldiers look round at the conveyor mouth */
 #define FACEND_ESC_PURSUE_MAX    6          /* live pursuers at most */
 #define FACEND_ESC_PURSUE_GAP    150        /* ticks between two fresh pursuers (after the first burst) */
 #define FACEND_ESC_FREE_SLOTS    6          /* chr slots always left free */
 
 void facend_esc_reset(void);
 void facend_esc_tick(s32 dt);                         /* every finale tick (phase != IDLE) */
-s32  facend_esc_owns_use(void);                       /* 1 = this B press is the panel's / the cart's (the shutter skips it) */
+s32  facend_esc_owns_use(void);                       /* 1 = this B press is the panel's / the cart's (the cart skips it) */
 s32  facend_esc_cover_blocks(struct ChrRecord *shooter);   /* chraction.c: 1 = the cart stops this round */
 s32  facend_esc_cover_ray(f32 sx, f32 sz);            /* the cover geometry for a shooter at (sx, sz) auth (tests) */
 Gfx *facend_esc_draw(Gfx *gdl, s32 room);             /* portArkRoomPreDraw */
@@ -58,7 +58,7 @@ typedef struct FacendEscInfo {
     s32 cartOn, cartDraws, pushable, pushes, pushTicks, grabbed, grabs, blocked, bondOut, hintCart;
     f32 cartX, cartZ, cartX0, cartZ0, cartMoved;
     s32 coverChecks, coverBlocks, coverPass, coverFx;
-    s32 btnDraws, btnPressed, btnPressT, btnLocked, shutterAsked, beltOn, beltOnT, tunnelDoor, tunnelDoorOpen;
+    s32 btnDraws, btnPressed, btnPressT, btnLocked, tunnelLocked, beltOn, beltOnT, tunnelDoor, tunnelDoorOpen;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
     s32 onBelt, hops, rideTicks, dropped, dropT; f32 rideZ0, rideZ1;
     s32 runway, runwayT, runwayBy, pursuitOn, spawned, live, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased;

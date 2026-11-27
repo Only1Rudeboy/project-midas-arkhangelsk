@@ -1,8 +1,8 @@
 /* Facility Finale package 4 (FINALE_SPEC 4.1 - 4.6): the decoder-door blast, the storm, the hostage moment.
  * Runtime only; the stock setup and the ROM are untouched.
- *   4.1  exits: the runway doors 57 / 58 (full-setup propdefs 385 / 386) and the roller shutter over the conveyor
- *        tunnel (room 70, drawn by port_ark_fin_p4geo.c - stock prop 70 is a monitor, not a door) are shut and
- *        locked from the finale's start (ark_finale arms package 1) - stock door lock (keyflags 0x80, the stock
+ *   4.1  exits: the runway doors 57 / 58 (full-setup propdefs 385 / 386) and (GM-23: no roller shutter over the
+ *        conveyor mouth any more - Rudi t923u / t924u; the tunnel's stock Runway door is locked by
+ *        port_ark_fin_esc.c) are shut and locked from the finale's start (ark_finale arms package 1) - stock door lock (keyflags 0x80, the stock
  *        "locked" message on use/B), guards cannot operate them.
  *   4.2  DOOR_BLAST_STORM: shortly after package 3's handoff the decoder door 61 / 68 blows: a stock explosion
  *        (FX, sound, damage) in its frame, the door is gone from the frame (opened for good, Bond cannot close it)
@@ -45,8 +45,6 @@ struct DoorRecord;
 #define FACEND_P4_SQ_EXEC_HIT      536
 #define FACEND_P4_SQ_CANTWIN       600
 #define FACEND_P4_SQ_FIGHT         660        /* everyone fights, Ourumov mortal, phase DONE */
-#define FACEND_P4_SHUTTER_TICKS    70         /* roll-up time */
-#define FACEND_P4_USE_REACH        42.0f      /* auth: use/B reach for the shutter */
 
 void facend_p4_reset(void);
 void facend_p4_enter_blast(void);
@@ -55,7 +53,7 @@ void facend_p4_enter_hostage(void);
 void facend_p4_tick_hostage(s32 dt);
 void facend_p4_enter_done(void);
 void facend_p4_tick_done(s32 dt);
-void facend_p4_tick_any(s32 dt);                            /* every finale tick (phase != IDLE): exits, shutter, clamps */
+void facend_p4_tick_any(s32 dt);                            /* every finale tick (phase != IDLE): exits, slab, clamps */
 void facend_p4_note_hit(struct ChrRecord *c, s32 byPlayer);  /* handles_shot_actors, via portArkFacendNoteHit */
 s32  facend_p4_hostage_music(void);                          /* 1 from the hostage moment on: Facility X */
 s32  facend_p4_owns_glass(void);                             /* 1 from the storm on: the legacy glass march / pin stand down */
@@ -71,8 +69,7 @@ typedef struct FacendP4Info {
     s32 hostage, hostageT, lines, lastLine, executed, execEarly, execT, alecDead, alecDeadT, music;
     s32 exitMode, exitLocked[2], exitClosed[2], exitOpenedAfter[2], exitUseLocked, unlockT;
     f32 exitOpen[2];
-    s32 shutState, shutUsesLocked, shutUses; f32 shutFrac;
-    s32 bondRoom61, bondRoom65, clampsBelt, clampsShutter;
+    s32 bondRoom61, bondRoom65, clampsBelt;
     s32 jumpersFight;
     /* GM-19 (5.8) */
     s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
@@ -84,10 +81,8 @@ s32 facend_p4_test_bond_hits(s32 who);                       /* 0 Ourumov, 1 Ale
 struct ChrRecord *facend_p4_ourumov(void);
 s32 facend_p4_test_bond_kills(s32 n);                        /* What-If: Bond kills up to n live storm soldiers */
 struct DoorRecord *facend_p4_exit(s32 k);                    /* door 57 (k 0) / 58 (k 1) as last seen, NULL before */
-s32 facend_p4_shutter_centre(f32 *x, f32 *y, f32 *z);         /* auth: the mouth centre on the hall floor side */
+s32 facend_p4_mouth_centre(f32 *x, f32 *y, f32 *z);           /* auth: the conveyor mouth centre on the hall floor side */
 /* GM-20 (5.9, port_ark_fin_esc.c) */
-s32 facend_p4_open_shutter(const char *why);                  /* the conveyor panel: roll the unlocked shutter up; returns its state */
-f32 facend_p4_shutter_frac(void);
 s32 facend_p4_cart_free(void);                                 /* 1 from the cease fire after the shot on */
 s32 facend_p4_distract(s32 on, f32 x, f32 z);                  /* the hall soldiers look round at (x, z) / fight again */
 s32 facend_p4_firing(void);                                    /* hall soldiers firing at Bond right now */

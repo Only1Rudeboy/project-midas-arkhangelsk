@@ -113,7 +113,7 @@ static struct {
     s32 cartDraws, btnDraws;
     /* the panel, the belt */
     s32 btnPressed, btnPressT, btnLocked, lastLockMsgT, useOwned, useOwnedT, beltOn, beltOnT;
-    DoorRecord *tunnelDoor; s32 tunnelDoorOpen;
+    DoorRecord *tunnelDoor; s32 tunnelDoorOpen, tunnelKey0, tunnelKeySaved, tunnelLocked;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
     s32 qLog, qFullLog, forced, hopWalkT, haveMv; f32 mpx, mdx;
     s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1; StandTile *dropTile;
@@ -452,6 +452,28 @@ static s32 btnAimed(f32 bx, f32 by, f32 bz)
     cang = d > 0.01f ? (-dx * lx - dz * lz) / d : 1.0f;
     return d < 10.0f || cang > 0.5f;
 }
+/* GM-23 (Rudi t924u): the stock Runway door at the tunnel's far end stays as it is - no shutter in front of it any
+ * more, so it carries the finale lock itself (the stock door lock bit, as package 4 does for 57 / 58): locked until
+ * the exits unlock, then its stock keyflags again; the conveyor panel opens it for the ride. */
+static void tunnelLock(void)
+{
+    DoorRecord *d, *s;
+    s32 m = facend_p4_exit_mode();
+    if (!E.tunnelDoor) E.tunnelDoor = doorNear(kTunnelDoor[0], kTunnelDoor[1], 30.0f);
+    d = E.tunnelDoor;
+    if (!d || !m || E.tunnelDoorOpen) return;
+    if (!E.tunnelKeySaved) { E.tunnelKeySaved = 1; E.tunnelKey0 = d->keyflags & ~0x80u; printf(FE ": the tunnel door (stock keyflags 0x%02x) locked with the exits\n", (u32)E.tunnelKey0); }
+    s = d;
+    do {
+        if (m == 1) s->keyflags |= 0x80u;
+        else s->keyflags = (s->keyflags & ~0x80u) | E.tunnelKey0;
+        s->flags2 |= PROPFLAG2_20000000;          /* guards never operate it */
+        s = s->linkedDoor;
+    } while (s && s != d);
+    if (m == 1 && (d->openstate == DOORSTATE_OPENING || (d->openstate != DOORSTATE_CLOSING && d->openPosition > 0.001f)))
+        doorActivate(d, DOORSTATE_CLOSING);
+    if ((m == 1) != E.tunnelLocked) { E.tunnelLocked = m == 1; printf(FE ": the tunnel door %s\n", m == 1 ? "is locked" : "is unlocked (stock keyflags)"); }
+}
 static void panelPress(void)
 {
     f32 sx, sy, sz;
@@ -464,17 +486,16 @@ static void panelPress(void)
     if (E.btnPressed) { HUDMESSAGEBOTTOM("The conveyor is running."); return; }
     E.btnPressed = 1; E.btnPressT = E.absT;
     E.beltOn = 1; E.beltOnT = E.absT;
-    facend_p4_open_shutter("the conveyor panel");
-    HUDMESSAGEBOTTOM("Conveyor started - the shutter is opening.");
+    HUDMESSAGEBOTTOM("Conveyor started.");
     if (g_musicSfxBufferPtr) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, (s16)ALARM_SWITCH_SFX, NULL);
     if (!E.tunnelDoor) E.tunnelDoor = doorNear(kTunnelDoor[0], kTunnelDoor[1], 30.0f);
     if (E.tunnelDoor) { openDoor(E.tunnelDoor, "the tunnel door behind the conveyor mouth"); E.tunnelDoorOpen = 1; }
     else printf(FE ": WARNING: no tunnel door near %.1f %.1f\n", kTunnelDoor[0], kTunnelDoor[1]);
-    facend_p4_shutter_centre(&sx, &sy, &sz);
+    facend_p4_mouth_centre(&sx, &sy, &sz);
     E.distractN = facend_p4_distract(1, sx, sz);
     E.distractOn = 1; E.distractT = 0;
     if (!E.clockOn) { s32 r = -1; if (facend_bomb_timer(&r, NULL)) { E.clockOn = 1; E.shadow = r; } }
-    printf(FE ": PANEL: Bond presses the conveyor button - the shutter rolls up, the belt runs, %d soldier(s) look round at the noise (%d ticks)\n", E.distractN, FACEND_ESC_DISTRACT);
+    printf(FE ": PANEL: Bond presses the conveyor button - the belt runs out through the open mouth, %d soldier(s) look round at the noise (%d ticks)\n", E.distractN, FACEND_ESC_DISTRACT);
 }
 static s32 onBeltZone(f32 x, f32 z, f32 feet)
 {
@@ -516,11 +537,10 @@ static void beltTick(s32 dt, s32 bPress)
         }
         return;
     }
-    /* the ride: south along the belt, gently centred; he waits at the mouth until the shutter is up */
+    /* the ride: south along the belt, gently centred, straight through the open mouth (no shutter - GM-23) */
     {
         f32 step = FACEND_ESC_BELT_SPEED * dt / TPS, nz = bz - step, nx = bx + (FACEND_ESC_BELT_X - bx) * (0.12f * dt > 1.0f ? 1.0f : 0.12f * dt);
         if (!E.rideZ0) E.rideZ0 = bz;
-        if (facend_p4_shutter_frac() < 0.999f && nz < -1259.0f) nz = bz < -1259.0f ? bz : -1259.0f;
         E.rideTicks += dt; E.rideZ1 = nz;
         if (nz <= FACEND_ESC_BELT_END) {   /* off the end, onto the runway ground (the drop point on the belt's axis: a support stands beside it) */
             static const f32 kLandZ[3] = { -1497.0f, -1505.0f, -1514.0f };
@@ -744,6 +764,7 @@ void facend_esc_tick(s32 dt)
         }
     }
     if (E.useOwned) bPress = 0;
+    tunnelLock();
     beltTick(dt, bPress);
     facend_p4geo_belt_run(E.beltOn, dt);   /* GM-23: the belt surface scrolls while it runs */
     if (bondAuth(&bx, &by, &bz)) { E.mpx = bx; E.haveMv = 1; }
@@ -757,7 +778,7 @@ void facend_esc_tick(s32 dt)
             E.orderLine = E.absT;
             printf(FE ": the distraction ends after %d ticks - %s sends them after Bond, everyone opens up again\n", E.distractT, o ? "Ourumov" : "a soldier");
         } else if (E.distractT % 20 < dt) {   /* keep them looking */
-            f32 sx, sy, sz; facend_p4_shutter_centre(&sx, &sy, &sz); facend_p4_distract(1, sx, sz);
+            f32 sx, sy, sz; facend_p4_mouth_centre(&sx, &sy, &sz); facend_p4_distract(1, sx, sz);
         }
     }
     runwayTick(dt);
@@ -790,7 +811,7 @@ void facend_esc_info(FacendEscInfo *o)
     o->grabbed = E.grabbed; o->grabs = E.grabs; o->blocked = E.blocked; o->bondOut = E.bondOut; o->hintCart = E.hint;
     o->cartX = E.cx; o->cartZ = E.cz; o->cartX0 = E.cx0; o->cartZ0 = E.cz0; o->cartMoved = sqrtf((E.cx - E.cx0) * (E.cx - E.cx0) + (E.cz - E.cz0) * (E.cz - E.cz0));
     o->coverChecks = E.coverChecks; o->coverBlocks = E.coverBlocks; o->coverPass = E.coverPass; o->coverFx = E.coverFx;
-    o->btnDraws = E.btnDraws; o->btnPressed = E.btnPressed; o->btnPressT = E.btnPressT; o->btnLocked = E.btnLocked; o->shutterAsked = E.btnPressed;
+    o->btnDraws = E.btnDraws; o->btnPressed = E.btnPressed; o->btnPressT = E.btnPressT; o->btnLocked = E.btnLocked; o->tunnelLocked = E.tunnelDoor && (E.tunnelDoor->keyflags & 0x80u) != 0;
     o->beltOn = E.beltOn; o->beltOnT = E.beltOnT; o->tunnelDoor = E.tunnelDoor != NULL; o->tunnelDoorOpen = E.tunnelDoor ? E.tunnelDoor->openPosition > 0.3f : 0;
     o->distractOn = E.distractOn; o->distractT = E.distractT; o->distractN = E.distractN; o->distractEnd = E.distractEnd; o->orderLine = E.orderLine;
     o->onBelt = E.onBelt; o->hops = E.hops; o->rideTicks = E.rideTicks; o->dropped = E.dropped; o->dropT = E.dropT; o->rideZ0 = E.rideZ0; o->rideZ1 = E.rideZ1;

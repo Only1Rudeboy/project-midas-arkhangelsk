@@ -117,8 +117,6 @@ static struct {
     s32 entered, stage, stT, absT;
     /* exits */
     s32 unlocked, unlockT, keySaved[2]; u32 key0[2]; struct DoorRecord *door[2]; s32 openedAfter[2], useLocked, lastB;
-    /* shutter */
-    s32 shutState, shutUsesLocked, shutUses; f32 shutFrac;
     /* the blast */
     s32 frameOk, blasted, blastT, explosion, slabOn, slabLanded, slabT;
     f32 dcx, dcy, dcz, dnx, dnz, dhw, dfi, dfo; s32 dri, dro;
@@ -131,7 +129,7 @@ static struct {
     /* the hostage */
     s32 hostage, hT, lineIdx, lines, executed, execEarly, execT, alecHitDone, alecDead, alecDeadT, music;
     /* What-Ifs / clamps */
-    s32 bondRoom61, bondRoom65, clampsBelt, clampsShutter, lastRoom;
+    s32 bondRoom61, bondRoom65, clampsBelt, lastRoom;
     /* GM-19 (5.8): the bomb-triggered blast, the storm on Bond's "Alec?", the post-shot film beat */
     s32 draftT, blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervIdx, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
 } R;
@@ -257,43 +255,16 @@ static void unlockExits(const char *why)
 {
     if (R.unlocked) return;
     R.unlocked = 1; R.unlockT = R.absT;
-    if (R.shutState == 0) R.shutState = 1;
-    printf(P4 ": exits UNLOCKED (%s): doors 57 / 58 and the shutter stay shut until Bond opens them\n", why);
+    printf(P4 ": exits UNLOCKED (%s): doors 57 / 58 stay shut until Bond opens them\n", why);
 }
 
-/* ------------------------------------------------------------------ the shutter (room 70 mouth) */
-s32 facend_p4_shutter_centre(f32 *x, f32 *y, f32 *z) { if (x) *x = P4_SHUT_X; if (y) *y = P4_HALL_FLOOR; if (z) *z = P4_SHUT_Z; return 1; }
-static void shutterUse(void)
-{
-    f32 bx, by, bz, dx, dz, d, yaw, lx, lz, cang;
-    if (lvlGetControlsLockedFlag() || !joyGetButtonsPressedThisFrame(0, B_BUTTON)) return;
-    if (facend_esc_owns_use()) return;   /* GM-20: this press is the conveyor panel's / the cart's */
-    if (!bondAuth(&bx, &by, &bz) || by > P4_HALL_FLOOR + 60.0f) return;
-    dx = bx - P4_SHUT_X; dz = bz - P4_SHUT_Z; d = sqrtf(dx * dx + dz * dz);
-    if (d > FACEND_P4_USE_REACH) return;
-    yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
-    lx = -sinf(yaw); lz = cosf(yaw);
-    cang = d > 0.01f ? (-dx * lx - dz * lz) / d : 1.0f;
-    if (d > 12.0f && cang < 0.34f) return;   /* within ~70 deg of the view */
-    if (R.shutState == 0) {
-        R.shutUsesLocked++;
-        HUDMESSAGEBOTTOM("The shutter is locked.");
-        printf(P4 ": use/B on the shutter at %.1f (facing cos %.2f): locked\n", d, cang);
-    } else if (R.shutState == 1) {
-        R.shutUses++; R.shutState = 2;
-        printf(P4 ": use/B on the shutter at %.1f (facing cos %.2f): it rolls up (%d ticks after the unlock)\n", d, cang, R.absT - R.unlockT);
-    }
-}
-static void shutterTick(s32 dt)
-{
-    if (R.shutState == 2) {
-        R.shutFrac += (f32)dt / (f32)FACEND_P4_SHUTTER_TICKS;
-        if (R.shutFrac >= 1.0f) { R.shutFrac = 1.0f; R.shutState = 3; printf(P4 ": the shutter is open\n"); }
-    }
-    facend_p4geo_set_shutter(facend_phase() != FACEND_PHASE_IDLE, R.shutFrac);
-}
-/* Bond stays out of the new belt's footprint and out of the closed tunnel mouth (the runtime geometry has no
- * collision) - the same push-back as the stock-belt lock of port_ark_scene.c */
+/* ------------------------------------------------------------------ the conveyor mouth (room 70) */
+/* GM-23 (Rudi t923u / t924u): no roller shutter over the mouth any more - the belt runs out through the open
+ * passage like the film; the tunnel's far end keeps its stock Runway door (locked during the finale, opened by the
+ * conveyor panel, port_ark_fin_esc.c). The mouth centre is still the point the soldiers look at. */
+s32 facend_p4_mouth_centre(f32 *x, f32 *y, f32 *z) { if (x) *x = P4_SHUT_X; if (y) *y = P4_HALL_FLOOR; if (z) *z = P4_SHUT_Z; return 1; }
+/* Bond stays out of the conveyor's curve / incline footprint (the runtime geometry has no collision there) - the
+ * same push-back as the stock-belt lock of port_ark_scene.c */
 static void moveBond(f32 x, f32 z)
 {
     f32 s = sc(), fy = 0, bx, by, bz;
@@ -316,10 +287,6 @@ static void clamps(void)
         if (R.clampsBelt++ < 3) printf(P4 ": Bond kept off the belt connection (%.1f %.1f -> %.1f %.1f)\n", bx, bz, ox, oz);
         moveBond(ox, oz);
         return;
-    }
-    if (facend_phase() != FACEND_PHASE_IDLE && R.shutState < 3 && bx > 1546.0f && bx < 1586.0f && bz < P4_SHUT_Z && feet < P4_HALL_FLOOR + 50.0f) {
-        if (R.clampsShutter++ < 3) printf(P4 ": Bond kept out of the shut tunnel mouth (%.1f %.1f)\n", bx, bz);
-        moveBond(bx, P4_SHUT_Z + 0.5f);
     }
 }
 
@@ -979,8 +946,6 @@ void facend_p4_tick_any(s32 dt)
     R.absT += dt;
     if (facend_phase() == FACEND_PHASE_IDLE) return;
     if (R.entered) watchArghs();
-    shutterUse();
-    shutterTick(dt);
     slabTick(dt);
     clamps();
     r = bondRoom();
@@ -995,16 +960,6 @@ s32 facend_p4_owns_glass(void) { return R.stage >= P4S_STORM; }
 
 
 /* ------------------------------------------------------------------ GM-20 (5.9) hooks for port_ark_fin_esc.c */
-/* the conveyor panel: roll the (unlocked) shutter up; returns the shutter state after the call */
-s32 facend_p4_open_shutter(const char *why)
-{
-    if (R.shutState == 1) {
-        R.shutUses++; R.shutState = 2;
-        printf(P4 ": the shutter rolls up (%s, %d ticks after the unlock)\n", why ? why : "", R.absT - R.unlockT);
-    }
-    return R.shutState;
-}
-f32 facend_p4_shutter_frac(void) { return R.shutFrac; }
 /* the cart may be pushed: from Ourumov's cease fire after the shot on Alec (and in DONE) */
 s32 facend_p4_cart_free(void)
 {
@@ -1074,8 +1029,7 @@ void facend_p4_info(FacendP4Info *o)
         o->exitClosed[k] = d ? (d->openPosition <= 0.01f && d->openstate != DOORSTATE_OPENING) : -1;
         o->exitOpenedAfter[k] = R.openedAfter[k];
     }
-    o->shutState = R.shutState; o->shutFrac = R.shutFrac; o->shutUsesLocked = R.shutUsesLocked; o->shutUses = R.shutUses;
-    o->bondRoom61 = R.bondRoom61; o->bondRoom65 = R.bondRoom65; o->clampsBelt = R.clampsBelt; o->clampsShutter = R.clampsShutter;
+    o->bondRoom61 = R.bondRoom61; o->bondRoom65 = R.bondRoom65; o->clampsBelt = R.clampsBelt;
     o->jumpersFight = R.jumpersFight;
     o->blastByBomb = R.blastByBomb; o->blastFallback = R.blastFallback; o->stormOn = R.stormOn; o->stormOnT = R.stormOnT; o->shotT = R.shotT;
     o->seq = R.seq; o->seqT = R.seqT; o->nervNum = R.nervNum; o->nervFired = R.nervFired; o->nervHitTank = R.nervHitTank; o->nervDead = R.nervDead;
