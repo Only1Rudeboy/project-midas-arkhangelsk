@@ -160,7 +160,7 @@ static struct {
     /* GM-25: Alec's motion watch (t915u decoder glitch, t916u gallery smoothness / KF7 pickup) */
     s32 landTop, runOrderT, runStall, runMoved, runReissue, offLeg, runSlide; f32 runX0, runZ0;
     s32 monOn, monYawSnaps, monKneel, monActChg, monLastAct, monRuns; f32 monYaw, monYawMax; s32 monHave;
-    s32 decMonOn, decYawSnaps, decActChg, decLastAct, decHave; f32 decYaw, decYawMax;
+    s32 decMonOn, decYawSnaps, decActChg, decLastAct, decHave, decYawEased; f32 decYaw, decYawMax;
     s32 gunSeen, gunRetarget; f32 gunX, gunZ, pickGunDist;
 } P;
 
@@ -681,7 +681,15 @@ static void motionWatch(s32 dt)
     y = getsubroty(a->model);
     if (dec) {
         if (P.decHave) {
-            e = y - P.decYaw; while (e > 3.14159265f) e -= 6.2831853f; while (e < -3.14159265f) e += 6.2831853f; e = fabsf(e) / (f32)dt;
+            f32 d = y - P.decYaw; while (d > 3.14159265f) d -= 6.2831853f; while (d < -3.14159265f) d += 6.2831853f; e = fabsf(d) / (f32)dt;
+            if (e > FACEND_P2_SNAP && a->actiontype != ACT_ANIM && a->actiontype != ACT_DIE && a->actiontype != ACT_DEAD) {
+                /* GM-25: a one-tick turn (the stock run's path corner, a stock stand turning him to someone close by -
+                 * findec's photo puts Bond beside him) - the body eases round instead */
+                f32 st = FACEND_P2_PRETURN_STEP * (f32)dt;
+                y = P.decYaw + (d > 0.0f ? st : -st); while (y > 6.2831853f) y -= 6.2831853f; while (y < 0.0f) y += 6.2831853f;
+                setsubroty(a->model, y); P.decYawEased++; e = st / (f32)dt;
+                if (P.decYawEased < 6) printf(P2 ": GM-25 motion: a one-tick turn eased (%.2f rad, stage %s, act %d)\n", fabsf(d), kStage[P.stage], a->actiontype);
+            }
             if (e > P.decYawMax) P.decYawMax = e;
             if (e > FACEND_P2_SNAP) { P.decYawSnaps++; printf(P2 ": GM-25 motion: heading snap %.2f rad/tick at sprint t %d, stage %s, act %d\n", e, P.sprintTicks, kStage[P.stage], a->actiontype); }
             if ((s32)a->actiontype != P.decLastAct) P.decActChg++;
@@ -954,7 +962,8 @@ void facend_p2_tick_seal(s32 dt)
         facend_dec_spot(1, NULL, NULL, &fx, &fz); gx = P.spotX; gz = P.spotZ;
         if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
         if (distTo(a, gx, gz) > FACEND_P2_SPOT_TOL) catGlide(a, gx, gz, 0.5f);   /* bumped: back onto the spot */
-        if (!P.placed || P.sprintTicks < FACEND_P2_TALK_RUN_T - FACEND_P2_PRETURN_T) faceXZ(a, fx, fz);   /* GM-25: not during the turn to the stairs */
+        if (!P.placed) faceXZ(a, fx, fz);
+        else if (P.sprintTicks < FACEND_P2_TALK_RUN_T - FACEND_P2_PRETURN_T) turnTo(a, fx, fz, FACEND_P2_PRETURN_STEP * (f32)dt);   /* GM-25: after the plug (his hand-off clip may have turned him) eased back, no snap; not during the turn to the stairs */
         if (!P.placed) {
             s32 shut = portArkFacendP2HoldShut();
             if (!P.talk) {

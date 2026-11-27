@@ -44,6 +44,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <math.h>
+#include "port_ark_finale_sm.h"   /* GM-25: the door-stall diagnostic names Alec */
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
 extern char *getenv(const char *);
@@ -3336,7 +3337,23 @@ s32 portArkFacendIsDecoderDoor(ObjectRecord *o)
 s32 portArkFacendP2HoldShut(void)
 {
     DoorRecord *d = decoderDoor();
+    static f32 lastPos = -1.0f; static s32 stall, said, lastT;
     if (!d || S.phase >= PORT_ARK_FE_SEALED) return 0;
+    /* GM-25 diagnostic: the close stalls (something in the door's way) - who stands near it (rare, ~1 in 60 legs) */
+    if (S.absT != lastT) {
+        if (S.absT - lastT > 30) { stall = 0; said = 0; }
+        lastT = S.absT;
+        if (d->openPosition > 0.001f && lastPos >= 0.0f && d->openPosition >= lastPos - 0.0001f) stall++; else stall = 0;
+        lastPos = d->openPosition;
+        if (stall == 20 && said++ < 3) {
+            f32 s = sc(), dx = d->prop->pos.x / s, dz = d->prop->pos.z / s;
+            ChrRecord *a = facend_role_chr(FACEND_ROLE_ALEC);
+            PropRecord *b = g_CurrentPlayer ? g_CurrentPlayer->prop : NULL;
+            printf(FE ": tick %d GM-25: the decoder door's close stalls at %.3f (state %d) - Bond %.1f, Alec %.1f (act %d) from the door at %.1f %.1f\n",
+                   S.absT, d->openPosition, d->openstate, b ? sqrtf((b->pos.x / s - dx) * (b->pos.x / s - dx) + (b->pos.z / s - dz) * (b->pos.z / s - dz)) : -1.0f,
+                   a && a->prop ? sqrtf((a->prop->pos.x / s - dx) * (a->prop->pos.x / s - dx) + (a->prop->pos.z / s - dz) * (a->prop->pos.z / s - dz)) : -1.0f, a ? a->actiontype : -1, dx, dz);
+        }
+    }
     if (d->openstate == DOORSTATE_OPENING || (d->openstate != DOORSTATE_CLOSING && d->openPosition > 0.001f)) doorActivate(d, DOORSTATE_CLOSING);
     return d->openPosition <= 0.001f;
 }
