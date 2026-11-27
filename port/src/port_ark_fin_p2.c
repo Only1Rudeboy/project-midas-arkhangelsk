@@ -960,7 +960,8 @@ static s32 nextTarget(void)
     for (k = 0; k < 2; k++) {
         s32 i = k ? 1 - FACEND_R65_FIRST_GUARD : FACEND_R65_FIRST_GUARD;
         if (!gLive(i) || !P.g[i].out) continue;
-        if (P.g[i].arrived || P.g[i].outT > 3 * TPS) return i;
+        if (P.g[i].arrived) return i;   /* GM-18: only on his spot - a one-shot kill on the way would skip his stair / railing fall
+                                         * (a slow guard is glided there after 5 s, so this never stalls) */
         return -1;
     }
     return -1;
