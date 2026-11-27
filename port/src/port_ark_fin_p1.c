@@ -90,7 +90,7 @@ static struct {
     s32 sciByAlec, sciDeadLogged, sciByOther, beatLine, labAssist, labForced, doorOpened, pendingSkip;
     s32 waitReached, waitTicks, handedBack, firedCalls, firedOther;
     s32 kneelTicks, standShots, reactTicks, runOffTicks, shotAt, ranOff, shootT;   /* GM-21: lab shot from the stand */
-    s32 engN, engT, engAt[2], beatPending, engShown[2], bLineWait;                     /* GM-21: "For England" */
+    s32 engN, engT, engAt[2], beatPending, engShown[2], bLineWait, waitSettle;                     /* GM-21: "For England" */
     DoorRecord *door6162;
     /* GM-25 (Rudi t914u): Alec as Bond's companion while he waits for him (like Natalya in Jungle) */
     ChrRecord *bT; s16 bNum; s32 bState, bEngT, bScanT, bLineT, bLines, bLineIdx, bEngages, bKills, bForced, bRounds, bHits, bFollowT, bFollows, bRepath, bLastKillT, bTgtHits;
@@ -792,6 +792,16 @@ void facend_p1_tick_wait(s32 dt)
             break;
         }
         if (a->actiontype != ACT_STAND && a->actiontype != ACT_ANIM) standStill(a);
+        {   /* GM-25: the run stops within 8 auth - he settles onto the exact spot (beside the door, off Bond's way in:
+             * 7.6 off he stood on Bond's route to the door front and Bond could not get past) */
+            f32 d = distTo(a, P1_WAIT_X, P1_WAIT_Z);
+            if (d > 1.0f && a->actiontype == ACT_STAND && a->prop) {
+                f32 s = sc(), ax = a->prop->pos.x / s, az = a->prop->pos.z / s, st = 0.6f * (f32)dt;
+                if (st > d) st = d;
+                placeChr(a, ax + (P1_WAIT_X - ax) / d * st, -6612.0f, az + (P1_WAIT_Z - az) / d * st);
+                if (!Q.waitSettle++) printf(P1 ": Alec settles onto the wait spot (%.1f off)\n", d);
+            }
+        }
         break;
     default: break;
     }

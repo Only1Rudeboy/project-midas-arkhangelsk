@@ -1257,6 +1257,11 @@ void facend_p2_tick_ambush(s32 dt)
         if (P.stage == PS_RUN2) {   /* GM-25 (t916u): he holds his ground between the two kills - a smooth turn toward the next guard */
             ChrRecord *n = gC(1 - FACEND_R65_FIRST_GUARD);
             if (a->actiontype == ACT_GOPOS || a->actiontype == ACT_RUNPOS) standStill(a);
+            if (a->actiontype == ACT_ATTACK) {   /* GM-25: his attack on the downed guard would loop on to stray rounds - the gun down, heading kept */
+                f32 h0 = a->model ? getsubroty(a->model) : 0.0f;
+                chrStopFiring(a); standStill(a);
+                if (a->model) setsubroty(a->model, h0);
+            }
             if (a->actiontype == ACT_STAND) { if (n && n->prop) turnTo(a, n->prop->pos.x / sc(), n->prop->pos.z / sc(), FACEND_P2_TURN_STEP); else turnTo(a, 1866.0f, -1250.0f, FACEND_P2_TURN_STEP); }
             break;
         }

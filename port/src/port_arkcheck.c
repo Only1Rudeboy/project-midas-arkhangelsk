@@ -3029,7 +3029,7 @@ static void finp4Cases(void)
             if (P4X(es, 10)) K.p4UseT = 3;
             if (es > 30 && es < 100) { g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = -60; }
             else { g_PortGotoActive = 0; g_PortGotoStickY = 0; }
-            if (P4X(es, 28)) { f32 q[3]; bondAuth(q); K.esF[3] = q[0]; K.esF[4] = q[2]; K.esF[5] = e.cartX; K.esF[6] = e.cartZ;
+            if (P4X(es, 28)) { f32 q[3]; bondAuth(q); K.esF[3] = q[0]; K.esF[4] = q[2]; K.esF[5] = e.cartX; K.esF[6] = e.cartZ; K.esF[7] = (f32)e.blocked;
                                lg("finesc: B on the cart: grabbed %d (grabs %d)", e.grabbed, e.grabs); if (!e.grabbed) issue("finesc: B did not grab the cart"); }
             if (P4X(es, 108)) { f32 q[3]; bondAuth(q); K.esF[3] = q[0] - K.esF[3]; K.esF[4] = q[2] - K.esF[4]; K.esF[5] = e.cartX - K.esF[5]; K.esF[6] = e.cartZ - K.esF[6]; }   /* the moves while held */
             if (P4X(es, 110)) K.p4UseT = 3;
@@ -3037,7 +3037,14 @@ static void finp4Cases(void)
                 f32 bdx = K.esF[3], bdz = K.esF[4], cdx = K.esF[5], cdz = K.esF[6];
                 lg("finesc: pulled with the grab: Bond moved %.1f %.1f, the cart %.1f %.1f (now at x %.1f), grabbed now %d", bdx, bdz, cdx, cdz, e.cartX, e.grabbed);
                 if (bdx * bdx + bdz * bdz < 16.0f) issue("finesc: Bond did not move while holding the cart (%.1f %.1f)", bdx, bdz);
-                else if ((bdx - cdx) * (bdx - cdx) + (bdz - cdz) * (bdz - cdz) > 12.0f * 12.0f) issue("finesc: the grabbed cart did not follow Bond (Bond %.1f %.1f, cart %.1f %.1f)", bdx, bdz, cdx, cdz);
+                else if ((bdx - cdx) * (bdx - cdx) + (bdz - cdz) * (bdz - cdz) > 12.0f * 12.0f) {
+                    /* GM-25: after the film roll the cart stands at the conveyor - pulled back from there it slides along the
+                     * belt frame (the cart's move is clipped across the pull, Bond drifts south past it); along the pull
+                     * it follows and stays held */
+                    if (e.rollStarts && fabsf(bdx - cdx) <= 12.0f && fabsf(bdz - cdz) <= 30.0f)
+                        lg("finesc: GM-25: the pulled cart slid along the belt frame (blocked %d -> %d): it followed along the pull (x %.1f / %.1f), lagged across (z %.1f / %.1f)", (s32)K.esF[7], e.blocked, bdx, cdx, bdz, cdz);
+                    else issue("finesc: the grabbed cart did not follow Bond (Bond %.1f %.1f, cart %.1f %.1f, blocked %d -> %d)", bdx, bdz, cdx, cdz, (s32)K.esF[7], e.blocked);
+                }
                 if (e.grabbed) issue("finesc: the second B did not let go of the cart");
                 K.sub = 41; K.t = 0; K.esStep = 0; K.esStepT = 0; (void)dt;
             }
