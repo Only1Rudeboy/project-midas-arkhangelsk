@@ -2756,9 +2756,16 @@ static void finp4Cases(void)
             lg("bomb: plunger before the countdown: blocked %d, switched %d, remain %d", b.pressBlocked, b.switched, b.remain);
             if (!b.countdownOn && (b.pressBlocked < 1 || b.switched)) issue("bomb: the 3:00 plunger worked before Ourumov's countdown (blocked %d switched %d)", b.pressBlocked, b.switched);
             K.bkPress = 2; }
-        if (K.bkPress == 2 && b.countdownOn && i.hostageT >= 400) { K.p4UseT = 3; K.bkPress = 3; K.bkPressT = K.t; }
-        if (K.bkPress == 3 && P4X(K.t - K.bkPressT, 30) && !b.switched) { lg("bomb: note: the countdown press did not register at low fps - pressing again"); K.p4UseT = 4; }   /* a player presses again */
-        if (K.bkPress == 3 && P4X(K.t - K.bkPressT, 60)) {
+        if (K.bkPress == 2 && b.countdownOn && i.hostageT >= 400) {
+            /* GM-21: the storm / hostage crowd can shove Bond off the stand spot in the 6 s since the first press (the
+             * finp4 3:00 flake, fin_f6dbd12_suite): back onto it, facing the marker, then the press */
+            f32 bp[3]; bondAuth(bp);
+            if (!facend_bomb_test_stand()) issue("bomb: no stand spot for the countdown press");
+            lg("bomb: countdown press: Bond was at %.1f %.1f - back on the stand spot", bp[0], bp[2]);
+            K.p4UseT = 3; K.bkPress = 3; K.bkPressT = K.t; }
+        if (K.bkPress == 3 && !b.switched && K.t - K.bkPressT < 150 && (P4X(K.t - K.bkPressT, 30) || P4X(K.t - K.bkPressT, 60) || P4X(K.t - K.bkPressT, 90))) {
+            lg("bomb: note: the countdown press did not register at low fps - pressing again (t %d)", K.t - K.bkPressT); K.p4UseT = 4; }   /* a player presses again */
+        if (K.bkPress == 3 && ((b.switched && K.t - K.bkPressT >= 60) || P4X(K.t - K.bkPressT, 150))) {
             s32 rem = -1, sw = 0, on = facend_bomb_timer(&rem, &sw);
             lg("bomb: plunger in the countdown (hostage t %d): switched %d (during %d), remain %d (%d:%02d), shared timer %d remain %d switched %d", i.hostageT, b.switched, b.switchDuringCountdown, b.remain, b.remain / 3600, (b.remain / 60) % 60, on, rem, sw);
             if (!b.switched || !b.switchDuringCountdown) issue("bomb: the 3:00 switch did not take in the countdown (switched %d during %d)", b.switched, b.switchDuringCountdown);
