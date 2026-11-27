@@ -2497,6 +2497,13 @@ void proplvreset2(enum LEVELID stageId)
                     case PROPDEF_UNK41:
                     case PROPDEF_GLASS:
                     case PROPDEF_SAFE:
+#ifndef TARGET_N64
+                        {   /* GM-25 (Rudi t917u): Arkhangelsk - a bottling-room gas tank whose bound pad has no stand tile gets
+                             * the tile below it, so the stock load keeps all ten tanks (port_ark_fin_bomb.c); else a no-op */
+                            extern void portArkPropdefFixTankPad(ObjectRecord *o);
+                            if (withobjs) portArkPropdefFixTankPad((ObjectRecord *) phead);
+                        }
+#endif
                         if (withobjs && (!(((ObjectRecord *) phead)->flags2 & flags)))
                         {
                             domakedefaultobj(stageId, (struct ObjectRecord *) phead, pdefIndex);

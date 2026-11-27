@@ -29,13 +29,13 @@ struct ChrRecord;
 #define FACEND_P3_JUMP_SPEED       0.5f
 #define FACEND_P3_LANE_PANE        1       /* every jumper goes through pane 311 (the opening the clip was checked on) */
 #define FACEND_P3_LANE_IN          24.0f   /* lane spot: this far inside the pane plane (auth; the clip origin) */
-#define FACEND_P3_LANE_OFFS        { -16.0f, 16.0f, -48.0f, 48.0f }   /* sideways along the glass (auth): 4 lanes */
+#define FACEND_P3_LANE_OFFS        { -16.0f, 16.0f, -48.0f, 48.0f, -16.0f, 16.0f, -48.0f, 48.0f }   /* sideways along the glass (auth): 4 lanes per pane (GM-25: 311, then 312) */
 #define FACEND_P3_CROSS_IN         (-4.0f) /* the pelvis this far beyond the pane plane: he has crossed the glass */
 
 #define FACEND_P3_START_DELAY      20      /* GM-18 (5.7): ticks in cover with the KF7 before package 3 (was 90) */
 #define FACEND_P3_FIRE_BEAT        40      /* GM-18 (5.7): package 3 start -> Ourumov's "Fire!" (the pre-staged squad is in place) */
-#define FACEND_P3_JUMPERS          4       /* soldiers that jump through the openings */
-#define FACEND_P3_ALEC_KILLS       2       /* of them Alec drops (not all) */
+#define FACEND_P3_JUMPERS          8       /* GM-25 (Rudi t918u): ALL the glass-room soldiers jump through the openings (PORT_ARK_FE_N_GLASS - 1) */
+#define FACEND_P3_ALEC_KILLS       3       /* of them Alec drops (some, not all) - GM-25: the others line up below and hold */
 #define FACEND_P3_HITS             2       /* counted hits per kill (2-3, never a one-shot) */
 #define FACEND_P3_BURST_TICKS      150     /* Alec's KF7 burst at the glass (kneeling) ... */
 #define FACEND_P3_PAUSE_TICKS      40      /* ... and the pause between bursts (he stays down) */
@@ -62,6 +62,7 @@ typedef struct FacendP3Info {
     s32 alecKills, alecHitN, killedByBond, handoff, handoffRefused, line;
     s32 crossed, crossJumper, crossT, alecRoundsPreCross, alecRoundsPostCross, alecAimTicks, clipJumps, clipEnded;
     s32 whatIfGlass, whatIfSquad;
+    s32 lined, lineFired;   /* GM-25: jumpers lined up below / rounds fired by a lined-up jumper */
     f32 landY[FACEND_P3_JUMPERS], landX[FACEND_P3_JUMPERS], landZ[FACEND_P3_JUMPERS];
     s32 landRoom[FACEND_P3_JUMPERS];
 } FacendP3Info;

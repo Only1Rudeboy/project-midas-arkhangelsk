@@ -26,5 +26,6 @@ s32  facend_gun_drop_held(struct ChrRecord *c, const char *why);
 s32  facend_gun_collect(f32 x, f32 yAuth, f32 z, f32 r, f32 dy, struct ChrRecord *owner, const char *why);
 /* The one loose KF7 Soviet nearest to x / z (within r XZ and dy of yAuth): freed. 1 if one was taken. */
 s32  facend_gun_collect_nearest_kf7(f32 x, f32 yAuth, f32 z, f32 r, f32 dy, const char *why);
+s32  facend_gun_find_kf7(f32 x, f32 yAuth, f32 z, f32 r, f32 dy, f32 *ox, f32 *oz);   /* GM-25: the loose KF7's spot */
 s32  facend_gun_switches(void);                       /* Alec's swaps since the reset (diagnostics) */
 #endif

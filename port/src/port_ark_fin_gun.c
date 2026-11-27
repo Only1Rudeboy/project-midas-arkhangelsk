@@ -98,6 +98,24 @@ s32 facend_gun_collect_nearest_kf7(f32 x, f32 yAuth, f32 z, f32 r, f32 dy, const
     return 1;
 }
 
+/* GM-25: where the loose KF7 nearest (x, z) lies (auth), without taking it */
+s32 facend_gun_find_kf7(f32 x, f32 yAuth, f32 z, f32 r, f32 dy, f32 *ox, f32 *oz)
+{
+    PropRecord *p, *best = NULL;
+    f32 s = sc(), bd = r * r;
+    for (p = g_ActivePropsHead; p; p = p->next) {
+        f32 px, py, pz, d;
+        if (p->type != PROP_TYPE_WEAPON || !p->obj || p->parent || propItem(p) != ITEM_AK47) continue;
+        px = p->pos.x / s; py = p->pos.y / s; pz = p->pos.z / s;
+        d = (px - x) * (px - x) + (pz - z) * (pz - z);
+        if (d > bd || fabsf(py - yAuth) > dy) continue;
+        bd = d; best = p;
+    }
+    if (!best) return 0;
+    *ox = best->pos.x / s; *oz = best->pos.z / s;
+    return 1;
+}
+
 s32 facend_gun_collect(f32 x, f32 yAuth, f32 z, f32 r, f32 dy, ChrRecord *owner, const char *why)
 {
     PropRecord *p, *take[16];

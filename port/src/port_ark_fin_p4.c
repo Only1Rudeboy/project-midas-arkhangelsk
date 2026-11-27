@@ -122,7 +122,8 @@ static struct {
     f32 dcx, dcy, dcz, dnx, dnz, dhw, dfi, dfo; s32 dri, dro;
     /* the storm */
     P4Storm s[P4_MAXS]; s32 nS, survivors, spawned, reinf, lastSpawnT, nextNum, stormAssist, engaged;
-    s32 ouruIdx, ouruSpawned, ouruArrived; f32 hx, hz;    /* Ourumov's spot behind Alec */
+    s32 ouruIdx, ouruSpawned, ouruArrived; f32 hx, hz;    /* Ourumov's spot (GM-25: the middle, in front of the line) */
+    s32 ouruMid, kneelSet, surSt, surT, surAssist, kneelT, firstSpawnT, spawnBeforeBlast; f32 kx, kz;   /* GM-25: Alec's surrender walk + kneel */
     s32 jumpersFight;
     /* hits */
     ChrRecord *arghO, *arghA; s8 ouruArgh, alecArgh; s32 ouruHitsStorm, ouruHitsHostage, alecHitsStorm, alecHitsHostage;
@@ -392,20 +393,69 @@ static void pickSlot(s32 i, f32 *ox, f32 *oz)
     }
     *ox = ax - 40.0f; *oz = az + (i % 5 - 2) * 14.0f;   /* the open corridor west of the tanks */
 }
-/* Ourumov's spot: right behind Alec as Bond sees him */
+/* GM-25 (Rudi t918u): Ourumov's spot - in the middle, in front of his men's line below the glass, facing Alec;
+ * Alec gives up, walks to him and kneels in front of him (alecSurrender) */
 static void ouruSpot(void)
 {
-    f32 ax, az, bx, by, bz, base;
-    s32 k;
-    static const f32 kTry[] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.6f, -1.6f, 3.14159f };
+    f32 ax, az, mx = 0, mz = 0, dx, dz, l;
+    s32 i, n = 0, k;
     alecPos(&ax, &az);
-    bondAuth(&bx, &by, &bz);
-    base = atan2f(ax - bx, az - bz);
-    for (k = 0; k < (s32)(sizeof kTry / sizeof kTry[0]); k++) {
-        f32 x = ax + sinf(base + kTry[k]) * 9.0f, z = az + cosf(base + kTry[k]) * 9.0f;
-        if (!inTank(x, z, 3.0f) && tileAt(x, P4_HALL_FLOOR, z, NULL)) { R.hx = x; R.hz = z; return; }
+    for (i = 0; i < FACEND_P3_JUMPERS; i++) { ChrRecord *c = facend_p3_jumper(i); f32 x, y, z; if (!liveChr(c)) continue; authOf(c, &x, &y, &z); mx += x; mz += z; n++; }
+    if (n) { mx /= (f32)n; mz /= (f32)n; } else { mx = P4_OURU_LINE_X; mz = P4_OURU_LINE_Z; }
+    dx = ax - mx; dz = az - mz; l = sqrtf(dx * dx + dz * dz);
+    if (l < 1.0f) { dx = 0.0f; dz = -1.0f; l = 1.0f; }
+    dx /= l; dz /= l;
+    for (k = 0; k < 12; k++) {
+        f32 d = P4_OURU_FRONT + 6.0f * (f32)(k / 3), side = (f32)((k % 3) == 1 ? 10 : ((k % 3) == 2 ? -10 : 0));
+        f32 x = mx + dx * d - dz * side, z = mz + dz * d + dx * side;
+        if (hallSpot(x, z)) { R.hx = x; R.hz = z; R.ouruMid = 1; printf(P4 ": Ourumov's spot %.1f %.1f: the middle, %.0f in front of the line (%d men, centre %.1f %.1f)\n", x, z, d, n, mx, mz); return; }
     }
-    R.hx = ax - 9.0f; R.hz = az;
+    R.hx = mx + dx * P4_OURU_FRONT; R.hz = mz + dz * P4_OURU_FRONT;
+    printf(P4 ": Ourumov's spot %.1f %.1f (no clear floor found - straight in front of the line)\n", R.hx, R.hz);
+}
+static void alecHold(ChrRecord *a);
+/* GM-25: Alec puts his gun down, walks to Ourumov and kneels in front of him, facing away (Bond's way) */
+static void alecSurrender(ChrRecord *a, s32 dt)
+{
+    ChrRecord *o = ouruC();
+    f32 ox, oy, oz, bx, by, bz, kx, kz, dx, dz, l;
+    if (!a) return;
+    a->chrflags |= CHRFLAG_INVINCIBLE;
+    if (!o) { alecHold(a); return; }
+    authOf(o, &ox, &oy, &oz);
+    bondAuth(&bx, &by, &bz);
+    dx = bx - ox; dz = bz - oz; l = sqrtf(dx * dx + dz * dz); if (l < 1.0f) { dx = 0; dz = -1; l = 1; }
+    if (!R.kneelSet) {
+        kx = ox + dx / l * P4_KNEEL_FRONT; kz = oz + dz / l * P4_KNEEL_FRONT;
+        if (!hallSpot(kx, kz)) { kx = ox + dx / l * (P4_KNEEL_FRONT - 6.0f); kz = oz + dz / l * (P4_KNEEL_FRONT - 6.0f); }
+        R.kx = kx; R.kz = kz; R.kneelSet = 1;
+        printf(P4 ": Alec gives up: walks to Ourumov, kneels at %.1f %.1f\n", R.kx, R.kz);
+    }
+    R.surT += dt;
+    if (R.surSt == 0) {   /* gun down, a beat */
+        if (a->actiontype == ACT_ATTACK || a->actiontype == ACT_ATTACKWALK) chrStopFiring(a);
+        if (a->actiontype != ACT_STAND && a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS) standStill(a);
+        if (R.surT >= P4_SURRENDER_BEAT) { R.surSt = 1; R.surT = 0; runTo(a, R.kx, R.kz, SPEED_WALK); }
+        return;
+    }
+    if (R.surSt == 1) {   /* the walk */
+        if (distTo(a, R.kx, R.kz) < 4.0f || R.surT > 10 * TPS) {
+            if (distTo(a, R.kx, R.kz) >= 4.0f) { R.surAssist++; placeChr(a, R.kx, P4_HALL_FLOOR, R.kz); }
+            standStill(a); faceXZ(a, a->prop->pos.x / sc() + dx, a->prop->pos.z / sc() + dz);
+            R.surSt = 2; R.surT = 0;
+            return;
+        }
+        if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS && R.surT % 30 < dt) runTo(a, R.kx, R.kz, SPEED_WALK);
+        if (R.surT > 5 * TPS) glideStep(a, R.kx, R.kz, 1.0f);
+        return;
+    }
+    if (R.surSt == 2) {   /* down on his knees */
+        if (a->actiontype == ACT_STAND) check_if_able_to_then_kneel(a);
+        if (a->actiontype == ACT_KNEEL) { R.surSt = 3; R.kneelT = R.hT; printf(P4 ": Alec kneels in front of Ourumov (%.1f from him)\n", distTo(a, ox, oz)); }
+        else if (R.surT > 40) { R.surSt = 3; R.kneelT = R.hT; R.surAssist++; printf(P4 ": Alec could not kneel (act %d) - stays down as he is\n", a->actiontype); }
+        return;
+    }
+    if (a->actiontype != ACT_KNEEL && a->actiontype != ACT_DIE && a->actiontype != ACT_DEAD && a->actiontype == ACT_STAND) check_if_able_to_then_kneel(a);
 }
 static void addLeg(P4Storm *m, f32 x, f32 z) { if (m->nLeg < P4_MAXLEG) { m->lx[m->nLeg] = x; m->lz[m->nLeg] = z; m->nLeg++; } }
 /* the route from where he is to the bottling floor; the hall slot is added on the way */
@@ -497,6 +547,8 @@ static void reinforce(void)
     R.lastSpawnT = R.absT;
     if (!(c = spawnOne(BODY_Russian_Soldier, claimNum(), &from))) return;
     R.spawned++;
+    if (!R.firstSpawnT) R.firstSpawnT = R.absT;
+    if (!R.blasted) R.spawnBeforeBlast++;   /* GM-25 (t918u): reinforcements only through the blown door */
     if (stormDead() > 0) R.reinf++;
     idx = addMember(c, SRC_SPAWN, from);
     for (r = FACEND_ROLE_STORM_0; r <= FACEND_ROLE_STORM_LAST; r++) if (!facend_role_chr((FacendRole)r)) { facend_role_bind((FacendRole)r, c, "package 4: storm reinforcement"); break; }
@@ -595,16 +647,20 @@ static void alecHold(ChrRecord *a)
     bondAuth(&bx, &by, &bz);
     if (a->actiontype == ACT_STAND) faceXZ(a, bx, bz);
 }
-/* the landed jumpers fight Bond only from here on */
+/* GM-25 (Rudi t918u): the landed jumpers stay in their line below the glass and keep their guns on Alec - aim only,
+ * no fire - until the brief volley after the shot (shotBeat); was: they fought Bond from the storm on */
 static void jumpersToBond(void)
 {
     s32 i, n = 0;
+    ChrRecord *a = alecC();
     for (i = 0; i < FACEND_P3_JUMPERS; i++) {
         ChrRecord *c = facend_p3_jumper(i);
-        if (!c || c->ailist == (AIRecord *)kP4Fight) continue;
-        setAi(c, kP4Fight); c->seen_bond_time = g_GlobalTimer; n++;
+        if (!liveChr(c)) continue;
+        if (c->ailist != (AIRecord *)kP4Sleep) { setAi(c, kP4Sleep); n++; }
+        if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS) continue;
+        if (a && (c->actiontype != ACT_ATTACK || !(c->act_attack.attacktype & TARGET_AIM_ONLY))) { chrStopFiring(c); actor_aim_at_actor(c, TARGET_CHR | TARGET_AIM_ONLY, a->chrnum); }
     }
-    if (n) { R.jumpersFight += n; printf(P4 ": %d landed jumper(s) now fight Bond only\n", n); }
+    if (n) { R.jumpersFight += n; printf(P4 ": %d landed jumper(s) hold their line, guns on Alec (aim only)\n", n); }
 }
 /* hold: every soldier of the storm (and the landed jumpers) keeps his gun on Bond, aim only */
 static void holdAim(ChrRecord *c)
@@ -770,7 +826,8 @@ void facend_p4_enter_hostage(void)
         if (a) actor_aim_at_actor(o, TARGET_CHR | TARGET_AIM_ONLY, a->chrnum);
     }
     for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) { R.s[i].hostageHold = 1; holdAim(R.s[i].c); }
-    for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+    jumpersToBond();
+    R.surSt = 0; R.surT = 0; R.kneelSet = 0;
     printf(P4 ": HOSTAGE: Ourumov holds Alec at gunpoint (storm in place %d of %d live), Facility X\n", stormArrived(), stormLive());
 }
 static void execute(const char *why)
@@ -909,7 +966,7 @@ void facend_p4_tick_hostage(s32 dt)
         R.hT += dt;
         while (R.lineIdx < P4_NLINES && R.hT >= kLines[R.lineIdx].t) { line(kLines[R.lineIdx].txt, "the hostage countdown"); R.lineIdx++; }
         if (R.lineIdx >= 3) facend_bomb_countdown(1);   /* "ten seconds": Bond may switch the bomb to 3:00 now */
-        alecHold(a);
+        alecSurrender(a, dt);
         if (o) {
             o->chrflags |= CHRFLAG_INVINCIBLE;
             if (a && R.hT % 20 < dt && (o->actiontype != ACT_ATTACK || !(o->act_attack.attacktype & TARGET_AIM_ONLY))) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_CHR | TARGET_AIM_ONLY, a->chrnum); }
@@ -917,7 +974,7 @@ void facend_p4_tick_hostage(s32 dt)
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && !R.s[i].arrived) tickMember(&R.s[i], i, dt);   /* the late ones still come in */
         if (R.hT % 20 < dt) {
             for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD && R.s[i].arrived && R.s[i].c && R.s[i].c->chrnum == R.s[i].num) holdAim(R.s[i].c);
-            for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+            jumpersToBond();   /* GM-25: the line keeps its guns on Alec */
         }
         if (R.execEarly) { execute("What-If: Bond fired at Ourumov / Alec during the countdown"); return; }
         if (R.hT >= P4_KILL_T) execute("the countdown ran out");
@@ -1031,6 +1088,9 @@ void facend_p4_info(FacendP4Info *o)
     }
     o->bondRoom61 = R.bondRoom61; o->bondRoom65 = R.bondRoom65; o->clampsBelt = R.clampsBelt;
     o->jumpersFight = R.jumpersFight;
+    o->ouruMid = R.ouruMid; o->surSt = R.surSt; o->surAssist = R.surAssist; o->kneelT = R.kneelT; o->firstSpawnT = R.firstSpawnT; o->spawnBeforeBlast = R.spawnBeforeBlast;
+    o->ouruX = R.hx; o->ouruZ = R.hz; o->kneelX = R.kx; o->kneelZ = R.kz;
+    { ChrRecord *a = alecC(), *ou = ouruC(); o->alecToOuru = (a && ou) ? distTo(a, ou->prop->pos.x / sc(), ou->prop->pos.z / sc()) : -1.0f; }
     o->blastByBomb = R.blastByBomb; o->blastFallback = R.blastFallback; o->stormOn = R.stormOn; o->stormOnT = R.stormOnT; o->shotT = R.shotT;
     o->seq = R.seq; o->seqT = R.seqT; o->nervNum = R.nervNum; o->nervFired = R.nervFired; o->nervHitTank = R.nervHitTank; o->nervDead = R.nervDead;
     o->nervShotBy = R.nervShotBy; o->ouruTurned = R.ouruTurned; o->volley = R.volley;

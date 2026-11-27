@@ -32,6 +32,11 @@ struct DoorRecord;
 #define FACEND_P4_STORM_TIMEOUT    (60 * 60)  /* fallback: the hostage moment comes anyway */
 #define FACEND_P4_SHOT_TO_DONE     150        /* (legacy) after the shot: phase DONE - GM-19: the film beat below ends it */
 /* GM-19 (5.8): the bomb blast, the storm on "Alec?", the post-shot beat (ticks from the execution) */
+#define P4_OURU_LINE_X             1674.0f    /* GM-25: the jumpers' line centre (below panes 311/312) if none is left */
+#define P4_OURU_LINE_Z             (-713.0f)
+#define P4_OURU_FRONT              40.0f      /* GM-25: Ourumov this far in front of the line, toward Alec */
+#define P4_KNEEL_FRONT             16.0f      /* GM-25: Alec kneels this far in front of Ourumov (Bond's side) */
+#define P4_SURRENDER_BEAT          40         /* GM-25: gun down, then the walk */
 #define FACEND_P4_ALEC_BEAT        120        /* blast -> "Alec?" + the storm comes in */
 #define FACEND_P4_SQ_ENGLAND       10         /* Alec's last line */
 #define FACEND_P4_SQ_SHOT          70         /* Ourumov shoots Alec */
@@ -73,6 +78,8 @@ typedef struct FacendP4Info {
     s32 jumpersFight;
     /* GM-19 (5.8) */
     s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
+    /* GM-25 */
+    s32 ouruMid, surSt, surAssist, kneelT, firstSpawnT, spawnBeforeBlast; f32 ouruX, ouruZ, kneelX, kneelZ, alecToOuru;
 } FacendP4Info;
 void facend_p4_info(FacendP4Info *o);
 const char *facend_p4_stage_name(s32 st);

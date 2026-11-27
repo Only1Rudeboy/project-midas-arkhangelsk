@@ -187,6 +187,30 @@ static void resolveTank(void)
 }
 
 /* ------------------------------------------------------------------ state */
+/* GM-25 (Rudi t917u): prop.c, before the stock propdef load. In Arkhangelsk the bottling room has ten gas tanks
+ * (PROPDEF_GAS_RELEASING, model PROP_GASTANK, 2 rows of 5); the bound pad of one of them (2135.8/-1120.5, next to the
+ * bomb's target tank) has no stand tile, so the stock load dropped that tank and the rear row had a gap. The tile
+ * right below the pad is attached; the difficulty bits are not touched (all ten load on 007 already). */
+static s32 s_fixedTanks;
+extern s32 portArkSelected(void);
+extern stagesetup g_CurrentSetup;
+extern f32 get_room_data_float2(void);
+void portArkPropdefFixTankPad(ObjectRecord *o)
+{
+    BoundPadRecord *bp;
+    if (!o || !portArkSelected()) return;
+    if (o->type != PROPDEF_GAS_RELEASING || o->obj != PROP_GASTANK) return;
+    if (o->pad < 10000 || !g_CurrentSetup.boundpads) return;
+    bp = &g_CurrentSetup.boundpads[getBoundPadNum(o->pad)];
+    if (!bp->stan) {
+        coord3d q = bp->pos; f32 fy = 0, k = get_room_data_float2(); StandTile *t;
+        q.y += 40.0f * k;
+        t = stanFindTileBelowPos(&q, NULL, &fy);
+        printf(FB ": gas tank propdef pad %d: its bound pad at %.1f %.1f %.1f has no stand tile - %s\n", (s32)o->pad, bp->pos.x / k, bp->pos.y / k,
+               bp->pos.z / k, t ? "tile found below it, attached (all ten tanks stand)" : "no tile below it either");
+        if (t) { bp->stan = t; s_fixedTanks++; }
+    }
+}
 void facend_bomb_reset(void)
 {
     memset(&B, 0, sizeof B);
@@ -539,7 +563,7 @@ void facend_bomb_info(FacendBombInfo *o)
     o->thrown = B.thrown; o->thrownT = B.thrownT; o->planted = B.planted; o->plantT = B.plantT; o->plantOnTank = B.onTank; o->plantParentTank = B.parentTank; o->plantDist = B.plantDist;
     o->remain = B.planted ? B.remain : -1; o->switched = B.switched; o->switchT = B.switchT; o->switchDuringCountdown = B.switchCd; o->pressBlocked = B.pressBlocked; o->countdownOn = B.countdown;
     o->tankHits = B.tankHits; o->tankDamaged = B.hitTank != NULL; o->tankDamagedIdx = B.tankIdx; o->tankFx = B.tankFx > 1 ? B.tankFx - 1 : 0;
-    o->tanksLive = countTanks(); o->tanksStart = B.tanksStart; o->tanksBlocked = B.tankBlocked; o->shieldHits = B.shieldHits;
+    o->tanksLive = countTanks(); o->tanksStart = B.tanksStart; o->tanksForced = s_fixedTanks; o->tanksBlocked = B.tankBlocked; o->shieldHits = B.shieldHits;
     o->nLines = B.nOrder;
     for (i = 0; i < B.nOrder && i < 24; i++) o->lineOrder[i] = B.order[i];
     for (i = 0; i < FBL_N; i++) o->lineT[i] = B.saidT[i];

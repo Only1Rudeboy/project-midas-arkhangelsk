@@ -70,6 +70,16 @@ struct ChrRecord;
 #define FACEND_P2_TALK_SET_T    30      /* from the plug: first strides toward the stairs */
 #define FACEND_P2_TALK_SIX_T    180     /* from the plug: Bond answers 2.5 s later */
 #define FACEND_P2_SPOT_TOL      0.75f   /* Alec stands this close (auth) to his spot in front of the plate */
+/* GM-25 (Rudi t915u / t916u) */
+#define FACEND_P2_FIRE_SPEED    0.75f   /* the standing one-handed PP7 clip at the gallery guards */
+#define FACEND_P2_FIRE_LEAD     10.0f   /* clip frames before the shoot frame he comes in at */
+#define FACEND_P2_TURN_STEP     0.16f   /* rad per tick: his smooth turns (~9 deg) */
+#define FACEND_P2_SNAP          0.45f   /* rad in one tick: a heading snap (the watch counts them) */
+#define FACEND_P2_PRETURN_T 16       /* GM-25: ticks before the run order he turns from the plate to the stairs */
+#define FACEND_P2_PRETURN_STEP 0.22f /* GM-25: rad per tick of that turn (180 deg in ~14 ticks) */
+#define FACEND_P2_RUN_SLIDE 1.6f     /* GM-25: auth per tick the run carries him off the plate if he runs on the spot */
+#define FACEND_P2_GUN_STAND     5.0f    /* auth: his stand spot in front of the dropped KF7 (the gun at his feet) */
+#define FACEND_P2_GUN_ARRIVE    1.6f    /* auth: on the spot */
 
 void facend_p2_reset(void);
 void facend_p2_arm(void);                         /* ark_finale: bind + blind the room-65 guards, take over the legacy seal */
@@ -108,6 +118,10 @@ typedef struct FacendP2Info {
     s32 kill2GT, coverGT;                       /* g_GlobalTimer of the second kill / the first cover (the P3 timing) */
     /* GM-21 (t904u): the room-65 guards fight Alec only */
     s32 aimBond[2], aimAlec[2], firedBond[2], firedAlec[2], bondHitsBlocked[2];   /* ticks aiming at Bond / Alec, rounds at each, hit rolls on Bond blocked */
+    /* GM-25 (t915u / t916u): Alec's motion */
+    s32 runStall, decYawSnaps, decActChg; f32 decYawMax;   /* sprint order -> off the plate (ticks), heading snaps / action changes plug -> flight 2 */
+    s32 monYawSnaps, monKneel, monActChg, monRuns; f32 monYawMax;   /* the gallery fight: heading snaps, kneel ticks, action changes, runs */
+    s32 gunSeen, gunRetarget; f32 gunX, gunZ, pickGunDist;   /* the dropped KF7, his feet to it at the pickup */
 } FacendP2Info;
 void facend_p2_info(FacendP2Info *o);
 void facend_p2_guard_fired(struct ChrRecord *c);      /* GM-21: a room-65 guard's round (chrlvFireWeaponRelated) */

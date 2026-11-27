@@ -71,7 +71,9 @@ typedef enum PortArkFacendPhase {
 #define PORT_ARK_FE_GLASS_B      311
 #define PORT_ARK_FE_GLASS_C      312
 #define PORT_ARK_FE_N_GALLERY    2
-#define PORT_ARK_FE_N_GLASS      13    /* Ourumov behind 12 soldiers */
+#define PORT_ARK_FE_N_GLASS      9     /* GM-25: Ourumov behind 8 soldiers in one straight line along the glass (was 12 in two ranks) */
+#define PORT_ARK_FE_LINE_IN      14.0f /* GM-25: the line stands this far inside the pane plane (auth) */
+#define PORT_ARK_FE_LINE_SP      24.0f /* GM-25: even spacing along the glass (auth; 20 at the least) */
 #define PORT_ARK_FE_N_TANKS      10    /* package 2: stock main tanks, not the film grid */
 #define PORT_ARK_FE_GLASS_TICKS  (15 * 60)
 #define PORT_ARK_FE_GLASS_SAFETY 60    /* v0.3.3: a pane no round hit by 1 s after the mark breaks anyway */

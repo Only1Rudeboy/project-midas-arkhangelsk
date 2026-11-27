@@ -2257,6 +2257,7 @@ static void finp1Spec(void)
         facend_p1_info(&q);
         if (q.alecWaitDist > 12.0f) {   /* he walks back when nudged off; give him 3 s */
             if (K.t < 60 + 3 * TPS) return;
+            if (q.bState == 2 && K.t < 60 + 12 * TPS) return;   /* GM-25: the companion walks with Bond (Bond off the door) - he comes back with him */
             issue("finp1: Alec left the wait spot (%.1f auth)", q.alecWaitDist);
         }
         if (facend_phase() != FACEND_PHASE_WAIT_DECODER) issue("finp1: machine %s at the end, want WAIT_DECODER", facend_phase_name(facend_phase()));
@@ -2275,6 +2276,38 @@ static void finp1Spec(void)
         }
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
         if (K.p1Leg >= 1) { finish("finp1 ok"); return; }
+        if (!K.finbelt) { K.sub = 8; K.t = 0; K.p1Held0 = 0; return; }   /* GM-25: the companion check */
+        /* fallthrough */
+    case 8:
+        if (K.sub == 8 && !K.finbelt) {   /* GM-25 (Rudi t914u): Alec engages a guard Bond brought along, says his line once, back to the door */
+            static s32 bk0, bLure2, bDone, bEng0, bLureT, bRelures;
+            face(q.alecX, q.alecY + 12.0f, q.alecZ);
+            facend_p1_info(&q);
+            if (!K.p1Held0) { K.p1Held0 = 1; bk0 = q.bKills; bLure2 = 0; bDone = 0; bEng0 = q.bEngages; bLureT = K.t; bRelures = 0; if (!facend_p1_test_buddy_lure(0)) issue("finp1: GM-25: no hostile soldier for the companion check"); }
+            /* the guard stands where Alec has no line to him: Bond "brings him" a step further (the next spot) */
+            if (q.bEngages == bEng0 && q.bState == 0 && K.t - bLureT > 40 && bRelures < 10) { bRelures++; bLureT = K.t; lg("finp1: GM-25 companion: no engagement 40 ticks after the lure - the guard comes to the next spot (%d)", bRelures); facend_p1_test_buddy_lure(bLure2 ? 1 : 0); }
+            if (q.bEngages != bEng0 && bEng0 >= 0) { lg("finp1: GM-25 companion: Alec engages %.2f s after the guard came in view", (K.t - bLureT) / (f32)TPS); bEng0 = -1; bLureT = K.t; }
+            if (!bLure2 && q.bKills > bk0) {
+                lg("finp1: GM-25 companion: guard 1 down %.2f s after the lure: engages %d kills %d forced %d rounds %d straight %d lines %d", K.t / (f32)TPS, q.bEngages, q.bKills, q.bForced, q.bRounds, q.bHits, q.bLines);
+                if (q.bLines != 1) issue("finp1: GM-25: Alec said %d companion line(s) on the first guard, want 1", q.bLines);
+                if (q.bForced) issue("finp1: GM-25: the first companion kill needed the forced fallback");
+                if (K.t - bLureT > 6 * TPS) issue("finp1: GM-25: the first companion kill took %.1f s from the engagement, want <= 6 s", (K.t - bLureT) / (f32)TPS);
+                bLure2 = K.t; bEng0 = q.bEngages; bLureT = K.t; if (!facend_p1_test_buddy_lure(1)) issue("finp1: GM-25: no second hostile soldier");
+                shot("finp1_buddy_kill1");
+            }
+            if (bLure2 && !bDone && q.bKills > bk0 + 1) {
+                bDone = K.t;
+                lg("finp1: GM-25 companion: guard 2 down %.2f s after his lure, lines %d (debounced), forced %d", (K.t - bLure2) / (f32)TPS, q.bLines, q.bForced);
+                if (q.bLines != 1) issue("finp1: GM-25: %d companion lines for two guards in a row, want 1 (debounce)", q.bLines);
+            }
+            if (bDone && K.t - bDone > 30 && q.alecWaitDist < 12.0f && q.bState == 0) {
+                lg("finp1: GM-25 companion: Alec back at the decoder door %.2f s after the second kill (%.1f off)", (K.t - bDone) / (f32)TPS, q.alecWaitDist);
+                K.p1Held0 = 2;
+            }
+            if (K.p1Held0 != 2 && K.t < 40 * TPS) return;
+            if (K.p1Held0 != 2) issue("finp1: GM-25: companion check incomplete after 40 s (kills %d of 2, lines %d, state %d, wait dist %.1f)", q.bKills - bk0, q.bLines, q.bState, q.alecWaitDist);
+            if (facend_phase() != FACEND_PHASE_WAIT_DECODER) issue("finp1: GM-25: machine %s after the companion check, want WAIT_DECODER", facend_phase_name(facend_phase()));
+        }
         lg("finp1: leg 1 done (machine %s, roles %d, hatch %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held(), facend_hatch_state());
         set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
@@ -2446,6 +2479,9 @@ static void finp3Cases(FacendP2Info *r)
             lg("bomb: leg %d: armed %d active %d, bomb case %d ammo %d (given %d), tanks %d, gate now %d, marker %d", K.p2Leg + 1, b.armed, b.active, b.haveBomb, b.ammo, b.gaveBomb, b.tanksStart, facend_bomb_place_gate(), b.markerOn);
             if (!b.armed || !b.active || !b.haveBomb || b.ammo < 1) issue("bomb: the finale bomb is not ready (armed %d active %d case %d ammo %d)", b.armed, b.active, b.haveBomb, b.ammo);
             if (b.markerOn && o.stage < P3S_BROKEN) issue("bomb: the green marker is on before the glass");
+            /* GM-25 (Rudi t917u): all ten tanks (2 rows of 5) stand in the bottling room on 007 too */
+            lg("bomb: GM-25 tanks: %d live at the start, %d with a stand tile attached to their bound pad", b.tanksStart, b.tanksForced);
+            if (b.tanksStart != 10) issue("bomb: GM-25: %d gas tanks in the bottling room, want all 10 (2 x 5)", b.tanksStart);
         }
         if (K.finp4 && K.t == 1) {   /* 4.1: shut and locked since ark_finale */
             FacendP4Info i4; FacendEscInfo te; DoorRecord *d0 = (DoorRecord *)facend_p4_exit(0), *d1 = (DoorRecord *)facend_p4_exit(1);
@@ -2491,7 +2527,30 @@ static void finp3Cases(FacendP2Info *r)
                 if (!r->prestaged) issue("finp3: the glass squad was not pre-staged at the plug");
                 if (k2 > 12 * TPS) issue("finp3: %.2f s from the second room-65 kill to Fire!, want <= 12 s", k2 / 60.0f);
                 if (cf > 4 * TPS) issue("finp3: %.2f s from Alec's cover to Fire!, want <= 4 s", cf / 60.0f);
-            } if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
+            } if (K.p2Leg != 2 && o.squadSpawned < PORT_ARK_FE_N_GLASS) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned);
+            if (K.p2Leg == 0) {   /* GM-25 (Rudi t913u / t914u): one straight, even line at the glass, all facing it */
+                extern s32 portArkFacendGlassLine(f32 *cx, f32 *cz, f32 *tx, f32 *tz, f32 *ix, f32 *iz, f32 *sp, f32 *in);
+                f32 cx, cz, tx, tz, ix, iz, sp, in, sc_ = get_room_data_float2(), dMax = 0, alongV[PORT_ARK_FE_N_GLASS], gapMin = 1e9f, gapMax = 0;
+                s32 i, n = 0, faced = 0, a2, b2;
+                if (!portArkFacendGlassLine(&cx, &cz, &tx, &tz, &ix, &iz, &sp, &in)) issue("finp3: GM-25: no straight glass line laid out");
+                else {
+                    for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
+                        ChrRecord *c = portArkFacendGlassChr(i); f32 x, z, d;
+                        if (!c || !c->prop || !facend_chr_live(c)) continue;
+                        x = c->prop->pos.x / sc_ - cx; z = c->prop->pos.z / sc_ - cz;
+                        d = fabsf(x * ix + z * iz - in); if (d > dMax) dMax = d;
+                        alongV[n++] = x * tx + z * tz;
+                        faced += portArkFacendGlassFacing(i) != 0;
+                    }
+                    for (a2 = 0; a2 < n; a2++) for (b2 = a2 + 1; b2 < n; b2++) if (alongV[b2] < alongV[a2]) { f32 t = alongV[a2]; alongV[a2] = alongV[b2]; alongV[b2] = t; }
+                    for (a2 = 1; a2 < n; a2++) { f32 g = alongV[a2] - alongV[a2 - 1]; if (g < gapMin) gapMin = g; if (g > gapMax) gapMax = g; }
+                    lg("finp3: GM-25 glass line: %d men, off the line max %.1f auth, spacing %.1f..%.1f (want %.0f), %d facing the glass, %.0f auth inside the panes", n, dMax, n > 1 ? gapMin : 0.0f, gapMax, sp, faced, in);
+                    if (n < PORT_ARK_FE_N_GLASS - 1) issue("finp3: GM-25: only %d of %d men in the glass line", n, PORT_ARK_FE_N_GLASS - 1);
+                    if (dMax > 3.0f) issue("finp3: GM-25: a man stands %.1f auth off the straight line at the glass", dMax);
+                    if (n > 1 && (gapMin < sp - 4.0f || gapMax > sp + 4.0f)) issue("finp3: GM-25: uneven spacing in the line (%.1f..%.1f, want %.0f)", gapMin, gapMax, sp);
+                    if (faced < n) issue("finp3: GM-25: %d of %d men not facing the glass at Fire!", n - faced, n);
+                }
+            } }
         if (K.p2Leg != 0 && !K.bkEarly && o.stage < P3S_BROKEN) { K.bkEarly = 2; if (facend_bomb_place_gate()) issue("bomb: the gate allows the bomb before the glass"); }
         if (o.stage >= P3S_BROKEN) {
             if (K.bkEarly == 1) { K.bkEarly = 3; K.bkS = 0; g_PortTrainFire = 0; lg("bomb: the glass broke during the early press"); }
@@ -2537,6 +2596,9 @@ static void finp3Cases(FacendP2Info *r)
                 if (o.jumpStuck) issue("finp3: %d stuck / recovered jump(s)", o.jumpStuck);
                 if (o.alecKills > FACEND_P3_ALEC_KILLS) issue("finp3: Alec killed %d jumpers, want at most %d", o.alecKills, FACEND_P3_ALEC_KILLS);
                 if (o.alecRoundsPreCross) issue("finp3: Alec fired before a jumper was across (plant path)");
+                lg("finp3: GM-25 jump (plant path): %d jumpers of %d glass men, %d lined up below so far, %d round(s) fired from the line", o.jumpers, PORT_ARK_FE_N_GLASS - 1, o.lined, o.lineFired);
+                if (o.jumpers != PORT_ARK_FE_N_GLASS - 1) issue("finp3: GM-25: %d jumpers, want all %d glass men", o.jumpers, PORT_ARK_FE_N_GLASS - 1);
+                if (o.lineFired) issue("finp3: GM-25: the lined-up jumpers fired %d time(s), want none", o.lineFired);
                 if (!o.line) issue("finp3: Alec's glass line was not shown");
             } else if (K.p2Leg == 0) {
                 if (o.jumpers != FACEND_P3_JUMPERS) issue("finp3: %d jumpers, want %d", o.jumpers, FACEND_P3_JUMPERS);
@@ -2550,6 +2612,11 @@ static void finp3Cases(FacendP2Info *r)
                 lg("finp3: handoff by %s (Alec kills %d)", K.bkPlantK ? "the bomb plant" : "Alec's kills", o.alecKills);
                 if (o.alecHitN < FACEND_P3_ALEC_KILLS * 2) issue("finp3: a one-shot kill (%d hits for %d kills)", o.alecHitN, o.alecKills);
                 if (o.squadLive < 1) issue("finp3: Alec / the flow killed every soldier (want some left)");
+                /* GM-25 (Rudi t918u): ALL the glass men jump, line up below and hold (no fire) */
+                lg("finp3: GM-25 jump: %d jumpers of %d glass men, %d lined up below, %d round(s) fired from the line", o.jumpers, PORT_ARK_FE_N_GLASS - 1, o.lined, o.lineFired);
+                if (o.jumpers != PORT_ARK_FE_N_GLASS - 1) issue("finp3: GM-25: %d jumpers, want all %d glass men", o.jumpers, PORT_ARK_FE_N_GLASS - 1);
+                if (o.lined != o.jumpLanded) issue("finp3: GM-25: %d of %d landed jumpers in the line", o.lined, o.jumpLanded);
+                if (o.lineFired) issue("finp3: GM-25: the lined-up jumpers fired %d time(s), want none", o.lineFired);
                 if (!o.line) issue("finp3: Alec's glass line was not shown");
             }
             if (!o.handoff || o.handoffRefused) issue("finp3: no handoff to package 4 (handoff %d refused %d)", o.handoff, o.handoffRefused);
@@ -2774,6 +2841,14 @@ static void finp4Cases(void)
                 if (i.hostageT < 1400) issue("finp4: the countdown ran only %d ticks", i.hostageT);
                 if (K.bkPress < 4) issue("bomb: the 3:00 switch test did not finish (step %d)", K.bkPress);
                 if (!K.p4MusOk) issue("finp4: no Facility X during the countdown (music phase %d, was %d)", portArkMusicPhase(), K.p4Mus0);
+                /* GM-25 (Rudi t918u / t919u): Ourumov in the middle aims at Alec; Alec gives up, walks to him and kneels */
+                lg("finp4: GM-25 surrender: Ourumov %s at %.1f %.1f, Alec state %d (3 = kneeling) at hostage t %d, %.1f from Ourumov (kneel spot %.1f %.1f), assists %d, spawns before the blast %d",
+                   i.ouruMid ? "in the middle" : "NOT in the middle", i.ouruX, i.ouruZ, i.surSt, i.kneelT, i.alecToOuru, i.kneelX, i.kneelZ, i.surAssist, i.spawnBeforeBlast);
+                if (!i.ouruMid) issue("finp4: GM-25: Ourumov's spot is not the middle in front of the line");
+                if (i.surSt < 3) issue("finp4: GM-25: Alec did not kneel in front of Ourumov (state %d)", i.surSt);
+                else if (i.kneelT > 900) issue("finp4: GM-25: Alec knelt only %d ticks into the countdown, want within 15 s", i.kneelT);
+                if (i.surAssist) issue("finp4: GM-25: Alec's surrender walk needed %d assist(s)", i.surAssist);
+                if (i.spawnBeforeBlast) issue("finp4: GM-25: %d reinforcement(s) spawned before the decoder door blew", i.spawnBeforeBlast);
             } else {
                 if (!i.execEarly || i.ouruHitsHostage < 1) issue("finp4: What-If: Bond's countdown hit did not bring the execution (early %d, hits %d)", i.execEarly, i.ouruHitsHostage);
                 if (i.hostageT > 3 * TPS + 30) issue("finp4: What-If: the execution came %d ticks after Bond's hit", i.hostageT - 3 * TPS);
@@ -3406,7 +3481,14 @@ static void finp2Spec(void)
         {   s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
             if (!K.p2BeatOk && mst == 4) { K.p2BeatOk = 1; lg("finp2 music: beat running %.2f s after the alarm", (K.total - K.p2SealT) / 60.0f); }
             if (portArkMusicPhase() >= 2) issue("finp2 music: Facility X before the hostage moment"); }
-        if (r.stage == 6 && !K.p2Mark[7]) p2Mark(7, "Alec U-turn on the landing");
+        if (r.stage == 6 && !K.p2Mark[7]) {
+            p2Mark(7, "Alec U-turn on the landing");
+            /* GM-25 (Rudi t915u): after the plug he is straight off - no stand / twitch on the plate before the run */
+            lg("finp2: GM-25 decoder run-off: off the plate %d ticks after the sprint order, heading snaps %d (max %.2f rad/tick), action changes %d", r.runStall, r.decYawSnaps, r.decYawMax, r.decActChg);
+            if (r.runStall < 0 || r.runStall > 20) issue("finp2: GM-25: Alec took %d ticks to get off the plate after the plug, want <= 20 (no glitch)", r.runStall);
+            if (r.decYawSnaps) issue("finp2: GM-25: %d heading snap(s) between the plug and flight 2 (max %.2f rad/tick)", r.decYawSnaps, r.decYawMax);
+            if (r.decActChg > 8) issue("finp2: GM-25: %d action changes between the plug and flight 2, want a clean run (<= 8)", r.decActChg);
+        }
         if (r.stage == 8 && !K.p2Mark[8]) { p2Mark(8, "Alec on the bottling floor, sprinting south"); }
         if (!K.p2TalkDone && (r.talkN >= FACEND_P2_TALK_N || K.total - K.p2SealT > 6 * TPS)) p2TalkCheck(&r, 1);
         if (K.p2Leg == 0 && r.stage >= 7 && r.stage <= 8 && !K.p2Shots && !shotBusy()) { K.p2Shots = 1; shot("finp2_alec_sprint"); lg("finp2: sprint shot: Alec %.1f %.1f %.1f room %d", r.alecX, r.alecY, r.alecZ, r.alecRoom); }
@@ -3460,6 +3542,11 @@ static void finp2Spec(void)
                 if (r.alecRounds != 2 || r.extraRounds || r.strayRounds) issue("finp2: Alec fired %d round(s) in the ambush (extra %d, stray %d), want 2", r.alecRounds, r.extraRounds, r.strayRounds);
                 if (r.forced[0] + r.forced[1] > 0) issue("finp2: %d forced kill(s) (no round fired in time)", r.forced[0] + r.forced[1]);
                 if (r.killOrder[0] != FACEND_R65_FIRST_GUARD || r.killOrder[1] != 1 - FACEND_R65_FIRST_GUARD) issue("finp2: kill order guard %d then %d, want the railing guard (2) then the stairs guard (1)", r.killOrder[0] + 1, r.killOrder[1] + 1);
+                /* GM-25 (Rudi t916u): the gallery kills flow - no kneel, no heading snap, no run between the kills */
+                lg("finp2: GM-25 gallery motion: heading snaps %d (max %.2f rad/tick), kneel ticks %d, action changes %d, runs %d", r.monYawSnaps, r.monYawMax, r.monKneel, r.monActChg, r.monRuns);
+                if (r.monKneel) issue("finp2: GM-25: Alec knelt %d tick(s) in the gallery fight, want standing shots", r.monKneel);
+                if (r.monYawSnaps) issue("finp2: GM-25: %d heading snap(s) (> %.2f rad in one tick, max %.2f) in the gallery fight, want smooth turns", r.monYawSnaps, FACEND_P2_SNAP, r.monYawMax);
+                if (r.monActChg > 12) issue("finp2: GM-25: %d action changes in the gallery fight, want a smooth flow (<= 12)", r.monActChg);
             } else {
                 if (r.killer[0] != 2 || r.killer[1] != 2) issue("finp2: What-If: killers %d %d, want Bond (2) for both", r.killer[0], r.killer[1]);
                 if (!r.line) issue("finp2: What-If: Alec's line for Bond's kills was not shown");
@@ -3492,6 +3579,8 @@ static void finp2Spec(void)
             lg("finp2: KF7 pickup: done %d at %.1f %.1f, %d prop(s) taken, assists %d, Alec's gun %s", r.pickup, r.pickX, r.pickZ, r.pickCollected, r.pickAssist, facend_gun_name(r.alecGun));
             if (r.g2Num >= 0 && !r.pickup) issue("finp2: Alec did not pick up guard 2's KF7");
             if (K.p2Leg == 0 && r.pickAssist) issue("finp2: the KF7 pickup needed %d assist(s) (glide / placed), want a clean run to the body", r.pickAssist);
+            lg("finp2: GM-25 KF7: gun seen %d at %.1f %.1f (retargets %d), Alec's feet %.1f auth from it at the pickup", r.gunSeen, r.gunX, r.gunZ, r.gunRetarget, r.pickGunDist);
+            if (r.g2Num >= 0 && r.pickup && (!r.gunSeen || r.pickGunDist < 0.0f || r.pickGunDist > FACEND_P2_GUN_STAND + 3.0f)) issue("finp2: GM-25: Alec picked up the KF7 %.1f auth from it (seen %d), want right at it (<= %.0f)", r.pickGunDist, r.gunSeen, FACEND_P2_GUN_STAND + 3.0f);
             if (r.kill2GT > 0 && r.coverGT > 0) lg("finp2: GM-18 timing: second kill -> cover %d ticks (%.2f s), ambush tick %d, prestaged %d", r.coverGT - r.kill2GT, (r.coverGT - r.kill2GT) / 60.0f, r.coverT, r.prestaged);
             if (r.alecGun != FACEND_GUN_KF7) issue("finp2: Alec holds %s in cover, want the KF7 Soviet", facend_gun_name(r.alecGun));
             if (r.g2Num >= 0 && r.pickCollected < 1) issue("finp2: guard 2's KF7 was not collected (a second gun stays on the floor)");

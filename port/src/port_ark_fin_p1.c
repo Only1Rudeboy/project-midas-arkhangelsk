@@ -59,6 +59,7 @@ extern ModelAnimation *objecthandlerGetModelAnim(Model *model);
 extern s32 plot_course_for_actor(ChrRecord *self, coord3d *arg1, StandTile *stan, SPEED speed);
 extern void chrStopFiring(ChrRecord *self);
 extern f32 portArkFacendDoorOpenPos(void);
+extern s32 g_GlobalTimer;
 
 #define P1 "ark: facend: p1"
 #define TPS 60
@@ -91,6 +92,8 @@ static struct {
     s32 kneelTicks, standShots, reactTicks, runOffTicks, shotAt, ranOff, shootT;   /* GM-21: lab shot from the stand */
     s32 engN, engT, engAt[2], beatPending, engShown[2];                     /* GM-21: "For England" */
     DoorRecord *door6162;
+    /* GM-25 (Rudi t914u): Alec as Bond's companion while he waits for him (like Natalya in Jungle) */
+    ChrRecord *bT; s16 bNum; s32 bState, bEngT, bScanT, bLineT, bLines, bLineIdx, bEngages, bKills, bForced, bRounds, bHits, bFollowT, bFollows, bRepath, bLastKillT, bTgtHits;
 } Q;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
@@ -114,6 +117,18 @@ static void faceXZ(ChrRecord *c, f32 x, f32 z)
     if (!c || !c->model) return;
     authOf(c, &ax, &ay, &az);
     if ((x - ax) * (x - ax) + (z - az) * (z - az) > 1e-4f) setsubroty(c->model, atan2f(x - ax, z - az));
+}
+/* GM-25: a smooth turn toward (x, z), at most maxStep rad per call (no snap) */
+static void turnTo(ChrRecord *c, f32 x, f32 z, f32 maxStep)
+{
+    f32 ax, ay, az, h, want, e;
+    if (!c || !c->model || !c->prop) return;
+    authOf(c, &ax, &ay, &az);
+    if ((x - ax) * (x - ax) + (z - az) * (z - az) < 1e-4f) return;
+    h = getsubroty(c->model); want = atan2f(x - ax, z - az);
+    e = want - h; while (e > 3.14159265f) e -= 6.2831853f; while (e < -3.14159265f) e += 6.2831853f;
+    if (e > maxStep) e = maxStep; else if (e < -maxStep) e = -maxStep;
+    setsubroty(c->model, h + e);
 }
 static StandTile *tileAt(f32 x, f32 yAuth, f32 z, f32 *fyWorld)
 {
@@ -565,6 +580,152 @@ void facend_p1_tick_lab(s32 dt)
     }
 }
 
+
+/* ------------------------------------------------------------------ GM-25: Alec the companion (Rudi t914u) */
+/* While Alec is with Bond before the bottling room (running back to / waiting at the decoder door), he acts like
+ * Natalya in Jungle: a hostile guard Bond brought along (or one still around) with an open line of fire to Alec is
+ * engaged at once from the stand (one-handed PP7, real rounds, most of them straight at the guard), with a short
+ * English line (debounced, never spammed); when Bond walks off through the lab wing, Alec follows him (leashed to
+ * the upper floor near the decoder door) and goes back to the door when Bond does. Finale roles are never targets. */
+extern s32 portArkAlecLine(ChrRecord *self, ChrRecord *t);
+static const char *const kBuddyLine[FACEND_BUDDY_NLINES] = { FACEND_LINE_BUDDY_A, FACEND_LINE_BUDDY_B, FACEND_LINE_BUDDY_C };
+static s32 buddyRole(ChrRecord *c)
+{
+    s32 r;
+    for (r = 0; r < FACEND_ROLE_COUNT; r++) if (facend_role_chr((FacendRole)r) == c) return 1;
+    return 0;
+}
+static s32 buddyFoeWhy(ChrRecord *a, ChrRecord *t);
+static s32 buddyFoe(ChrRecord *a, ChrRecord *t)
+{
+    s32 w = buddyFoeWhy(a, t);
+    if (t && (t->chrnum & 0xF8) == 0xE8 && t->model && getenv("GE_P1BUDDYDBG")) { static s32 last; if (g_GlobalTimer - last > 30) { last = g_GlobalTimer; printf(P1 ": dbg buddy foe chr 0x%x: %d\n", (u32)(u16)t->chrnum, w); } }
+    return w == 0;
+}
+static s32 buddyFoeWhy(ChrRecord *a, ChrRecord *t)
+{
+    f32 s = sc(), dx, dy, dz;
+    if (!t || t == a || !t->model || !t->prop || !t->prop->stan || chrIsDead(t)) return 1;
+    if (t->actiontype == ACT_DIE || t->actiontype == ACT_DEAD || t->actiontype == ACT_PREARGH || t->actiontype == ACT_SURRENDER) return 2;
+    if (t->hidden & CHRHIDDEN_REMOVE) return 3;
+    if (t->chrflags & (CHRFLAG_INVINCIBLE | CHRFLAG_COUNT_DEATH_AS_CIVILIAN | CHRFLAG_HIDDEN)) return 4;
+    if (!chrGetEquippedWeaponProp(t, GUNRIGHT) && !chrGetEquippedWeaponProp(t, GUNLEFT)) return 5;   /* armed: a guard, never a scientist */
+    if (buddyRole(t)) return 6;
+    dx = (t->prop->pos.x - a->prop->pos.x) / s; dy = (t->prop->pos.y - a->prop->pos.y) / s; dz = (t->prop->pos.z - a->prop->pos.z) / s;
+    if (fabsf(dy) > FACEND_BUDDY_DY || dx * dx + dz * dz > FACEND_BUDDY_RANGE * FACEND_BUDDY_RANGE) return 7;
+    return portArkAlecLine(a, t) ? 0 : 99;
+}
+static ChrRecord *buddyPick(ChrRecord *a)
+{
+    s32 i; ChrRecord *best = NULL; f32 bd = 1e30f;
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *t = &g_ChrSlots[i]; f32 dx, dz, d;
+        if (!buddyFoe(a, t)) continue;
+        dx = t->prop->pos.x - a->prop->pos.x; dz = t->prop->pos.z - a->prop->pos.z; d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = t; }
+    }
+    return best;
+}
+static s32 buddyTargetLive(void) { return Q.bT && Q.bT->chrnum == Q.bNum && Q.bT->model && Q.bT->prop && !chrIsDead(Q.bT) && Q.bT->actiontype != ACT_DIE && Q.bT->actiontype != ACT_DEAD && Q.bT->actiontype != ACT_PREARGH; }
+/* port_ark_alec.c portArkAlecShot: one of Alec's real rounds while he engages - straight at the guard's chest, except
+ * every FACEND_BUDDY_MISS_EVERY-th (it flies the stock way, a near miss) */
+PropRecord *facend_p1_buddy_round(ChrRecord *self, f32 *from, f32 *dir)
+{
+    f32 d[3], l, s = sc();
+    if (!Q.armed || Q.bState != 1 || !self || self != alecC() || !from || !dir || !buddyTargetLive()) return NULL;
+    if (facend_phase() != FACEND_PHASE_WAIT_DECODER) return NULL;
+    Q.bRounds++;
+    if (Q.bRounds % FACEND_BUDDY_MISS_EVERY == 0) return NULL;
+    d[0] = Q.bT->prop->pos.x - from[0]; d[1] = (Q.bT->prop->pos.y + 8.0f * s) - from[1]; d[2] = Q.bT->prop->pos.z - from[2];
+    l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (!(l > 1.0f)) return NULL;
+    dir[0] = d[0] / l; dir[1] = d[1] / l; dir[2] = d[2] / l;
+    Q.bHits++;
+    if (++Q.bTgtHits >= 2 && Q.bT->damage < Q.bT->maxdamage - 0.05f) {   /* his 2nd straight round on this guard is the kill (the stock 007 chr-on-chr damage would take ages) */
+        Q.bT->chrflags &= ~CHRFLAG_INVINCIBLE;
+        Q.bT->damage = Q.bT->maxdamage - 0.05f;
+    }
+    return Q.bT->prop;
+}
+static void buddyLine(void)
+{
+    extern s32 g_GlobalTimer;
+    if (Q.bLines && g_GlobalTimer - Q.bLineT < FACEND_BUDDY_LINE_GAP) return;
+    topLine(kBuddyLine[Q.bLineIdx % FACEND_BUDDY_NLINES]);
+    printf(P1 ": buddy line %d (t %d): %s", Q.bLines + 1, g_GlobalTimer, kBuddyLine[Q.bLineIdx % FACEND_BUDDY_NLINES]);
+    Q.bLineIdx++; Q.bLines++; Q.bLineT = g_GlobalTimer;
+}
+/* 1 = the companion drives Alec this tick (the wait logic stands aside) */
+static s32 buddyTick(ChrRecord *a, s32 dt)
+{
+    extern s32 g_GlobalTimer;
+    f32 s = sc(), bx, bz, by, ax, ay, az, bw;
+    if (!a || !a->prop || !g_CurrentPlayer || !g_CurrentPlayer->prop) return 0;
+    if (Q.bState == 1) {   /* engaging */
+        Q.bEngT += dt;
+        if (!buddyTargetLive()) {
+            Q.bKills++; Q.bLastKillT = g_GlobalTimer;
+            printf(P1 ": buddy: Alec's target chr 0x%x is down after %d ticks (rounds %d, straight %d)\n", (u32)(u16)Q.bNum, Q.bEngT, Q.bRounds, Q.bHits);
+            Q.bT = NULL; Q.bState = 0; Q.bScanT = 0;
+            chrStopFiring(a);
+            return 1;
+        }
+        if (Q.bEngT > FACEND_BUDDY_FORCE_T) {   /* never a stand-off: the kill comes (logged) */
+            coord3d dir;
+            dir.x = Q.bT->prop->pos.x - a->prop->pos.x; dir.y = 0.0f; dir.z = Q.bT->prop->pos.z - a->prop->pos.z;
+            Q.bForced++;
+            printf(P1 ": buddy: no kill on chr 0x%x in %d ticks - forced\n", (u32)(u16)Q.bNum, Q.bEngT);
+            Q.bT->chrflags &= ~CHRFLAG_INVINCIBLE;
+            if (Q.bT->maxdamage < 1.0f) Q.bT->maxdamage = 4.0f;
+            Q.bT->damage = Q.bT->maxdamage;
+            handles_shot_actors(Q.bT, HIT_CHEST, &dir, ITEM_WPPKSIL, 0);
+            Q.bEngT = 0;
+            return 1;
+        }
+        if (Q.bEngT % 20 < dt && !portArkAlecLine(a, Q.bT)) {   /* lost the line (he ran round a corner): pick again */
+            ChrRecord *n = buddyPick(a);
+            if (n && n != Q.bT) { Q.bT = n; Q.bNum = n->chrnum; Q.bTgtHits = 0; printf(P1 ": buddy: retarget chr 0x%x\n", (u32)(u16)n->chrnum); }
+        }
+        standFire(a, Q.bT);
+        return 1;
+    }
+    if ((Q.bScanT += dt) >= FACEND_BUDDY_SCAN || Q.bState == 2) {
+        ChrRecord *t;
+        Q.bScanT = 0;
+        if ((t = buddyPick(a))) {
+            f32 dx = (t->prop->pos.x - a->prop->pos.x) / s, dz = (t->prop->pos.z - a->prop->pos.z) / s;
+            Q.bT = t; Q.bNum = t->chrnum; Q.bState = 1; Q.bEngT = 0; Q.bEngages++; Q.bTgtHits = 0;
+            a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS;
+            printf(P1 ": buddy: Alec engages chr 0x%x (%.0f auth off, room %d) - like Natalya in Jungle\n", (u32)(u16)t->chrnum, sqrtf(dx * dx + dz * dz), t->prop->stan ? (s32)t->prop->stan->room : -1);
+            buddyLine();
+            standFire(a, t);
+            return 1;
+        }
+    }
+    /* following: Bond off through the lab wing (same storey, leashed to the decoder door) */
+    authOf(a, &ax, &ay, &az);
+    bx = g_CurrentPlayer->prop->pos.x / s; by = g_CurrentPlayer->prop->pos.y / s; bz = g_CurrentPlayer->prop->pos.z / s;
+    bw = sqrtf((bx - P1_WAIT_X) * (bx - P1_WAIT_X) + (bz - P1_WAIT_Z) * (bz - P1_WAIT_Z));
+    if (fabsf(by - ay) > FACEND_BUDDY_DY || bw > FACEND_BUDDY_LEASH) { if (Q.bState == 2) { Q.bState = 0; printf(P1 ": buddy: Bond out of reach (%.0f from the door) - Alec goes back to the door\n", bw); } return 0; }
+    if (Q.bState != 2 && bw > FACEND_BUDDY_FOLLOW_ON) { Q.bState = 2; Q.bFollows++; Q.bRepath = 1000; printf(P1 ": buddy: Bond walks off (%.0f from the door) - Alec follows him\n", bw); }
+    if (Q.bState == 2 && bw < FACEND_BUDDY_FOLLOW_OFF) { Q.bState = 0; printf(P1 ": buddy: Bond is back at the door - Alec too\n"); return 0; }
+    if (Q.bState != 2) return 0;
+    Q.bFollowT += dt;
+    {   f32 dB = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+        if (dB > FACEND_BUDDY_KEEP + 25.0f) {
+            if ((a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS) || (Q.bRepath += dt) > 45) {
+                f32 tx = bx + (ax - bx) / dB * FACEND_BUDDY_KEEP, tz = bz + (az - bz) / dB * FACEND_BUDDY_KEEP;
+                Q.bRepath = 0;
+                if (!runTo(a, tx, tz, dB > 160.0f ? SPEED_RUN : SPEED_WALK)) runTo(a, bx, bz, SPEED_RUN);
+            }
+        } else if (dB < FACEND_BUDDY_KEEP + 5.0f) {
+            if (a->actiontype == ACT_GOPOS || a->actiontype == ACT_RUNPOS) standStill(a);
+            if (a->actiontype == ACT_STAND) turnTo(a, bx, bz, 0.15f);
+        }
+    }
+    return 1;
+}
+
 /* ------------------------------------------------------------------ waiting at the decoder door */
 void facend_p1_enter_wait(void)
 {
@@ -590,8 +751,10 @@ void facend_p1_tick_wait(s32 dt)
     if (Q.stage == AL_HANDED) { facend_p2_wait_tick(a, dt); return; }
     if (facend_p2_wait_tick(a, dt)) {   /* Bond opened the decoder door: package 2 takes Alec in (FINALE_SPEC 2.1) */
         if (Q.stage != AL_HANDED) { Q.handedBack = 1; stage(AL_HANDED, "decoder door open: package 2 drives Alec"); }
+        if (Q.bState == 1) { chrStopFiring(a); Q.bState = 0; Q.bT = NULL; }
         return;
     }
+    if (buddyTick(a, dt)) return;   /* GM-25 (t914u): the companion - engage / follow */
     switch (Q.stage) {
     case AL_RUN_WAIT:
         if (distTo(a, P1_WAIT_X, P1_WAIT_Z) < 8.0f) { standStill(a); Q.waitReached = 1; stage(AL_WAIT, "at the decoder door"); break; }
@@ -600,7 +763,7 @@ void facend_p1_tick_wait(s32 dt)
         break;
     case AL_WAIT:
         Q.waitTicks += dt;
-        if (g_CurrentPlayer && g_CurrentPlayer->prop) { f32 s = sc(); faceXZ(a, g_CurrentPlayer->prop->pos.x / s, g_CurrentPlayer->prop->pos.z / s); }
+        if (g_CurrentPlayer && g_CurrentPlayer->prop && a->actiontype == ACT_STAND) { f32 s = sc(); turnTo(a, g_CurrentPlayer->prop->pos.x / s, g_CurrentPlayer->prop->pos.z / s, 0.12f); }
         if (Q.waitTicks % 60 < dt) printf(P1 ": wait t %d: alec act %d at %.1f %.1f, %.1f from the spot\n", Q.waitTicks, a->actiontype, a->prop->pos.x / sc(), a->prop->pos.z / sc(), distTo(a, P1_WAIT_X, P1_WAIT_Z));
         if (distTo(a, P1_WAIT_X, P1_WAIT_Z) > 10.0f) {   /* pushed / drifted off the door: back to it */
             printf(P1 ": Alec %.1f off the wait spot (act %d) - back to it\n", distTo(a, P1_WAIT_X, P1_WAIT_Z), a->actiontype);
@@ -615,6 +778,61 @@ void facend_p1_tick_wait(s32 dt)
 }
 
 /* ------------------------------------------------------------------ test / info */
+/* GM-25 test: a hostile soldier comes toward Alec at the decoder door (spawned on a lab pad, put on open floor with an
+ * open line to Alec, fighting Bond like a guard Bond brought along) */
+static const u8 kP1Foe[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target(FE_T(TARGET_BOND), 0, 0x02)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x00)
+    label(0x12)
+    goto_first(0x02)
+    ai_list_end
+};
+extern ChrRecord *portArkFacendSpawnSoldier(s32 body, s32 chrnum);
+s32 facend_p1_test_buddy_lure(s32 k)
+{
+    /* a ring search around Alec (60..240 auth, 16 directions): the first open floor spot at his height with a clear
+     * line to him - the guard "lured" there by the player's noise */
+    ChrRecord *a = alecC(), *c = NULL;
+    f32 ax, ay, az, r;
+    s32 d, tries = 0, skip, i;
+    static s32 s_next[8];   /* a re-lure (Alec found no line to the last spot) takes the next candidate spot */
+    if (!a) return 0;
+    for (i = 0; i < g_NumChrSlots; i++) if (g_ChrSlots[i].model && g_ChrSlots[i].chrnum == 0xE8 + (k & 7) && !chrIsDead(&g_ChrSlots[i])) { c = &g_ChrSlots[i]; break; }
+    if (c) s_next[k & 7]++; else s_next[k & 7] = 0;
+    skip = s_next[k & 7];
+    if (!c && !(c = portArkFacendSpawnSoldier(BODY_Russian_Soldier, 0xE8 + (k & 7)))) { printf(P1 ": TEST: buddy lure %d: no soldier spawned\n", k); return 0; }
+    authOf(a, &ax, &ay, &az);
+    for (r = 50.0f + 20.0f * (f32)(k & 1); r <= 240.0f; r += 25.0f)
+        for (d = 0; d < 16; d++) {
+            f32 th = (f32)((d * 7 + k * 3) % 16) * 0.3926991f, x = ax + sinf(th) * r, z = az + cosf(th) * r, dy;
+            s32 pl, ln;
+            pl = placeChr(c, x, ay - 22.0f, z);
+            tries++;
+            if (!pl) continue;
+            dy = c->prop->pos.y / sc() - ay;
+            ln = fabsf(dy) <= 30.0f ? portArkAlecLine(a, c) : 0;
+            if (tries <= 4) printf(P1 ": TEST: buddy lure %d try %.1f %.1f r %.0f: room %d dy %.1f line %d\n", k, x, z, r, c->prop->stan ? (s32)c->prop->stan->room : -1, dy, ln);
+            /* the spawn-tick line test fails on a fresh chr (his room list fills on his first tick): his own room
+             * at Alec's height is enough - Alec's companion logic tests the real line from the next tick on */
+            if (!ln && !(fabsf(dy) <= 30.0f && c->prop->stan && a->prop->stan && c->prop->stan->room == a->prop->stan->room)) continue;
+            if (skip-- > 0) continue;
+            setAi(c, kP1Foe);
+            c->alertness = 255; c->seen_bond_time = g_GlobalTimer;
+            printf(P1 ": TEST: buddy lure %d: hostile soldier chr 0x%x at %.1f %.1f room %d, %.0f from Alec (%.1f %.1f room %d), %d tries\n", k, (u32)(u16)c->chrnum, x, z,
+                   c->prop->stan ? (s32)c->prop->stan->room : -1, r, ax, az, a->prop->stan ? (s32)a->prop->stan->room : -1, tries);
+            return c->chrnum;
+        }
+    printf(P1 ": TEST: buddy lure %d: no open spot near Alec (%d tries) - soldier left on his pad\n", k, tries);
+    setAi(c, kP1Foe);
+    return c->chrnum;
+}
+
 s32 facend_p1_test_bond_kills_scientist(void)
 {
     ChrRecord *sci = facend_role_chr(FACEND_ROLE_SCIENTIST);
@@ -636,6 +854,7 @@ void facend_p1_info(FacendP1Info *o)
     o->sciBound = facend_role_chr(FACEND_ROLE_SCIENTIST) != NULL; o->sciDead = Q.sciDeadLogged; o->sciByAlec = Q.sciByAlec; o->sciByOther = Q.sciByOther;
     o->beatLine = Q.beatLine; o->labAssist = Q.labAssist; o->labForced = Q.labForced; o->doorOpened = Q.doorOpened;
     o->waitReached = Q.waitReached; o->waitTicks = Q.waitTicks; o->handedBack = Q.handedBack;
+    o->bEngages = Q.bEngages; o->bKills = Q.bKills; o->bForced = Q.bForced; o->bLines = Q.bLines; o->bRounds = Q.bRounds; o->bHits = Q.bHits; o->bFollows = Q.bFollows; o->bFollowT = Q.bFollowT; o->bState = Q.bState;
     o->kneelTicks = Q.kneelTicks; o->standShots = Q.standShots; o->reactTicks = Q.shotAt ? Q.reactTicks : -1; o->runOffTicks = Q.ranOff ? Q.runOffTicks : -1;
     o->engN = Q.engN; o->engAt[0] = Q.engAt[0]; o->engAt[1] = Q.engAt[1]; o->beatPending = Q.beatPending;
     o->engShown[0] = Q.engShown[0]; o->engShown[1] = Q.engShown[1];

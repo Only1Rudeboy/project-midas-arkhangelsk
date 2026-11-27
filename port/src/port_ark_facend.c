@@ -1707,9 +1707,35 @@ static s32 s_settle[PORT_ARK_FE_N_GLASS];   /* 1 stepping onto the exact slot, 2
 static s32 s_assist[PORT_ARK_FE_N_GLASS];   /* walked straight in past a blocked lane */
 #define FE_GLASS_MIN 20.0f
 
+/* GM-25 (Rudi t913u): the squad stands in ONE straight, even line along the glass (panes 311 and 312), a short step
+ * inside the pane plane, all facing the glass square on; Ourumov a few steps behind the middle. The old two ranks were
+ * laid out on the pane-to-pad-159 axis, which runs at ~65 deg to the glass: the "ranks" were columns into the room. */
+static s32 s_lineOk;
+static f32 s_lnCx, s_lnCz, s_lnTx, s_lnTz, s_lnIx, s_lnIz, s_lnSp, s_lnIn, s_lnOx, s_lnOz;
+static void lineSlotAt(s32 i, f32 *x, f32 *z)
+{
+    f32 a;
+    if (i <= 0) { *x = s_lnOx; *z = s_lnOz; return; }
+    a = ((f32)(i - 1) - 0.5f * (f32)(PORT_ARK_FE_N_GLASS - 2)) * s_lnSp;
+    *x = s_lnCx + s_lnTx * a + s_lnIx * s_lnIn;
+    *z = s_lnCz + s_lnTz * a + s_lnIz * s_lnIn;
+}
+f32 portArkFacendGlassYaw(void)
+{
+    return s_lineOk ? atan2f(-s_lnIx, -s_lnIz) : atan2f(-s_layIx, -s_layIz);
+}
+s32 portArkFacendGlassLine(f32 *cx, f32 *cz, f32 *tx, f32 *tz, f32 *ix, f32 *iz, f32 *sp, f32 *in)
+{
+    if (!s_lineOk) return 0;
+    if (cx) *cx = s_lnCx; if (cz) *cz = s_lnCz; if (tx) *tx = s_lnTx; if (tz) *tz = s_lnTz;
+    if (ix) *ix = s_lnIx; if (iz) *iz = s_lnIz; if (sp) *sp = s_lnSp; if (in) *in = s_lnIn;
+    return 1;
+}
+
 static void slotAt(s32 i, f32 *x, f32 *z)
 {
     f32 across = 0, along = 0;
+    if (s_lineOk) { lineSlotAt(i, x, z); return; }
     glassSlot(i, s_laySp, s_layGap, s_layPull, &across, &along);
     across += s_laySide + s_nudgeAcross[i];
     along += s_nudgeAlong[i];
@@ -2088,6 +2114,54 @@ static void logDesks(void)
     }
 }
 
+static s32 lineSpotOk(f32 x, f32 z)
+{
+    return onGlassFloor(x, z, s_layY, s_layRoom, s_layFloor, NULL) && !furnitureAt(x, z, s_layFloor);
+}
+static void chooseGlassLine(void)
+{
+    ObjectRecord *b = paneAt(PORT_ARK_FE_GLASS_B), *c = paneAt(PORT_ARK_FE_GLASS_C);
+    f32 s = sc(), ax, az, bx, bz, l, in, sp, sh;
+    s32 i, ok = 0;
+    s_lineOk = 0;
+    if (!b || !b->prop || !c || !c->prop) { printf(FE ": GM-25 glass line: panes 311/312 missing - the old ranks\n"); return; }
+    /* the pane's drawn plane (runtime_pos, as the volley aims at it) - prop->pos sits 18 auth into the room */
+    if (b->runtime_pos.x != 0.0f || b->runtime_pos.z != 0.0f) { ax = b->runtime_pos.x / s; az = b->runtime_pos.z / s; } else { ax = b->prop->pos.x / s; az = b->prop->pos.z / s; }
+    if (c->runtime_pos.x != 0.0f || c->runtime_pos.z != 0.0f) { bx = c->runtime_pos.x / s; bz = c->runtime_pos.z / s; } else { bx = c->prop->pos.x / s; bz = c->prop->pos.z / s; }
+    l = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+    if (l < 1.0f) return;
+    s_lnTx = (bx - ax) / l; s_lnTz = (bz - az) / l;
+    s_lnIx = -s_lnTz; s_lnIz = s_lnTx;
+    if ((s_layPx - 0.5f * (ax + bx)) * s_lnIx + (s_layPz - 0.5f * (az + bz)) * s_lnIz < 0.0f) { s_lnIx = -s_lnIx; s_lnIz = -s_lnIz; }
+    for (in = PORT_ARK_FE_LINE_IN; in <= PORT_ARK_FE_LINE_IN + 30.0f && !ok; in += 2.0f) {
+        for (sp = PORT_ARK_FE_LINE_SP; sp >= 20.0f && !ok; sp -= 2.0f) {
+            s32 si;
+            for (si = 0; si <= 40 && !ok; si++) {   /* 0, +4, -4, +8, -8 ... along the glass */
+                sh = (f32)((si + 1) / 2) * 4.0f * ((si & 1) ? 1.0f : -1.0f);
+                s_lnCx = 0.5f * (ax + bx) + s_lnTx * sh; s_lnCz = 0.5f * (az + bz) + s_lnTz * sh;
+                s_lnSp = sp; s_lnIn = in;
+                ok = 1;
+                for (i = 1; i < PORT_ARK_FE_N_GLASS && ok; i++) { f32 x, z; lineSlotAt(i, &x, &z); if (!lineSpotOk(x, z)) ok = 0; }
+            }
+        }
+    }
+    if (!ok) { printf(FE ": GM-25 glass line: no clear strip along the glass - the old ranks\n"); return; }
+    {   /* Ourumov: behind the middle of the line, clear of the benches */
+        f32 d;
+        s32 got = 0, ki;
+        for (d = 30.0f; d <= 90.0f && !got; d += 4.0f)
+            for (ki = 0; ki <= 12 && !got; ki++) {
+                f32 k = (f32)((ki + 1) / 2) * 8.0f * ((ki & 1) ? 1.0f : -1.0f);
+                f32 x = s_lnCx + s_lnIx * (s_lnIn + d) + s_lnTx * k, z = s_lnCz + s_lnIz * (s_lnIn + d) + s_lnTz * k;
+                if (lineSpotOk(x, z)) { s_lnOx = x; s_lnOz = z; got = 1; }
+            }
+        if (!got) { f32 x, z; slotAt(0, &x, &z); s_lnOx = x; s_lnOz = z; }
+    }
+    s_lineOk = 1;
+    printf(FE ": GM-25 glass line: %d soldiers, spacing %.0f, %.0f auth inside the panes, centre %.1f %.1f (along %.3f %.3f, into the room %.3f %.3f), Ourumov %.1f %.1f, facing yaw %.2f\n",
+           PORT_ARK_FE_N_GLASS - 1, s_lnSp, s_lnIn, s_lnCx, s_lnCz, s_lnTx, s_lnTz, s_lnIx, s_lnIz, s_lnOx, s_lnOz, portArkFacendGlassYaw());
+}
+
 static void chooseGlassLayout(void)
 {
     static const f32 kSp[] = { 28.0f, 24.0f, 20.0f };
@@ -2105,6 +2179,7 @@ static void chooseGlassLayout(void)
     f32 s;
     if (s_layReady || !pd) return;
     s_layReady = 1;
+    s_lineOk = 0;
     s = sc();
     glassBasis(&s_layWx, &s_layWz, &s_layIx, &s_layIz, &s_layRx, &s_layRz, &s_layY);
     s_layPx = pd->pos.x / s;
@@ -2204,6 +2279,7 @@ static void chooseGlassLayout(void)
            s_layOk ? "fits" : "HARD ERROR", s_laySp, s_layGap, s_layPull, s_laySide, s_layRot,
            s_layNudge ? " nudge-dropped-forbidden" : "");
     printf(FE ": glass Ourumov spot across %.0f along %.0f\n", s_ouruAcross, s_ouruAlong);
+    chooseGlassLine();
     logDesks();
     for (n = 0; n < PORT_ARK_FE_N_GLASS; n++) logGlassSlot(n);
 }
@@ -2297,7 +2373,7 @@ static const char *kLabName[FE_N_LAB] = {
 };
 /* Soldiers first, Ourumov last, so he is not standing in the doorway. */
 static const s32 kSpawnOrder[PORT_ARK_FE_N_GLASS] = {
-    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0
+    1, 2, 3, 4, 5, 6, 7, 8, 0
 };
 static s32 s_entrySign; /* +1 if the squad enters from +across */
 
@@ -2428,8 +2504,8 @@ static void cueFire(void)
     for (i = 1; i < PORT_ARK_FE_N_GLASS; i++) {
         ChrRecord *c = S.glass[i];
         s32 slot = S.glassGoal[i] > 0 ? S.glassGoal[i] : i, k = glassPaneFor(c), pad;
-        const u8 *t = slot <= 6 ? kAiFireGlassK : kAiFireGlassS;
-        size_t n = slot <= 6 ? sizeof kAiFireGlassK : sizeof kAiFireGlassS;
+        const u8 *t = (slot <= 6 || s_lineOk) ? kAiFireGlassK : kAiFireGlassS;   /* GM-25: the whole line fires (the standing aim never does) */
+        size_t n = (slot <= 6 || s_lineOk) ? sizeof kAiFireGlassK : sizeof kAiFireGlassS;
         if (!c) continue;
         pad = (k >= 0 && S.pane[k]) ? (s32)S.pane[k]->pad : -1;
         if (pad < 0) { setAi(c, kAiFireBond); continue; }
@@ -3066,7 +3142,7 @@ static void marchGlass(s32 dt)
                 S.glassArr[i] = 1;
                 S.glassArrT[i] = S.marchT;
                 c->actiontype = ACT_STAND;
-                if (c->model) setsubroty(c->model, atan2f(-s_layIx, -s_layIz));
+                if (c->model) setsubroty(c->model, portArkFacendGlassYaw());
                 pinModel(c);
                 printf(FE ": tick %d glass chr %d arrived slot %d facing the panes, %.0f auth, %d ticks (%.2f s)\n",
                        S.absT, i, goal, dist, S.marchT, S.marchT / 60.0f);
@@ -3097,7 +3173,7 @@ static void marchGlass(s32 dt)
         }
         /* v0.3.3: close to his slot and pinned on a bench corner or a neighbour for 1.5 s:
          * walk him the last few steps straight in instead of sending him elsewhere. */
-        if (i != 0 && S.glassStuck[i] > 90 / q && dist < 60.0f && c->prop->stan && (s32)c->prop->stan->room == s_layRoom) {
+        if (i != 0 && S.glassStuck[i] > 90 / q && dist < (s_lineOk ? FE_ASSIST_RANGE : 60.0f) && c->prop->stan && (s32)c->prop->stan->room == s_layRoom) {   /* GM-25: in the glass room the line slot is straight ahead: walk in, no slot swapping */
             s_assist[i] = 1;
             S.glassStuck[i] = 0;
             printf(FE ": tick %d glass chr %d walked straight in to slot %d (%.0f auth, pinned close to it)\n",
@@ -3140,7 +3216,7 @@ static void facePanes(void)
     s32 i;
     if (!S.glassPlan) return;
     if (S.fireOn && S.fireTicks > 45) return;
-    yaw = atan2f(-s_layIx, -s_layIz);
+    yaw = portArkFacendGlassYaw();
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         ChrRecord *c = S.glass[i];
         if (!alive(c) || !S.glassArr[i] || !c->model) continue;
@@ -3209,7 +3285,7 @@ static void pinGlass(void)
         if (!alive(c) || !S.glassArr[i]) continue;
         if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_ATTACKWALK)
             c->actiontype = ACT_STAND;
-        if (c->model) setsubroty(c->model, atan2f(-s_layIx, -s_layIz));
+        if (c->model) setsubroty(c->model, portArkFacendGlassYaw());
         pinModel(c);
     }
 }
@@ -3643,7 +3719,7 @@ s32 portArkFacendGlassFacing(s32 i)
     if (i < 0 || i >= PORT_ARK_FE_N_GLASS) return 0;
     c = S.glass[i];
     if (!alive(c) || !c->model || !S.glassArr[i]) return 0;
-    want = atan2f(-s_layIx, -s_layIz);
+    want = portArkFacendGlassYaw();
     got = getsubroty(c->model);
     d = got - want;
     while (d > 3.14159265f) d -= 6.2831853f;

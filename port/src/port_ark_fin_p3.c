@@ -33,6 +33,7 @@ extern float fabsf(float);
 #include "port_ark_fin_p3.h"
 #include "port_ark_fin_clip.h"
 #include "port_ark_fin_bomb.h"
+#include "port_ark_fin_p4.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -56,7 +57,7 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
 static const u8 kP3Sleep[] = { label(0x00) ai_sleep goto_first(0x00) ai_list_end };
 /* the landed jumpers: kneel fire at Bond, then at Alec */
-static const u8 kP3Fight[] = {
+static const u8 kP3Fight[] __attribute__((unused)) = {
     label(0x00)
     guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_BOND), 0, 0x02)
     label(0x01)
@@ -80,7 +81,7 @@ static const u8 kP3Fight[] = {
 
 /* GM-19 (5.8): until the bomb is set the landed jumpers fight Alec only - Bond (in the rear, at the tank) is not
  * their target, and the gas tanks are protected (port_ark_fin_bomb.c) */
-static const u8 kP3FightAlec[] = {
+static const u8 kP3FightAlec[] __attribute__((unused)) = {
     label(0x00)
     guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_CHR), FE_T(P3_ALEC_CHR), 0x02)
     ai_sleep
@@ -109,6 +110,7 @@ static struct {
     s32 whatIfGlass, whatIfSquad, inOwn, coverPush, alecRounds, alecRoundsLogged;
     s32 crossed, crossJumper, crossT, alecRoundsPreCross, alecAimTicks, aimPane, suppressIdx, clipJumps, clipEnded;
     f32 laneIx, laneIz;   /* the glass wall's inside normal the lanes were laid out on */
+    s32 lined, lineFired;   /* GM-25: jumpers in the line below / rounds a lined-up jumper fired (want 0) */
     P3Jumper j[FACEND_P3_JUMPERS];
 } Q;
 
@@ -331,7 +333,7 @@ static void pickJumpers(void)
     Q.laneIx = ix; Q.laneIz = iz;
     for (k = 0; k < FACEND_P3_JUMPERS; k++) {
         static const f32 kOff[FACEND_P3_JUMPERS] = FACEND_P3_LANE_OFFS;
-        s32 pane = (FACEND_P3_JUMP_ANIM >= 0) ? FACEND_P3_LANE_PANE : ((k & 1) ? 2 : 1), best = -1;
+        s32 pane = (FACEND_P3_JUMP_ANIM >= 0) ? (k < 4 ? FACEND_P3_LANE_PANE : 3 - FACEND_P3_LANE_PANE) : ((k & 1) ? 2 : 1), best = -1;   /* GM-25: 4 lanes per pane */
         f32 px, py, pz, bd = 1e30f;
         if (!portArkFacendPaneObj(pane)) pane = 3 - pane;
         if (!paneAuth(pane, &px, &py, &pz)) continue;
@@ -405,6 +407,18 @@ static void jumpBegin(P3Jumper *j, s32 i)
     j->st = JS_AIR; j->t = 0;
     printf(P3 ": jumper %d (chr 0x%x) jumps through pane %d\n", i, (u32)(u16)j->num, j->pane == 1 ? 311 : 312);
 }
+/* GM-25 (Rudi t918u): a landed jumper lines up on his landing spot (the lanes put the eight in one row along the
+ * glass, below it) and holds his gun on Alec - he does NOT fire (the stock "original" line-up) */
+static void holdLine(ChrRecord *c)
+{
+    ChrRecord *a = alecC();
+    if (!liveChr(c) || !a) return;
+    if (c->ailist != (AIRecord *)kP3Sleep) setAi(c, kP3Sleep);
+    if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_ANIM) return;
+    if (c->actiontype != ACT_ATTACK || !(c->act_attack.attacktype & TARGET_AIM_ONLY) || (s32)(u16)c->act_attack.entityid != (s32)(u16)a->chrnum) {
+        chrStopFiring(c); actor_aim_at_actor(c, TARGET_CHR | TARGET_AIM_ONLY, a->chrnum);
+    }
+}
 static void jumpLand(P3Jumper *j, s32 i)
 {
     ChrRecord *c = j->c;
@@ -421,10 +435,11 @@ static void jumpLand(P3Jumper *j, s32 i)
     c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
     c->alertness = 255;
     if (a) faceXZ(c, a->prop->pos.x / sc(), a->prop->pos.z / sc());
-    setAi(c, facend_bomb_planted() ? kP3Fight : kP3FightAlec);   /* GM-19: Alec only while Bond sets the bomb */
     c->seen_bond_time = g_GlobalTimer;
     j->st = JS_DONE; j->landed = 1;
-    printf(P3 ": jumper %d landed at %.1f %.1f %.1f room %d (%d ticks) - fighting\n", i, j->lx, c->prop->pos.y / sc(), j->lz,
+    holdLine(c);   /* GM-25: lines up and holds - no fire (was kP3Fight / kP3FightAlec) */
+    Q.lined++;
+    printf(P3 ": jumper %d landed at %.1f %.1f %.1f room %d (%d ticks) - in the line below the glass, aim only at Alec\n", i, j->lx, c->prop->pos.y / sc(), j->lz,
            c->prop->stan ? (s32)c->prop->stan->room : -1, j->t);
 }
 static void tickJumpers(s32 dt)
@@ -466,6 +481,8 @@ static void tickJumpers(s32 dt)
             if (j->t > 4 * TPS) { if (!j->assist++) printf(P3 ": jumper %d slow to the opening (%.1f off) - assist steps\n", i, distTo(c, j->wx, j->wz)); glideStep(c, j->wx, j->wz, 2.5f); }
             break;
         case JS_DONE:
+            if (j->t % 20 < dt && !facend_p4_owns_glass()) holdLine(c);
+            if (c->actiontype == ACT_ATTACK && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) { Q.lineFired++; holdLine(c); }
             if (getenv("GE_P3DBG") && (j->t % 60) < dt) {
                 extern void chraiGetPropRoomIds(PropRecord *self, s32 *roomids);
                 extern u8 getROOMID_isRendered(int roomID);
@@ -734,6 +751,7 @@ void facend_p3_info(FacendP3Info *o)
     o->alecKills = Q.kills; o->killedByBond = Q.killedByBond; o->handoff = Q.handoff; o->handoffRefused = Q.handoffRefused; o->line = Q.line;
     for (i = 0; i < Q.nJ; i++) o->alecHitN += Q.j[i].hits;
     o->whatIfGlass = Q.whatIfGlass; o->whatIfSquad = Q.whatIfSquad;
+    o->lined = Q.lined; o->lineFired = Q.lineFired;
     o->crossed = Q.crossed; o->crossJumper = Q.crossed ? Q.crossJumper : -1; o->crossT = Q.crossT;
     o->alecRoundsPreCross = Q.crossed ? Q.alecRoundsPreCross : Q.alecRounds;
     o->alecRoundsPostCross = Q.crossed ? Q.alecRounds - Q.alecRoundsPreCross : 0;

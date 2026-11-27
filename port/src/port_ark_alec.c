@@ -151,7 +151,18 @@ static s32 doorOnLine(const coord3d *a, const coord3d *b)
         bp = &g_CurrentSetup.boundpads[d->pad];
         hw = 0.5f * (bp->bbox.xmax - bp->bbox.xmin); hh = 0.5f * (bp->bbox.ymax - bp->bbox.ymin); if (hh > hw) hw = hh;
         if (hw < 20.0f) hw = 20.0f;
-        if (segDist2(a, b, &d->prop->pos) < (hw * sc) * (hw * sc)) return 1;
+        if (segDist2(a, b, &d->prop->pos) < (hw * sc) * (hw * sc)) {
+            /* GM-25: only a segment that crosses the door's slab (the pad's look axis = the door normal); a shooter
+             * standing next to a closed door fires past it, not through it */
+            f32 ex = bp->bbox.xmax - bp->bbox.xmin, ey = bp->bbox.ymax - bp->bbox.ymin, ez = bp->bbox.zmax - bp->bbox.zmin, n[3], sa, sb;
+            if (ez <= ex && ez <= ey) { n[0] = bp->look.x; n[1] = bp->look.y; n[2] = bp->look.z; }   /* the thin bbox axis */
+            else if (ey <= ex) { n[0] = bp->up.x; n[1] = bp->up.y; n[2] = bp->up.z; }
+            else { n[0] = bp->up.y * bp->look.z - bp->up.z * bp->look.y; n[1] = bp->up.z * bp->look.x - bp->up.x * bp->look.z; n[2] = bp->up.x * bp->look.y - bp->up.y * bp->look.x; }
+            sa = (a->x - d->prop->pos.x) * n[0] + (a->y - d->prop->pos.y) * n[1] + (a->z - d->prop->pos.z) * n[2];
+            sb = (b->x - d->prop->pos.x) * n[0] + (b->y - d->prop->pos.y) * n[1] + (b->z - d->prop->pos.z) * n[2];
+            if ((sa > 0.0f) == (sb > 0.0f)) continue;
+            return 1;
+        }
     }
     return 0;
 }
@@ -244,6 +255,19 @@ static ChrRecord *pickTarget(ChrRecord *self)
     return best;
 }
 
+/* GM-25 (Rudi t914u): Alec as Bond's companion (port_ark_fin_p1.c) - an open line of fire from Alec to t (rooms along
+ * the segment, no closed door on it); no stats counted */
+s32 portArkAlecLine(ChrRecord *self, ChrRecord *t)
+{
+    if (!self || !t || !self->prop || !t->prop || !self->prop->stan || !t->prop->stan) return 0;
+    {   /* GM-25: chest height on both ends (a feet-level ray grazes the floor faces); t's y is put back at once */
+        coord3d from = self->prop->pos; f32 up = 30.0f * SC(), ty = t->prop->pos.y; s32 ok;
+        from.y += up; t->prop->pos.y += up;
+        ok = fireLine(self, &from, t, 0) != 0;
+        t->prop->pos.y = ty;
+        return ok;
+    }
+}
 const ArkAlecStats *portArkAlecStats(void) { return &A; }
 /* port_ark.c portArkLevelBegin: every load / restart starts fresh (chr pointers and lists are new) */
 void portArkAlecReset(void)
@@ -358,6 +382,11 @@ PropRecord *portArkAlecShot(ChrRecord *self, coord3d *from, coord3d *dir)
         extern PropRecord *facend_p2_alec_round(ChrRecord *self, f32 *from, f32 *dir);
         PropRecord *fp = facend_p2_alec_round(self, from ? from->f : NULL, dir ? dir->f : NULL);
         if (fp) return fp;
+    }
+    {   /* GM-25 (t914u): Alec the companion - his rounds at the guard he engages (port_ark_fin_p1.c) */
+        extern PropRecord *facend_p1_buddy_round(ChrRecord *self, f32 *from, f32 *dir);
+        PropRecord *bp = facend_p1_buddy_round(self, from ? from->f : NULL, dir ? dir->f : NULL);
+        if (bp) return bp;
     }
     if (!self || self->chrnum != ALEC_CHR || !portArkLive() || !portArkFull()) return NULL;
     if (!inFight(self)) { A.otherShots++; return NULL; }

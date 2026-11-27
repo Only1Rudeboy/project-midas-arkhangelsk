@@ -68,6 +68,7 @@ typedef struct FacendBombInfo {
     s32 gateBlockedEarly, gateBlockedSpot, gateAllowed, thrown, thrownT, planted, plantT, plantOnTank, plantParentTank; f32 plantDist;
     s32 remain, switched, switchT, switchDuringCountdown, pressBlocked, countdownOn;
     s32 tankHits, tankDamaged, tankDamagedIdx, tankFx, tanksLive, tanksStart, tanksBlocked, shieldHits;
+    s32 tanksForced;   /* GM-25: tank bound pads that got their missing stand tile (007: the 10th tank) */
     s32 lineOrder[24], nLines, lineT[FBL_N];
 } FacendBombInfo;
 void facend_bomb_info(FacendBombInfo *o);
