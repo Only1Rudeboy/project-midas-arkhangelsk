@@ -275,11 +275,17 @@ static void standFireAt(ChrRecord *a, ChrRecord *t)
 {
     struct weapon_firing_animation_table *row = &pistol_firing_animation_group1[0];
     if (!a || !t || !a->model) return;
-    if (a->actiontype != ACT_ATTACK || a->act_attack.unk54 == 0 || (s32)(u16)a->act_attack.entityid != (s32)(u16)t->chrnum) {
+    static s32 clipOn;   /* GM-25: our standing clip is on this attack */
+    if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)t->chrnum) {
         if (a->actiontype == ACT_ATTACK) chrStopFiring(a);
         actor_aim_at_actor(a, TARGET_CHR, (s32)t->chrnum);
+        clipOn = 0;
     }
-    if (a->actiontype == ACT_ATTACK && a->act_attack.animfloats != row) {
+    /* GM-25: the stock attack picks the kneeling variant at random (unk54 0) - he fires from his feet (the standing
+     * variant at once, no re-issue loop), and our standing clip goes on even when the stock picked this very row */
+    if (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0) a->act_attack.unk54 = 1;
+    if (a->actiontype == ACT_ATTACK && (a->act_attack.animfloats != row || !clipOn)) {
+        clipOn = 1;
         f32 st = row->shoot_start_frame - FACEND_P2_FIRE_LEAD;
         if (st < row->start_frame) st = row->start_frame;
         a->act_attack.animfloats = row;
