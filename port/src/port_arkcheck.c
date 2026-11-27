@@ -2844,7 +2844,13 @@ static void finp4Cases(void)
         }
         if (K.esStep == 1) {   /* walk west into it for 4 s: the stick, nothing else */
             bondAuth(p);
-            g_CurrentPlayer->vv_theta = 90.0f; g_CurrentPlayer->vv_verta = -6.0f;
+            {   /* aim along the cart's line like a player would (the walk drifts a little sideways now and then) */
+                f32 dth = 2.0f * (p[2] - e.cartZ);
+                if (dth > 25.0f) dth = 25.0f;
+                if (dth < -25.0f) dth = -25.0f;
+                g_CurrentPlayer->vv_theta = 90.0f + dth;
+            }
+            g_CurrentPlayer->vv_verta = -6.0f;
             g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
             if (es == 50 && !shotBusy()) shot("finesc_cart_push");
             if (es % 10 == 0) lg("finesc: push t %d: Bond %.1f %.1f cart %.1f %.1f pushes %d out %d", es, p[0], p[2], e.cartX, e.cartZ, e.pushes, e.bondOut);

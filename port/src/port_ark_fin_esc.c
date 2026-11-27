@@ -63,6 +63,7 @@ extern s32 clock_drawn_flag;
 extern ALBank *g_musicSfxBufferPtr;
 extern s32 g_GlobalTimer;
 
+extern void bondviewCallRecordDamageKills(f32 arg0, f32 rad, s32 arg2, s32 arg3);
 #define FE "ark: facend: esc"
 #define TPS 60
 #define HALL ((f32)ARK_DY)
@@ -113,7 +114,7 @@ static struct {
     s32 btnPressed, btnPressT, btnLocked, lastLockMsgT, useOwned, useOwnedT, beltOn, beltOnT;
     DoorRecord *tunnelDoor; s32 tunnelDoorOpen;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
-    s32 qLog, qFullLog;
+    s32 qLog, qFullLog, forced;
     s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1; StandTile *dropTile;
     /* the runway */
     s32 runway, runwayT, runwayBy, pursuitOn, pursuitT, lastSpawnT, nextNum, spawned, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased, srcRot;
@@ -700,6 +701,10 @@ static void clockTick(s32 dt)
                 E.surround = 1;
                 if (!portBomb6mDetonating()) { SurroundWithExplosions(0); printf(FE ": 00:00 - the bomb's own chain is not running here: explosions all round Bond\n"); }
                 else printf(FE ": 00:00 - the bomb's chain runs (explosions all round Bond)\n");
+            }
+            if (tz >= 120 && !g_CurrentPlayer->bonddead && (tz % 10) < dt) {   /* nobody outlives the Facility: the blast wave finishes him */
+                if (!E.forced++) printf(FE ": 00:00 + %d ticks - Bond still standing (health %.2f): the blast wave takes him\n", tz, g_CurrentPlayer->bondhealth);
+                bondviewCallRecordDamageKills(2.0f, 0.0f, -1, 1);
             }
             if (g_CurrentPlayer->bonddead && !E.bondDead) { E.bondDead = 1; E.bondDeadT = E.absT; printf(FE ": Bond is dead %d ticks after 00:00 - MISSION FAILED\n", tz); }
         }
