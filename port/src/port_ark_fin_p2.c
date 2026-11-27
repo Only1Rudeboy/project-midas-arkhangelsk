@@ -1274,7 +1274,14 @@ void facend_p2_tick_ambush(s32 dt)
         if (!c || gDying(c)) {
             s32 t = nextTarget();
             if (t >= 0) { P.fireIdx = t; P.fireT = 0; standFireAt(a, gC(t)); stage(PS_FIRE, "guard down: straight on to the next from the same spot"); }
-            else if (anyLive()) { if (a->actiontype == ACT_ATTACK) chrStopFiring(a); stage(PS_RUN2, "guard down: he holds his ground for the next"); }
+            else if (anyLive()) {
+                if (a->actiontype == ACT_ATTACK) {   /* GM-25: the gun down at once - the attack on the downed guard would fire a stray round */
+                    f32 h0 = a->model ? getsubroty(a->model) : 0.0f;
+                    chrStopFiring(a); standStill(a);
+                    if (a->model) setsubroty(a->model, h0);
+                }
+                stage(PS_RUN2, "guard down: he holds his ground for the next");
+            }
             else bothDown(a, "both room-65 guards down");
             break;
         }
