@@ -114,7 +114,7 @@ static struct {
     s32 btnPressed, btnPressT, btnLocked, lastLockMsgT, useOwned, useOwnedT, beltOn, beltOnT;
     DoorRecord *tunnelDoor; s32 tunnelDoorOpen;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
-    s32 qLog, qFullLog, forced;
+    s32 qLog, qFullLog, forced, hopWalkT, haveMv; f32 mpx, mdx;
     s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1; StandTile *dropTile;
     /* the runway */
     s32 runway, runwayT, runwayBy, pursuitOn, pursuitT, lastSpawnT, nextNum, spawned, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased, srcRot;
@@ -498,9 +498,12 @@ static void beltTick(s32 dt, s32 bPress)
     }
     if (!E.onBelt) {   /* hop on: walking into its side (or B right next to it) */
         f32 off = bx - FACEND_ESC_BELT_X;
-        dx = E.haveLast ? bx - E.lbx : 0.0f;
+        s32 into;
+        dx = E.haveMv ? E.mdx : 0.0f;   /* his own step this tick (before any of our push-outs) */
+        into = (off > 0 && dx < -0.8f * dt) || (off < 0 && dx > 0.8f * dt);   /* really walking at it, not a nudge */
+        E.hopWalkT = into ? E.hopWalkT + dt : 0;
         if (feet < HALL + 6.0f && feet > HALL - 6.0f && bz < FACEND_ESC_BELT_Z0 - 2.0f && bz > -1258.0f && fabsf(off) < 40.0f && fabsf(off) > 4.0f &&
-            ((off > 0 && dx < -0.15f) || (off < 0 && dx > 0.15f) || bPress)) {
+            ((E.hopWalkT >= 6 && fabsf(off) < 28.0f) || bPress)) {
             f32 tx = FACEND_ESC_BELT_X + (off > 0 ? 6.0f : -6.0f), fy = 0;
             StandTile *t = tileAt(tx, HALL + 10.0f, bz, &fy);
             if (t && fy / sc() > HALL + 15.0f) {
@@ -729,6 +732,7 @@ void facend_esc_tick(s32 dt)
     E.useOwned = 0; E.useOwnedT = E.absT;
     if (!lvlGetControlsLockedFlag() && joyGetButtonsPressedThisFrame(0, B_BUTTON)) bPress = 1;
     if (bPress && bondAuth(&bx, &by, &bz) && btnAimed(bx, by, bz)) { E.useOwned = 1; panelPress(); bPress = 0; }
+    if (bondAuth(&bx, &by, &bz)) { E.mdx = E.haveMv ? bx - E.mpx : 0.0f; if (fabsf(E.mdx) > 30.0f) E.mdx = 0.0f; }
     cartTick(dt, bPress && !E.useOwned);
     if (bondAuth(&bx, &by, &bz) && bondFeet() < HALL + 8.0f && bondFeet() > HALL - 8.0f) {   /* the pedestal is solid (Bond slides off it) */
         f32 rx = 6.5f + FACEND_ESC_BOND_R, rz = 4.0f + FACEND_ESC_BOND_R, px = rx - fabsf(bx - FACEND_ESC_BTN_X), pz = rz - fabsf(bz - (FACEND_ESC_BTN_Z - 0.5f));
@@ -739,6 +743,7 @@ void facend_esc_tick(s32 dt)
     }
     if (E.useOwned) bPress = 0;
     beltTick(dt, bPress);
+    if (bondAuth(&bx, &by, &bz)) { E.mpx = bx; E.haveMv = 1; }
     if (E.distractOn) {
         E.distractT += dt;
         if (E.distractT >= FACEND_ESC_DISTRACT) {
