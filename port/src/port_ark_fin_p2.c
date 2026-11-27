@@ -160,7 +160,7 @@ static struct {
     /* GM-25: Alec's motion watch (t915u decoder glitch, t916u gallery smoothness / KF7 pickup) */
     s32 landTop, runOrderT, runStall, runMoved, runReissue, offLeg, runSlide; f32 runX0, runZ0;
     s32 monOn, monYawSnaps, monKneel, monActChg, monLastAct, monRuns; f32 monYaw, monYawMax; s32 monHave;
-    s32 decMonOn, decYawSnaps, decActChg, decLastAct, decHave, decYawEased; f32 decYaw, decYawMax;
+    s32 decMonOn, decYawSnaps, decActChg, decLastAct, decHave, decYawEased, monKneelFix; f32 decYaw, decYawMax;
     s32 gunSeen, gunRetarget; f32 gunX, gunZ, pickGunDist;
 } P;
 
@@ -711,6 +711,9 @@ static void motionWatch(s32 dt)
             }
             if ((s32)a->actiontype != P.monLastAct) { P.monActChg++; if (a->actiontype == ACT_GOPOS || a->actiontype == ACT_RUNPOS) P.monRuns++; }
         }
+        /* GM-25 (t916u): no kneel anywhere in the gallery fight - a stock attack he picks up on his own (after a kill,
+         * on the way to the KF7) takes the standing variant at once (6 kneel ticks seen in finp4) */
+        if (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0) { a->act_attack.unk54 = 1; if (!P.monKneelFix++) printf(P2 ": GM-25: a kneeling attack in the gallery fight -> standing\n"); }
         if (a->actiontype == ACT_KNEEL || (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0)) P.monKneel += dt;
         P.monHave = 1; P.monYaw = y; P.monLastAct = a->actiontype; P.monOn = 1;
     } else P.monHave = 0;
