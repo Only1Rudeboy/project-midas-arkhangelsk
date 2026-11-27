@@ -91,7 +91,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -121,6 +121,7 @@ static struct {
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
+    s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
@@ -354,6 +355,8 @@ void portArkCheckInit(int argc, char **argv)
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
         } }
+    {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
+        if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (shutter, belt, tunnel door, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
@@ -2949,6 +2952,10 @@ static void finp4Cases(void)
             if (!placeAt(1600.0f, ARK_DY + 40.0f, -1241.0f, &fl)) { issue("finesc: no floor in front of the conveyor panel"); K.sub = 34; K.t = 0; return; }
             face(FACEND_ESC_BTN_X, ARK_DY + 38.0f, FACEND_ESC_BTN_Z);
             lg("finesc: Bond at the conveyor panel (drawn %d), shutter %d", e.btnDraws, i.shutState);
+            {   FacendP4GeoInfo g; facend_p4geo_info(&g);   /* GM-23: one conveyor, still until the button */
+                lg("finesc: conveyor: stock belt cut out %d / %d triangle(s), %d + %d quads drawn %d frame(s), running %d, travel %.1f", g.masked[0], g.masked[1], g.quads[0], g.quads[1], g.draws, g.running, g.travel);
+                if (g.masked[0] < 1 || g.masked[1] < 1 || g.draws < 1) issue("finesc: the conveyor is not the rebuilt one (cut %d / %d, draws %d)", g.masked[0], g.masked[1], g.draws);
+                if (g.running || g.travel != 0.0f) issue("finesc: the belt moves before the panel was pressed (running %d travel %.1f)", g.running, g.travel); }
             K.esStep = 1; K.esStepT = K.t; K.esFireN = 0; K.esSamp = 0; return;
         }
         if (K.esStep == 1) {
@@ -2961,6 +2968,8 @@ static void finp4Cases(void)
             if (i.shutState < 2) issue("finesc: the shutter did not start to roll up on the button (state %d)", i.shutState);
             if (!e.tunnelDoor) issue("finesc: the tunnel door behind the mouth was not found");
             if (!e.distractOn) issue("finesc: no distraction window on the button");
+            {   FacendP4GeoInfo g; facend_p4geo_info(&g); K.esF[5] = g.travel; lg("finesc: conveyor after the button: running %d, travel %.1f", g.running, g.travel);
+                if (!g.running) issue("finesc: the belt surface does not run after the button"); }
             if (!shotBusy()) shot("finesc_panel");
             K.esStep = 2; K.esStepT = K.t; return;
         }
@@ -2996,7 +3005,9 @@ static void finp4Cases(void)
         g_CurrentPlayer->vv_theta = 270.0f + 40.0f * sinf(es * 0.03f);
         g_PortTrainFire = (es % 20) < 10 && es < 4 * TPS;
         if (es == 90 && !shotBusy()) shot("finesc_belt_ride");
-        if (es == 60) { lg("finesc: 1 s on the belt: z %.1f (from %.1f), on belt %d, ride %d ticks", p[2], K.esF[3], e.onBelt, e.rideTicks); if (p[2] > K.esF[3] - 20.0f) issue("finesc: the belt does not carry Bond (z %.1f from %.1f)", p[2], K.esF[3]); }
+        if (es == 60) { lg("finesc: 1 s on the belt: z %.1f (from %.1f), on belt %d, ride %d ticks", p[2], K.esF[3], e.onBelt, e.rideTicks); if (p[2] > K.esF[3] - 20.0f) issue("finesc: the belt does not carry Bond (z %.1f from %.1f)", p[2], K.esF[3]);
+                       {   FacendP4GeoInfo g; facend_p4geo_info(&g); lg("finesc: conveyor on the ride: running %d, travel %.1f stock units since the button", g.running, g.travel - K.esF[5]);
+                           if (!g.running || g.travel - K.esF[5] < 300.0f) issue("finesc: the belt surface does not scroll on the ride (running %d, %.1f)", g.running, g.travel - K.esF[5]); } }
         if (e.dropped && layerNow() == 3) {
             g_PortTrainFire = 0;
             lg("finesc: on the runway %.2f s after the hop: room %d at %.1f %.1f %.1f, ride %d ticks (z %.1f -> %.1f), runway by %d", es / 60.0f, bondRoom(), p[0], p[1], p[2], e.rideTicks, e.rideZ0, e.rideZ1, e.runwayBy);
@@ -3179,6 +3190,76 @@ static void finDecCheck(FacendP2Info *r)
     }
 }
 
+
+/* GM-23 (Rudi t907u "designe das foerderband von grund auf neu sodass es wie aus einem Guss aussieht"): the conveyor of
+ * the bottling room from the player's eye - views with the belt still and running, the shutter shut / half / up, a
+ * ride view - and the geometry checks: the stock belt pieces of rooms 66 / 67 masked out at DL load, the one new belt
+ * drawn, its surface scrolls only while running (80 auth/s), Bond kept out of the corner footprint. Bond invincible. */
+static const struct { f32 bx, bz, lx, ly, lz; s32 mode; const char *name; } kFB[] = {
+    { 1640.0f, -1060.0f, 1560.0f, 26.0f, -990.0f, 0, "finbelt_corner" },
+    { 1612.0f, -1250.0f, 1566.0f, 22.0f, -1040.0f, 0, "finbelt_along" },
+    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 0, "finbelt_mouth" },
+    { 1530.0f, -1110.0f, 1566.0f, 14.0f, -1170.0f, 0, "finbelt_west" },
+    { 1600.0f, -1000.0f, 1470.0f, 30.0f, -974.0f, 0, "finbelt_niche" },
+    { 1606.0f, -1130.0f, 1566.0f, 6.0f, -1150.0f, 0, "finbelt_frame" },
+    { 1612.0f, -1035.0f, 1566.0f, 8.0f, -1005.0f, 0, "finbelt_incline_low" },
+    { 1610.0f, -950.0f, 1560.0f, 22.0f, -990.0f, 0, "finbelt_curve" },
+    { 1594.0f, -1240.0f, 1566.0f, 12.0f, -1269.0f, 0, "finbelt_mouth_low" },
+    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 1, "finbelt_mouth_half" },
+    { 1612.0f, -1250.0f, 1566.0f, 22.0f, -1040.0f, 2, "finbelt_along_run" },
+    { 1615.0f, -1185.0f, 1566.0f, 24.0f, -1269.0f, 2, "finbelt_mouth_up" },
+    { 1565.7f, -1120.0f, 1566.0f, 20.0f, -1300.0f, 3, "finbelt_ride" },
+    { 1565.7f, -1180.0f, 1566.0f, 26.0f, -1000.0f, 3, "finbelt_ride_back" },
+};
+#define FB_N ((s32)(sizeof kFB / sizeof kFB[0]))
+static void finbeltSpec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    FacendP4GeoInfo g;
+    f32 p[3], fl = 0;
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    facend_p4geo_info(&g);
+    switch (K.sub) {
+    case 0:
+        if (K.t < 60) return;
+        portConsoleRunLine("ark_finale");
+        K.sub = 1; K.t = 0; K.fbI = 0; K.fbT = 0; return;
+    case 1:
+        if (K.t < 90) return;
+        lg("finbelt: belt on %d, stock tris masked room 66 %d / room 67 %d (of %d / %d belt tris found), quads %d / %d, draws %d",
+           g.on, g.masked[0], g.masked[1], g.found[0], g.found[1], g.quads[0], g.quads[1], g.draws);
+        if (!g.on) issue("finbelt: the belt is not drawn in this level");
+        K.sub = 2; K.t = 0; return;
+    case 2: {   /* one view: place, face, settle, shoot (counted in frames: K.t runs in ticks, 1..3 per frame) */
+        s32 m;
+        if (K.fbI >= FB_N) { K.sub = 4; K.t = 0; return; }
+        m = kFB[K.fbI].mode;
+        if (K.fbT == 0) {
+            facend_p4geo_test_view(1, m == 0 ? 0.0f : m == 1 ? 0.5f : 1.0f, m >= 2);
+            if (!placeAt(kFB[K.fbI].bx, ARK_DY + 40.0f, kFB[K.fbI].bz, &fl)) { issue("finbelt: no floor for view %s", kFB[K.fbI].name); K.fbI++; return; }
+            bondAuth(p);
+            lg("finbelt: view %s: Bond %.1f %.1f %.1f (feet %+.1f) room %d, mode %d", kFB[K.fbI].name, p[0], p[1], p[2], p[1] - ARK_DY, bondRoom(), m);
+        }
+        face(kFB[K.fbI].lx, ARK_DY + kFB[K.fbI].ly, kFB[K.fbI].lz);
+        K.fbT++;
+        if (K.fbT == 20) { K.fbPhase = g.travel; K.fbDraw0 = g.draws; K.fbTot0 = K.total; }
+        if (K.fbT == 50) {
+            f32 d = g.travel - K.fbPhase, want = m >= 2 ? (K.total - K.fbTot0) / 60.0f * FACEND_ESC_BELT_SPEED / (f32)ARK_FA : 0.0f;
+            lg("finbelt: view %s: belt travel %.2f stock units in %d ticks (want %.2f, running %d), draws +%d in 30 frames", kFB[K.fbI].name, d, K.total - K.fbTot0, want, g.running, g.draws - K.fbDraw0);
+            if (m >= 2 && fabsf(d - want) > 0.1f * want + 8.0f) issue("finbelt: %s: the running belt moved %.1f stock units, want %.1f (80 auth/s)", kFB[K.fbI].name, d, want);
+            if (m < 2 && fabsf(d) > 0.01f) issue("finbelt: %s: the belt moved %.2f while stopped", kFB[K.fbI].name, d);
+            if (g.draws - K.fbDraw0 < 20) issue("finbelt: %s: the belt was drawn in only %d of 30 frames", kFB[K.fbI].name, g.draws - K.fbDraw0);
+            shot(kFB[K.fbI].name);
+        }
+        if (K.fbT > 50 && !shotBusy()) { K.fbI++; K.fbT = 0; }
+        return; }
+    case 4:
+        facend_p4geo_test_view(0, 0.0f, 0);
+        lg("finbelt: %d views; belt quads %d / %d (max %d), stock tris masked %d / %d", FB_N, g.quads[0], g.quads[1], g.quadMax, g.masked[0], g.masked[1]);
+        finish("finbelt ok");
+        return;
+    }
+}
 static void finp2Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -3504,6 +3585,7 @@ void portArkCheckTick(void)
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
+        if (K.finbelt) { g_PlayerInvincible = 1; lg("finbelt: start"); next(P_FINBELT); return; }
         if (K.finp1) { g_PlayerInvincible = 0; lg("finp1: leg %d start", K.p1Leg + 1); next(P_FINP1); return; }
         if (K.finp2) { g_PlayerInvincible = 0; lg("finp2: leg %d start", K.p2Leg + 1); next(P_FINP2); return; }
         if (getenv("GE_ARK_STOCKVIEW") || getenv("GE_ARK_V02VIEW")) { g_PlayerInvincible = 1; lg("stock view mode: %s", getenv("GE_ARK_STOCKVIEW"));
@@ -3546,6 +3628,7 @@ void portArkCheckTick(void)
         return;
     case P_FINP1: finp1Spec(); return;
     case P_FINP2: finp2Spec(); return;
+    case P_FINBELT: finbeltSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

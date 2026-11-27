@@ -41,6 +41,7 @@ extern float cosf(float);
 #include "port_ark_fin_p4.h"
 #include "port_ark_fin_bomb.h"
 #include "port_ark_fin_esc.h"
+#include "port_ark_fin_p4geo.h"
 
 extern f32 get_room_data_float2(void);
 extern Mtx *dynAllocateMatrix(void);
@@ -257,6 +258,7 @@ static s32 cartFits(f32 x, f32 z)
         StandTile *t = tileAt(px, HALL, pz, &fy);
         s32 r;
         if (!t || fabsf(fy / sc() - HALL) > 3.0f) return 0;
+        if (facend_p4geo_belt_block(px, HALL, pz, 4.0f, NULL, NULL)) return 0;   /* GM-23: nor into the conveyor's curve / incline */
         r = (s32)t->room;
         if (r < FACEND_ROOM(64) || r > FACEND_ROOM(70)) return 0;
     }
@@ -743,6 +745,7 @@ void facend_esc_tick(s32 dt)
     }
     if (E.useOwned) bPress = 0;
     beltTick(dt, bPress);
+    facend_p4geo_belt_run(E.beltOn, dt);   /* GM-23: the belt surface scrolls while it runs */
     if (bondAuth(&bx, &by, &bz)) { E.mpx = bx; E.haveMv = 1; }
     if (E.distractOn) {
         E.distractT += dt;

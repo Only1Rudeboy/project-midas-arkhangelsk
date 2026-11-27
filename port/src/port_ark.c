@@ -611,6 +611,7 @@ s32 portArkRoomGdl(s32 room, u8 *dst, s32 allocsize, s32 expanded)
     (void)allocsize;
     if (!N.live || expanded <= 0) return expanded;
     expanded = arkMask(room, 0, dst, expanded);
+    { extern s32 facend_p4geo_room_gdl(s32 room, u8 *dl, s32 len); expanded = facend_p4geo_room_gdl(room, dst, expanded); }   /* GM-23: the stock belt out of rooms 66 / 67 */
     return facend_floor_room_gdl(room, dst, expanded);
 }
 s32 portArkRoomSecGdl(s32 room, u8 *dst, s32 expanded) { return N.live && expanded > 0 ? arkMask(room, 1, dst, expanded) : expanded; }
