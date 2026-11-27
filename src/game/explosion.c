@@ -273,6 +273,9 @@ explosionCreate(PropRecord *arg0, struct coord3d *target_pos, StandTile *target_
 
     sp44 = &g_ExplosionTypes[explosion_type];
     sp40 = NULL;
+#ifndef TARGET_N64
+    { extern void portArkEnvExplosion(const coord3d *posW, s32 type); portArkEnvExplosion(target_pos, explosion_type); }   /* GM-27 M2 #48 */
+#endif
 
 #if defined(VERSION_US)
     if ((explosion_type != 0x10) && (explosion_type != 1))
@@ -1437,6 +1440,9 @@ Gfx *explosionSmokeRenderPart(struct Smoke *smoke, struct SmokePart *smoke_part,
 
 void explosionCreateSmoke(coord3d *pos, StandTile *stan, s16 smoke_type, u8 *rooms, s32 flags)
 {
+#ifndef TARGET_N64
+    { extern void portArkEnvSmoke(const coord3d *posW, s32 smokeType); portArkEnvSmoke(pos, smoke_type); }   /* GM-27 M2 #29 */
+#endif
     struct Smoke *smoke;
     struct Smoke *smoke_tmp;
     s32 i;

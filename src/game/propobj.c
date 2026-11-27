@@ -10734,6 +10734,9 @@ void objHit(ShotData *shotdata, BulletHit *hit)
         // Shots to CCTV camera glass do 100x normal damage.
         else if (obj->type == PROPDEF_CCTV)
         {
+#ifndef TARGET_N64
+            { extern void portArkEnvCamera(const PropRecord *prop); portArkEnvCamera(obj->prop); }   /* GM-27 M2 #18: a camera shot */
+#endif
             if (obj->model->obj->Skeleton == &skeleton_cctv)
             {
                 if (hit->unk44 == obj->model->obj->Switches[1])

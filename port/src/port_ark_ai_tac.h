@@ -28,16 +28,35 @@
  *   spread       two fighters on (nearly) one line from Bond: one moves out to the side (crossfire, no knot); the
  *                phase-1 separation keeps them apart.
  *   call-outs    short English lines ("Contact!", "What was that?", "Reloading!", "Taking fire!", "Moving up!", ...)
- *                with a global and a per-line cooldown, only from guards near Bond. */
+ *                with a global and a per-line cooldown, only from guards near Bond.
+ *
+ * Batch M2 (perception, stealth & surroundings; world events in port_ark_ai_env.c):
+ *   #4  a body / a comrade under fire in view: "Man down!" / "He's under fire!", nearby guards warned, cover, alarm
+ *   #18 a shot camera / breaking glass nearby: heard, a guard goes to look
+ *   #20 crouching / partly covered: seen much later      #25 the corner of the eye: slow, only SUSPICIOUS
+ *   #21 footsteps: running is heard (behind him too), sneaking / crouching is silent
+ *   #22 an impact close to him (silenced too): flinch, turn, on edge
+ *   #23 room to room: an alarm sends Bond's last course to the neighbouring rooms - they cover the way in (SECURE)
+ *   #26 glass / grates: seen through, never shot through (the round waits for broken glass / a free line)
+ *   #27 a door Bond left open: a passing patrol looks in   #28 a heavy gun is noticed sooner than a pistol / bare hands
+ *   #29 smoke: sight lost, only rough fire at the last spot  #30 fresh bullet holes / broken glass: a patrol gets wary
+ *   #48 noise priority: explosion > loud shot > comrade > glass / camera > impact > door > footsteps (lure them away)
+ *   #53 after a fruitless search: ALERT_COOLING (yellow in the overlay) for a while, then calm. */
 #ifndef PORT_ARK_AI_TAC_H
 #define PORT_ARK_AI_TAC_H
 #include <ultra64.h>
 struct ChrRecord;
 
-enum { ARK_TAC_IDLE = 0, ARK_TAC_SUSP, ARK_TAC_SURPRISE, ARK_TAC_COMBAT, ARK_TAC_SEARCH, ARK_TAC_STATES };
+/* M2: COOL = ALERT_COOLING (yellow): after a search / a serious stimulus the guard patrols on but stays sharp for a
+ * while; SECURE = a radio warning from a neighbouring room: he moves toward the alarm and covers the way in */
+enum { ARK_TAC_IDLE = 0, ARK_TAC_SUSP, ARK_TAC_SURPRISE, ARK_TAC_COMBAT, ARK_TAC_SEARCH, ARK_TAC_COOL, ARK_TAC_SECURE, ARK_TAC_STATES };
 enum { ARK_TACT_NONE = 0, ARK_TACT_RELOAD, ARK_TACT_DUCK, ARK_TACT_SPREAD, ARK_TACT_SIDESTEP, ARK_TACT_LOOK, ARK_TACT_N };
 enum { ARK_CALL_CONTACT = 0, ARK_CALL_WHAT, ARK_CALL_RELOAD, ARK_CALL_FIRE, ARK_CALL_MOVE, ARK_CALL_FLANKL, ARK_CALL_FLANKR,
-       ARK_CALL_LOST, ARK_CALL_CLEAR, ARK_CALL_THERE, ARK_CALL_N };
+       ARK_CALL_LOST, ARK_CALL_CLEAR, ARK_CALL_THERE,
+       /* M2 */
+       ARK_CALL_DOWN, ARK_CALL_UNDER, ARK_CALL_GLASS, ARK_CALL_CAMERA, ARK_CALL_DOOR, ARK_CALL_STEPS, ARK_CALL_IMPACT,
+       ARK_CALL_TRACE, ARK_CALL_BOOM, ARK_CALL_RADIO, ARK_CALL_SECURE, ARK_CALL_SMOKE, ARK_CALL_COOL, ARK_CALL_BEHINDGLASS,
+       ARK_CALL_N };
 
 /* ---- switches ---- */
 s32  arkTacCombatOn(void);            /* the switch (ark_combat_ai), regardless of the level */
@@ -72,6 +91,10 @@ typedef struct ArkTacChrInfo {
     s32 surpriseTicks;     /* the last startle's length */
     f32 gx, gz; s32 goalOn;   /* where he is walking to (SUSP / SEARCH / SPREAD) */
     s32 stT;
+    /* M2 */
+    s32 stimKind, stimPrio, flinches, coolT, cover, secures, sightClear, fireClear, smokeT, roundsSmoke, bodies, alarms;
+    f32 lastT_see;   /* T (s) of the last perception step: 0 = no sight */
+    s32 periph, posture, partial;   /* the last perception step: 1 = peripheral / Bond crouching / partly covered */
 } ArkTacChrInfo;
 s32 arkTacChrInfo(const struct ChrRecord *c, ArkTacChrInfo *o);    /* 0 = not enrolled */
 typedef struct ArkTacInfo {
@@ -85,10 +108,24 @@ typedef struct ArkTacInfo {
     s32 reloadTicksMax, duckTicksMax;   /* the longest reload / duck (ticks) */
     s32 playerRounds;                   /* Bond's rounds seen by the layer */
     s32 straightRuns;                   /* moves without a waypoint route (stock straight run) */
+    /* M2 */
+    s32 stims[16], stimIgnored, flinches, bodies, comradeAlarms, radioSent, radioRecv, secures, covers, coolEnter, coolExit;
+    s32 stepsHeard, stepsSilent, roundsHeldGlass, roundsSmoke, smokeLost, periphCapped, partialCover, crouchSeen, extAnims;
+    s32 line3d[3];   /* the 3D sight / fire line: blocked, clear, not traceable (floor-line fallback) */
+    s32 hitsBlind, senseFrames, hudCoolRows;   /* hudCoolRows: overlay rows drawn in the yellow COOLING state */
 } ArkTacInfo;
 void arkTacInfo(ArkTacInfo *o);
 const char *arkTacStateName(s32 st);
 const char *arkTacCallText(s32 k);
 s32  arkTacRawSee(struct ChrRecord *c);   /* the layer's own sight line (no cone / range), tests */
 void arkTacTestMagLeft(struct ChrRecord *c, s32 left);   /* tests: rounds left in his magazine (a reload comes sooner) */
+s32  arkTacTestKill(struct ChrRecord *c);
+s32  arkTacTestHit(struct ChrRecord *c);                 /* tests: a silenced player round in his chest (no shot noise) */                /* tests: a silenced player-attributed kill (no noise) */
+f32  arkTacSeeTime(struct ChrRecord *c, s32 *periph, s32 *posture, s32 *partial);   /* tests: T (s) to confirm now, 0 = no sight */
+s32  arkTacTestFireLine(struct ChrRecord *c, s32 *sight);
+void arkTacTestWeapon(s32 item);
+s32  arkTacTestHold(struct ChrRecord *c, f32 x, f32 z);    /* tests: stop the patrol walk, stand facing the point */
+void arkTacTestQuiet(s32 on);                            /* tests: no alarm waves while one soldier's own reaction is checked */
+s32  arkTacSeeWhy(struct ChrRecord *c, f32 *offDeg, f32 *rangeAuth);   /* tests: 0 = sees, 1 invisible, 2 cone, 3 range, 4 fog, 5 line, 6 smoke */                         /* tests: the weapon Bond is seen with (-1 = the one in hand) */
+s32  arkTacTestCalmAll(void);                            /* tests: every soldier of the layer back to IDLE (between checks) */   /* tests: 1 = a free line of fire (glass / grates block it) */
 #endif

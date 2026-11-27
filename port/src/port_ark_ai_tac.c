@@ -25,6 +25,7 @@ extern float cosf(float);
 #include "game/textrelated.h"
 #include "port_ark_ai.h"
 #include "port_ark_ai_tac.h"
+#include "port_ark_ai_env.h"
 #include "port_ark_finale_sm.h"
 #include "port_animext.h"
 
@@ -59,6 +60,8 @@ extern void modelSetAnimEndFrame(Model *model, f32 frame);
 extern s32 currentPlayerGetCrouchPos(void);
 extern void bullet_path_from_screen_center(coord3d *arg0, coord3d *arg1, s32 arg2);
 extern s32 portCav15BgRay(const coord3d *from, const coord3d *dir, f32 len, f32 *dist, s32 *room);
+extern s32 portCav15Line3D(ChrRecord *self, PropRecord *bond, s32 mode);
+extern s32 portCav15Line3DAt(ChrRecord *self, PropRecord *bond, s32 mode, f32 dyWorld);
 extern s16 viGetViewLeft(void);
 extern s16 viGetViewTop(void);
 extern s16 viGetViewWidth(void);
@@ -96,10 +99,35 @@ extern s16 viGetY(void);
 #define CALL_GAP         150      /* global: ticks between two shown call-outs */
 #define CALL_SAME        480      /* one line again */
 #define CALL_RANGE       900.0f
-#define NEAR_RAY         28.0f    /* Bond's round passing a guard closer than this: a near miss */
+#define NEAR_RAY         45.0f    /* Bond's round passing a guard closer than this: a near miss (M2: the crack / whiz of a round within ~half a metre) */
 #define NEAR_IMPACT      40.0f
+#define LOUD_HEAR_X      3.0f     /* M2: earshot of an unsilenced shot = stock radius x this (the inner half: he knows where) */
+#define COMRADE_FIRE_R   450.0f   /* M2: guards this close hear a comrade's burst */
 #define RELOAD_SPEED     0.9f     /* the 84-frame reload clip (stock clip speed 0.5) */
 #define DUCK_SPEED       0.8f     /* the 50-frame duck / flinch clip */
+/* ---- M2 ---- */
+#define COOL_TIME        1500     /* ALERT_COOLING: 25 s sharp after a search / a serious stimulus */
+#define COOL_T           0.6f     /* ... sees Bond this much sooner */
+#define SECURE_HOLD      420      /* a warned guard covers the way in this long */
+#define SECURE_SHORT     240.0f   /* ... from this far short of the alarm spot */
+#define TOUCH_R          45.0f    /* body contact (auth): he feels Bond even if the eye line clips */
+#define FOCUS_DEG        20.0f    /* straight ahead: quick */
+#define PERIPH_CAP       0.95f    /* the corner of his eye alone never confirms: SUSP, he turns first */
+#define STEP_RUN_V 1.3f     /* Bond auth per tick: a run (heard) */
+#define STEP_WALK_V 0.55f     /* a brisk walk (heard close by); slower / crouching = silent */
+#define STEP_RUN_R       320.0f
+#define STEP_WALK_R      110.0f
+#define IMPACT_NOTICE    90.0f    /* one of Bond's impacts this close: a flinch */
+#define BODY_RANGE       600.0f
+#define COMRADE_RANGE    700.0f
+#define WARN_NEAR        600.0f   /* "Man down!" reaches the guards this close */
+#define RADIO_RANGE      1000.0f  /* room to room */
+#define GLASS_R          600.0f
+#define CAMERA_R         700.0f
+#define BOOM_R           1500.0f
+#define TRACE_R          450.0f
+#define DOOR_R           320.0f
+#define EYE_UP           38.0f    /* pelvis -> eyes */
 
 typedef struct {
     s16 num; u8 used, st, act, look, walk, reloadPending, surprisedFrom, kneelAct;
@@ -113,6 +141,10 @@ typedef struct {
     /* stats */
     s32 rounds, roundsBlocked, roundsSurprise, bursts, maxBurst, reloads, ducks, spreads, sidesteps, searches, susps, confirms, surprises;
     f32 maxTurnSurprise; s32 surpriseTicks;
+    /* M2 */
+    s32 stimKind, stimPrio, evSeen, flinch, flinchT, coolT, cover, coverT, secT, smokeT, envT, bodyT, stepT, extT, turnFast, senseT, engageT;
+    f32 cx, cz, lkvx, lkvz, lastTsee;
+    s32 flinches, secures, roundsSmoke, bodies, alarms, periph, posture, partial, sightClear, fireClear;
 } Tac;
 
 static struct {
@@ -123,11 +155,15 @@ static struct {
     ArkTacInfo st;
     s32 lastCallT, callT[ARK_CALL_N];
     s32 frameN, rawBypass, paused;
+    s16 bodyNum[TSLOTS]; s32 radioT;
 } G = { .combat = -1, .debug = -1, .envCombat = -2, .envDebug = -2 };
 
-static const char *const kState[] = { "IDLE", "SUSP", "ALERT", "COMBAT", "ALERT" };
+static const char *const kState[] = { "IDLE", "SUSP", "ALERT", "COMBAT", "ALERT", "COOLING", "SECURE" };
 static const char *const kCall[ARK_CALL_N] = { "Contact!", "What was that?", "Reloading!", "Taking fire!", "Moving up!",
-    "Flanking left!", "Flanking right!", "Lost him!", "Must have been nothing.", "There he is!" };
+    "Flanking left!", "Flanking right!", "Lost him!", "Must have been nothing.", "There he is!",
+    "Man down!", "He's under fire!", "Did you hear that glass?", "The camera's gone dead!", "Who left this door open?",
+    "Footsteps!", "Where did that come from?", "Someone's been shooting here.", "Explosion! Check it out!",
+    "Intruder! He's heading your way!", "Covering the door!", "I can't see him!", "Stay sharp.", "He's behind the glass!" };
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
 static s32 rnd(s32 lo, s32 hi) { return hi <= lo ? lo : lo + (s32)(randomGetNext() % (u32)(hi - lo + 1)); }
@@ -156,7 +192,7 @@ static Tac *tacOf(const ChrRecord *c)
     t = &G.t[i];
     if (!t->used || t->num != c->chrnum) {
         memset(t, 0, sizeof *t);
-        t->used = 1; t->num = c->chrnum; t->burstMax = 0;
+        t->used = 1; t->num = c->chrnum; t->burstMax = 0; t->smokeT = -100000; t->bodyT = -100000;
     }
     return t;
 }
@@ -252,22 +288,121 @@ static s32 playerSilenced(void)
 }
 
 /* ------------------------------------------------------------------ geometry */
-/* the line from the chr's eyes to Bond's: 1 = clear. mask 0: walls / objects / doors (no chrs), 1: chrs only */
-static s32 lineToBond(ChrRecord *c, s32 chrsOnly)
+/* the line from the chr's eyes to Bond's: 1 = clear.
+ * mode 0 (sight): walls / objects / doors - glass panes and AI-see-through grates do NOT block (M2 #26)
+ * mode 1: chrs only
+ * mode 2 (fire): walls / objects / doors / glass / grates - a round only goes where nothing is in the way
+ * hmul: the height of the line (1 = eyes; < 1 = lower, the partial-cover test) */
+static s32 lineToBondH(ChrRecord *c, s32 mode, f32 hmul)
 {
     StandTile *st = c->prop->stan;
     PropRecord *bp = g_CurrentPlayer->prop;
-    f32 h = c->chrheight - 20.0f;
-    s32 ok, types = chrsOnly ? CDTYPE_CHRS : (CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER | CDTYPE_AIOPAQUE);
+    f32 h = (c->chrheight - 20.0f) * hmul;
+    s32 ok, types = mode == 1 ? CDTYPE_CHRS : mode == 2 ? (CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_PATHBLOCKER) : (CDTYPE_OBJS | CDTYPE_DOORS | CDTYPE_AIOPAQUE);
     if (!st || !bp->stan) return 0;
-    if (!chrsOnly && st == bp->stan) return 1;
+    if (mode != 1 && st == bp->stan) return 1;
     chrSetMoving(c, 0);
     bondviewUpdateGuardTankFlagsRelated(g_CurrentPlayer->prop, 0);
     ok = stanTestLineUnobstructed(&st, c->prop->pos.x, c->prop->pos.z, bp->pos.x, bp->pos.z, types, h, h, 0.0f, 1.0f) != 0;
-    if (!chrsOnly) ok = ok && st == bp->stan;
+    if (mode != 1) ok = ok && st == bp->stan;
     bondviewUpdateGuardTankFlagsRelated(g_CurrentPlayer->prop, 1);
     chrSetMoving(c, 1);
     return ok;
+}
+/* GM-27 fix (Rudi t961u-t963u): sight and fire go along the project's real 3D line (port_caverns15.c, the v17 3D sight:
+ * eyes -> Bond's eyes / chest through the rooms, BG ray, props) - towers, stairs, galleries, slopes. The floor-tile line
+ * (lineToBondH) is only the fallback where the 3D line cannot be traced. */
+static s32 lineToBond(ChrRecord *c, s32 mode)
+{
+    if (mode != 1) {
+        s32 r = portCav15Line3D(c, g_CurrentPlayer->prop, mode == 2 ? 2 : 1);
+        if (r == 0) {   /* body contact: a guard who walks into Bond knows he is there (the eye line can start inside Bond's collision) */
+            f32 ax, ay, az, bx, by, bz;
+            authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+            if (sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az)) < TOUCH_R && fabsf(by - (ay - 22.0f)) < 50.0f) r = 1;
+        }
+        if (r >= 0) { G.st.line3d[r]++; return r; }
+        G.st.line3d[2]++;
+    }
+    return lineToBondH(c, mode, 1.0f);
+}
+/* a body (another chr) on the line from his eyes to Bond's - the line of fire is not free because of a comrade */
+static s32 comradeOnLine(ChrRecord *c)
+{
+    f32 ax, ay, az, bx, by, bz, dx, dy, dz, l, s = sc();
+    s32 i;
+    authOf(c, &ax, &ay, &az); ay += EYE_UP;
+    bondFeet(&bx, &by, &bz); by = g_CurrentPlayer->prop->pos.y / s;
+    dx = bx - ax; dy = by - ay; dz = bz - az; l = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (l < 1.0f) return 0;
+    dx /= l; dy /= l; dz /= l;
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *o = &g_ChrSlots[i];
+        f32 px, py, pz, k, qx, qy, qz;
+        if (o == c || !o->model || !o->prop || dying(o) || (o->hidden & CHRHIDDEN_REMOVE) || o->chrnum < 0) continue;
+        px = o->prop->pos.x / s - ax; py = o->prop->pos.y / s + 10.0f - ay; pz = o->prop->pos.z / s - az;
+        k = px * dx + py * dy + pz * dz;
+        if (k < 10.0f || k > l - 10.0f) continue;
+        qx = px - dx * k; qy = (py - dy * k) * 0.5f; qz = pz - dz * k;   /* a body is tall: vertical misses count half */
+        if (qx * qx + qy * qy + qz * qz < 22.0f * 22.0f) return 1;
+    }
+    return 0;
+}
+/* only head and shoulders show: the eye line is clear, the line to his waist is not (3D; floor line as the fallback) */
+static s32 partialCover(ChrRecord *c)
+{
+    f32 dy = (g_CurrentPlayer->prop->pos.y - g_CurrentPlayer->field_70) * 0.55f;
+    s32 r = portCav15Line3DAt(c, g_CurrentPlayer->prop, 1, dy);
+    if (r >= 0) return r == 0;
+    return !lineToBondH(c, 0, 0.45f);
+}
+static void eyeOf(const ChrRecord *c, f32 *x, f32 *y, f32 *z) { authOf(c, x, y, z); *y += EYE_UP; }
+static f32 bondEyeY(void) { return g_CurrentPlayer->prop->pos.y / sc(); }
+/* a smoke cloud between his eyes and Bond's (M2 #29) */
+static s32 smokeToBond(ChrRecord *c)
+{
+    f32 ax, ay, az, bx, by, bz;
+    eyeOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+    return arkEnvSmokeBlocks(ax, ay, az, bx, bondEyeY(), bz);
+}
+/* his eyes -> a point (auth): no wall (BG ray) and no closed door on the floor line; 1 = he can see it */
+static s32 seePoint(ChrRecord *c, f32 x, f32 y, f32 z)
+{
+    f32 ax, ay, az, s = sc(), l, dist = 0.0f, fy = 0.0f;
+    coord3d o, d, q;
+    s32 room = 0;
+    StandTile *st, *dt;
+    eyeOf(c, &ax, &ay, &az);
+    d.x = (x - ax) * s; d.y = (y + 8.0f - ay) * s; d.z = (z - az) * s;
+    l = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (l < 1e-3f) return 1;
+    d.x /= l; d.y /= l; d.z /= l;
+    o.x = ax * s; o.y = ay * s; o.z = az * s;
+    if (portCav15BgRay(&o, &d, l, &dist, &room) && dist < l - 15.0f * s) return 0;
+    q.x = x * s; q.y = (y + 30.0f) * s; q.z = z * s;
+    st = c->prop->stan;
+    dt = stanFindTileBelowPos(&q, NULL, &fy);
+    if (!st || !dt || st == dt) return 1;   /* a point on a wall / no floor under it: the ray decides */
+    chrSetMoving(c, 0);
+    l = stanTestLineUnobstructed(&st, c->prop->pos.x, c->prop->pos.z, q.x, q.z, CDTYPE_DOORS, c->chrheight - 20.0f, c->chrheight - 20.0f, 0.0f, 1.0f) != 0 ? 1.0f : 0.0f;
+    chrSetMoving(c, 1);
+    return l > 0.5f;
+}
+/* M2 #28: what Bond carries changes how fast he is noticed (T multiplier) */
+static s32 s_testWeapon = -1;   /* tests: the weapon Bond is seen with (-1 = the one in hand) */
+static s32 s_testQuiet;          /* tests: no alarm waves (a check of one soldier's own reaction) */
+static f32 bondWeaponT(void)
+{
+    switch (s_testWeapon >= 0 ? s_testWeapon : getCurrentPlayerWeaponId(GUNRIGHT)) {
+    case ITEM_ROCKETLAUNCH: case ITEM_GRENADELAUNCH: case ITEM_SNIPERRIFLE: case ITEM_AUTOSHOT: case ITEM_SHOTGUN: case ITEM_LASER: case ITEM_GOLDENGUN:
+        return 0.65f;
+    case ITEM_AK47: case ITEM_M16: case ITEM_FNP90: case ITEM_SPECTRE: case ITEM_UZI: case ITEM_MP5K: case ITEM_SKORPION:
+        return 0.85f;
+    case ITEM_WPPKSIL: case ITEM_MP5KSIL: return 1.1f;
+    case ITEM_UNARMED: case ITEM_FIST: case ITEM_KNIFE: case ITEM_THROWKNIFE: case ITEM_WATCHLASER: case ITEM_DOORDECODER: case ITEM_BOMBCASE: case ITEM_PITONGUN:
+        return 1.3f;
+    default: return 1.0f;
+    }
 }
 s32 arkTacRawSee(ChrRecord *c) { return c && c->prop && haveBond() && lineToBond(c, 0); }
 /* yaw offset (rad, signed) between the chr's facing and the point */
@@ -342,6 +477,8 @@ static void say(ChrRecord *c, s32 k)
 }
 
 /* ------------------------------------------------------------------ state changes */
+static s32 calm(const Tac *t);
+static void broadcast(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 kind, const char *why);
 static void setSt(ChrRecord *c, Tac *t, s32 st, const char *why)
 {
     if (t->st == st) return;
@@ -377,7 +514,7 @@ static void enterCombat(ChrRecord *c, Tac *t, const char *why)
 }
 static void enterSusp(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, const char *why)
 {
-    if (t->st != ARK_TAC_IDLE && t->st != ARK_TAC_SUSP) return;
+    if (!calm(t) && t->st != ARK_TAC_SUSP) return;
     t->sx = x; t->sy = y; t->sz = z;
     if (t->st == ARK_TAC_SUSP) return;   /* a fresh stimulus: just the new spot */
     if (c->actiontype == ACT_PATROL && !t->path) t->path = c->act_patrol.path;
@@ -404,6 +541,7 @@ static void enterSearch(ChrRecord *c, Tac *t, s32 call, const char *why)
 static void noteSeen(Tac *t)
 {
     bondFeet(&t->lkx, &t->lky, &t->lkz); t->hasLk = 1; t->lkT = g_GlobalTimer; t->lostT = 0; t->seeNow = 1;
+    arkEnvBond(NULL, &t->lkvx, &t->lkvz);   /* his course as last seen (M2 #23) */
 }
 static void confirm(ChrRecord *c, Tac *t, s32 allowSurprise, const char *why)
 {
@@ -423,37 +561,65 @@ static void confirm(ChrRecord *c, Tac *t, s32 allowSurprise, const char *why)
         c->actiontype = ACT_SURPRISED; c->sleep = 0;
         modelSetAnimEndFrame(c->model, 10.0f + (f32)t->surpriseLen);
         say(c, ARK_CALL_CONTACT);
+        broadcast(c, t, t->lkx, t->lky, t->lkz, ARK_EV_RADIO, "contact");
         return;
     }
     enterCombat(c, t, why);
     say(c, prev == ARK_TAC_SEARCH ? ARK_CALL_THERE : ARK_CALL_CONTACT);
+    broadcast(c, t, t->lkx, t->lky, t->lkz, ARK_EV_RADIO, "contact");   /* M2 #23 */
 }
 
 /* ------------------------------------------------------------------ perception (IDLE / SUSP / SEARCH) */
-static void perceive(ChrRecord *c, Tac *t, s32 dt)
+static s32 calm(const Tac *t) { return t->st == ARK_TAC_IDLE || t->st == ARK_TAC_COOL; }
+/* seconds from nothing to a confirmed sighting right now; 0 = he cannot see Bond (M2 #20 #25 #26 #28 #29) */
+static f32 seeT(ChrRecord *c, Tac *t, s32 *periph, s32 *posture, s32 *partial)
 {
-    f32 bx, by, bz, d, off, T, range2, fog2, dw2, s = sc();
-    s32 see;
-    if (!haveBond()) return;
+    f32 bx, by, bz, d, off, T, range2, fog2, dw2, v = 0.0f, s = sc();
+    s32 cp;
+    *periph = *posture = *partial = 0;
+    if (!haveBond()) return 0.0f;
     bondFeet(&bx, &by, &bz);
     d = distBond(c);
     off = fabsf(offAngle(c, bx, bz)) * DEG;
     dw2 = (d * s) * (d * s);
     range2 = c->visionrange * c->visionrange * 10000.0f;
     fog2 = fogGetScaledFarFogIntensitySquared();
-    see = bondviewGetVisibleToGuardsFlag() && off <= CONE_DEG && dw2 < range2 && (fog2 <= 0.0f || dw2 < fog2) && lineToBond(c, 0);
-    if (see) {
+    if (!bondviewGetVisibleToGuardsFlag() || off > CONE_DEG || dw2 >= range2 || (fog2 > 0.0f && dw2 >= fog2) || !lineToBond(c, 0)) return 0.0f;
+    if (smokeToBond(c)) { G.st.smokeLost++; return 0.0f; }
+    T = 0.25f + d / 400.0f;
+    if (off < FOCUS_DEG) T *= 0.7f;                  /* straight ahead */
+    else if (off > SIDE_DEG) { T *= 2.5f; *periph = 1; }   /* the corner of his eye */
+    cp = currentPlayerGetCrouchPos();
+    if (cp == CROUCH_SQUAT) { T *= 2.2f; *posture = 1; }
+    else if (cp == CROUCH_HALF) { T *= 1.5f; *posture = 1; }
+    else { arkEnvBond(&v, NULL, NULL); if (v >= STEP_RUN_V) T *= 0.8f; }   /* running upright in the open */
+    if (partialCover(c)) { T *= 1.8f; *partial = 1; }                     /* only his head and shoulders show */
+    T *= bondWeaponT();
+    if (t->st == ARK_TAC_COOL) T *= COOL_T;          /* still sharp */
+    else if (t->st != ARK_TAC_IDLE) T *= 0.75f;      /* already looking for something */
+    return T;
+}
+static void perceive(ChrRecord *c, Tac *t, s32 dt)
+{
+    f32 bx, by, bz, d, off, T;
+    s32 pe, po, pa;
+    if (!haveBond()) return;
+    bondFeet(&bx, &by, &bz);
+    T = seeT(c, t, &pe, &po, &pa);
+    t->lastTsee = T; t->periph = pe; t->posture = po; t->partial = pa;
+    if (T > 0.0f) {
+        d = distBond(c);
+        off = fabsf(offAngle(c, bx, bz)) * DEG;
         G.st.gateSee++;
-        T = 0.25f + d / 400.0f;                            /* seconds from nothing to a confirmed sighting */
-        if (off > SIDE_DEG) T *= 2.5f;                     /* the corner of his eye */
-        if (currentPlayerGetCrouchPos() == 0) T *= 1.6f;   /* 0 = squatting */
-        if (t->st != ARK_TAC_IDLE) T *= 0.75f;             /* already looking for something */
-        if (d < CONFIRM_NEAR && off < SIDE_DEG) t->aware = 1.0f;
+        if (po) G.st.crouchSeen++;
+        if (pa) G.st.partialCover++;
+        if ((d < CONFIRM_NEAR && off < SIDE_DEG) || (d < 110.0f && off < FOCUS_DEG + 15.0f && t->st != ARK_TAC_IDLE)) t->aware = 1.0f;   /* right in front of him (t962u) */
         else t->aware += ((f32)dt / 60.0f) / T;
+        if (pe && t->aware > PERIPH_CAP) { t->aware = PERIPH_CAP; G.st.periphCapped++; }   /* he has to turn and look first */
         if (t->st == ARK_TAC_SUSP) { t->sx = bx; t->sy = by; t->sz = bz; }
         if (t->aware >= 1.0f) { confirm(c, t, 1, "saw Bond"); return; }
-        if (t->st == ARK_TAC_IDLE && t->aware >= SUSP_AT) enterSusp(c, t, bx, by, bz, "a glimpse");
-    } else if (t->st == ARK_TAC_IDLE) {
+        if (calm(t) && t->aware >= SUSP_AT) enterSusp(c, t, bx, by, bz, pe ? "something at the edge of his view" : "a glimpse");
+    } else if (calm(t)) {
         t->aware -= 0.2f * (f32)dt / 60.0f;
         if (t->aware < 0.0f) t->aware = 0.0f;
     }
@@ -581,19 +747,347 @@ static void tickAct(ChrRecord *c, Tac *t, s32 dt)
     }
 }
 
+/* ------------------------------------------------------------------ M2: stimuli, alarms, the radio, cover */
+static s32 extOnce(ChrRecord *c, s32 id, f32 speed)
+{
+    if (reacting(c) || c->actiontype == ACT_ANIM) return 0;
+    if (!playExt(c, id, speed)) return 0;
+    G.st.extAnims++;
+    return 1;
+}
+static void enterCool(ChrRecord *c, Tac *t, s32 call, const char *why)
+{
+    setSt(c, t, ARK_TAC_COOL, why);
+    t->coolT = 0; t->act = ARK_TACT_NONE; t->cover = 0; t->flinch = 0; t->stimPrio = 0; t->stimKind = 0;
+    if (t->aware < 0.35f) t->aware = 0.35f;
+    G.st.coolEnter++;
+    say(c, call >= 0 ? call : ARK_CALL_COOL);
+    if (!reacting(c)) { stand(c); restorePatrol(c, t); }
+}
+/* a suspicious look at a spot (calm -> SUSP, or a new spot while suspicious) */
+static void suspAt(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 call, f32 aware, const char *why)
+{
+    if (t->st == ARK_TAC_SUSP) {
+        f32 dx = x - t->sx, dz = z - t->sz;
+        t->sx = x; t->sy = y; t->sz = z;
+        if (dx * dx + dz * dz > 60.0f * 60.0f) { t->walk = 0; t->look = 0; t->stT = 31; t->goalOn = 0; }
+        if (call >= 0) say(c, call);
+    } else {
+        if (c->actiontype == ACT_PATROL && !t->path) t->path = c->act_patrol.path;
+        setSt(c, t, ARK_TAC_SUSP, why);
+        t->sx = x; t->sy = y; t->sz = z;
+        t->susps++;
+        if (!reacting(c) && c->actiontype != ACT_ANIM) stand(c);
+        say(c, call >= 0 ? call : ARK_CALL_WHAT);
+    }
+    if (t->aware < aware) t->aware = aware;
+    if (t->aware > 0.95f) t->aware = 0.95f;
+}
+/* move up to a spot and search there (a new spot while searching) */
+static void searchAt(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 call, const char *why)
+{
+    t->lkx = x; t->lky = y; t->lkz = z; t->hasLk = 1; t->lkT = g_GlobalTimer;
+    if (t->aware < 0.7f) t->aware = 0.7f;
+    if (t->st == ARK_TAC_SEARCH) {
+        t->look = 0; t->stT = 0; t->cover = 0; t->walk = 0;
+        if (call >= 0) say(c, call);
+        if (!reacting(c) && c->actiontype != ACT_ANIM && distTo(c, x, z) > 25.0f && plotTo(c, x, y, z, SPEED_RUN)) { t->goalOn = 1; t->gx = x; t->gz = z; }
+        return;
+    }
+    if (c->actiontype == ACT_PATROL && !t->path) t->path = c->act_patrol.path;
+    enterSearch(c, t, call, why);
+}
+/* a spot near him the threat cannot see (a wall between): 1 = found */
+static s32 findCover(ChrRecord *c, f32 fx, f32 fy, f32 fz, f32 *cx, f32 *cz)
+{
+    static const f32 kr[3] = { 70.0f, 110.0f, 150.0f };
+    f32 ax, ay, az, s = sc(), base;
+    s32 i;
+    authOf(c, &ax, &ay, &az);
+    base = atan2f(ax - fx, az - fz);
+    for (i = 0; i < 24; i++) {
+        f32 a = base + (f32)((i % 8) - 4) * (PI_F / 4.0f), r = kr[i / 8], x = ax + r * sinf(a), z = az + r * cosf(a), l, dist = 0.0f;
+        coord3d o, d;
+        s32 room = 0;
+        if (!arkAiCanStep(c, x, z)) continue;
+        o.x = fx * s; o.y = (fy + 40.0f) * s; o.z = fz * s;
+        d.x = (x - fx) * s; d.y = (ay - 22.0f + 40.0f - (fy + 40.0f)) * s; d.z = (z - fz) * s;
+        l = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (l < 1e-3f) continue;
+        d.x /= l; d.y /= l; d.z /= l;
+        if (portCav15BgRay(&o, &d, l, &dist, &room) && dist < l - 10.0f * s) { *cx = x; *cz = z; return 1; }
+    }
+    return 0;
+}
+static void startCover(ChrRecord *c, Tac *t, f32 fx, f32 fy, f32 fz)
+{
+    f32 ax, ay, az;
+    G.st.covers++;
+    t->coverT = 0;
+    if (findCover(c, fx, fy, fz, &t->cx, &t->cz)) {
+        authOf(c, &ax, &ay, &az);
+        if (plotTo(c, t->cx, ay - 22.0f, t->cz, SPEED_RUN)) { t->cover = 1; t->goalOn = 1; t->gx = t->cx; t->gz = t->cz; return; }
+    }
+    t->cover = 2;   /* nothing near: down on one knee where he is */
+    if (!reacting(c) && c->actiontype != ACT_ANIM) { chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c); }
+}
+static Tac *tacAt(s32 j) { ChrRecord *o = &g_ChrSlots[j]; Tac *u = &G.t[j]; return (u->used && u->num == o->chrnum && arkAiIsTac(o) && !dying(o)) ? u : NULL; }
+static void secure(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z);
+static s32 stim(ChrRecord *c, Tac *t, s32 kind, f32 x, f32 y, f32 z, const char *why);
+/* M2 #4 #23: near guards are warned (they move up), the rooms around get Bond's last course (they cover the way in) */
+static void broadcast(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 kind, const char *why)
+{
+    s32 j, me = slotOf(c), far = 0, near = 0, now = g_GlobalTimer;
+    f32 ax, ay, az, vx = 0.0f, vz = 0.0f, px = x, pz = z;
+    (void)t;
+    if (s_testQuiet) return;   /* tests: one soldier's reaction on its own */
+    if (G.radioT && now - G.radioT < 240) return;   /* one alarm wave at a time */
+    G.radioT = now ? now : 1;
+    authOf(c, &ax, &ay, &az);
+    if (kind == ARK_EV_RADIO) { arkEnvBond(NULL, &vx, &vz); px = x + vx * 150.0f; pz = z + vz * 150.0f; }   /* where he was heading */
+    for (j = 0; j < g_NumChrSlots && j < TSLOTS; j++) {
+        ChrRecord *o = &g_ChrSlots[j];
+        Tac *u;
+        f32 ox, oy, oz, d;
+        if (j == me || !(u = tacAt(j))) continue;
+        if (u->st == ARK_TAC_COMBAT || u->st == ARK_TAC_SURPRISE) continue;
+        authOf(o, &ox, &oy, &oz);
+        if (fabsf(oy - ay) > 200.0f) continue;
+        d = sqrtf((ox - ax) * (ox - ax) + (oz - az) * (oz - az));
+        if (d <= WARN_NEAR && (d < 300.0f || seePoint(o, ax, ay + 10.0f, az))) {
+            if (stim(o, u, ARK_EV_RADIO, x, y, z, why)) { near++; G.st.radioRecv++; }
+        } else if (d <= RADIO_RANGE && arkEnvPrio(ARK_EV_RADIO) >= u->stimPrio && u->st != ARK_TAC_SECURE) {
+            secure(o, u, px, y, pz); far++; G.st.radioRecv++;
+        }
+    }
+    if (near || far) { G.st.radioSent++; printf(TAC ": chr 0x%x raises the alarm (%s): %d nearby move up, %d in the rooms around cover the way in\n", (u32)(u16)c->chrnum, why, near, far); }
+    if (far) say(c, ARK_CALL_RADIO);
+}
+/* M2 #23: a warned guard in a neighbouring room moves toward the alarm and covers the way in */
+static void secure(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z)
+{
+    f32 d;
+    if (dying(c) || reacting(c)) return;
+    if (c->actiontype == ACT_PATROL && !t->path) t->path = c->act_patrol.path;
+    setSt(c, t, ARK_TAC_SECURE, "radio: an alarm next door");
+    t->sx = x; t->sy = y; t->sz = z; t->stimKind = ARK_EV_RADIO; t->stimPrio = arkEnvPrio(ARK_EV_RADIO);
+    t->secT = 0; t->secures++; G.st.secures++;
+    if (t->aware < 0.6f) t->aware = 0.6f;
+    t->extT = extOnce(c, PORT_ANIMEXT_GUARD_RADIO_EAR, 1.2f) ? 1 : 0;
+    d = distTo(c, x, z);
+    t->walk = d > SECURE_SHORT + 40.0f ? 0 : 2;
+    say(c, ARK_CALL_SECURE);
+}
+/* M2 #4: a body / a comrade under fire in view: warn the others, alarm, cover first */
+static void alarm(ChrRecord *c, Tac *t, s32 kind, f32 x, f32 y, f32 z, const char *why)
+{
+    if (c->actiontype == ACT_PATROL && !t->path) t->path = c->act_patrol.path;
+    t->lkx = x; t->lky = y; t->lkz = z; t->hasLk = 1; t->lkT = g_GlobalTimer;
+    if (t->aware < 0.8f) t->aware = 0.8f;
+    if (t->st != ARK_TAC_SEARCH) enterSearch(c, t, -1, why); else { t->look = 0; t->stT = 0; }
+    say(c, kind == ARK_EV_BODY ? ARK_CALL_DOWN : ARK_CALL_UNDER);
+    t->alarms++;
+    if (kind == ARK_EV_BODY) { t->bodies++; G.st.bodies++; } else G.st.comradeAlarms++;
+    t->extT = (kind == ARK_EV_BODY && extOnce(c, PORT_ANIMEXT_GUARD_FIND_BODY, 1.4f)) ? 1 : 0;
+    if (!t->extT) startCover(c, t, x, y, z);
+    else t->cover = 3;   /* cover after the clip */
+    broadcast(c, t, x, y, z, kind, why);
+}
+/* M2 #22 a flinch (impact close by) */
+static void flinch(ChrRecord *c, Tac *t)
+{
+    if (t->flinch || reacting(c)) return;
+    t->flinch = 1; t->flinchT = 0; t->flinches++; G.st.flinches++;
+    if (!extOnce(c, PORT_ANIMEXT_GUARD_FLINCH_CHEST, 1.5f) && !extOnce(c, PORT_ANIMEXT_GUARD_DUCK, 1.6f)) chrlvActorLookFlustered(c);
+}
+/* t964u: hit from hiding - he knows where the round came from, not where Bond is: turn to the shot's direction, cover,
+ * then move up carefully toward his guess; Bond only once he really sees him (or hears a loud shot close by) */
+static void shotFrom(ChrRecord *c, Tac *t)
+{
+    f32 ax, ay, az, bx, by, bz, a, d, r;
+    authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+    a = atan2f(bx - ax, bz - az) + ((f32)rnd(-200, 200) / 1000.0f) * 0.35f;   /* +-20 deg */
+    d = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
+    r = d * ((f32)rnd(60, 125) / 100.0f); if (r < 80.0f) r = 80.0f; if (r > 900.0f) r = 900.0f;
+    G.st.hitsBlind++;
+    printf(TAC ": chr 0x%x hit from hiding - turns to the shot (%.0f deg off Bond's bearing, guess %.0f of %.0f auth)\n", (u32)(u16)c->chrnum,
+           fabsf(wrapPi(a - atan2f(bx - ax, bz - az))) * DEG, r, d);
+    t->turnFast = 30;
+    arkEnvPush(ARK_EV_COMRADE, ax, ay - 22.0f, az, c->chrnum);
+    if (t->st == ARK_TAC_COMBAT) { t->lkx = ax + r * sinf(a); t->lkz = az + r * cosf(a); t->lky = by; t->hasLk = 1; return; }
+    t->stimKind = ARK_EV_COMRADE; t->stimPrio = arkEnvPrio(ARK_EV_COMRADE);
+    searchAt(c, t, ax + r * sinf(a), by, az + r * cosf(a), ARK_CALL_FIRE, "hit from hiding");
+    t->cover = 2; t->coverT = 0;   /* he stays down a moment first (the hit clip ends kneeling / standing) */
+    t->sx = t->lkx; t->sz = t->lkz;
+}
+/* every stimulus goes through here (M2 #48: a weaker one never overrides a stronger one) */
+static s32 stim(ChrRecord *c, Tac *t, s32 kind, f32 x, f32 y, f32 z, const char *why)
+{
+    s32 pr = arkEnvPrio(kind);
+    f32 d;
+    if (dying(c) || t->st == ARK_TAC_COMBAT || t->st == ARK_TAC_SURPRISE) return 0;
+    if ((t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SECURE) && pr < t->stimPrio) {
+        G.st.stimIgnored++;
+        printf(TAC ": chr 0x%x ignores %s (busy with %s)\n", (u32)(u16)c->chrnum, arkEnvName(kind), arkEnvName(t->stimKind));
+        return 0;
+    }
+    if (kind < 16) G.st.stims[kind]++;
+    t->stimKind = kind; t->stimPrio = pr;
+    printf(TAC ": chr 0x%x reacts to %s at %.0f %.0f (%s)\n", (u32)(u16)c->chrnum, arkEnvName(kind), x, z, why);
+    switch (kind) {
+    case ARK_EV_EXPLOSION: searchAt(c, t, x, y, z, ARK_CALL_BOOM, why); t->turnFast = 30; break;
+    case ARK_EV_LOUD:      searchAt(c, t, x, y, z, ARK_CALL_MOVE, why); break;
+    case ARK_EV_BODY: case ARK_EV_COMRADE: alarm(c, t, kind, x, y, z, why); break;
+    case ARK_EV_RADIO:     searchAt(c, t, x, y, z, ARK_CALL_MOVE, why); break;
+    case ARK_EV_GLASS:     suspAt(c, t, x, y, z, ARK_CALL_GLASS, 0.5f, why); break;
+    case ARK_EV_CAMERA:    suspAt(c, t, x, y, z, ARK_CALL_CAMERA, 0.5f, why); break;
+    case ARK_EV_IMPACT:    flinch(c, t); t->turnFast = 25; suspAt(c, t, x, y, z, ARK_CALL_IMPACT, 0.6f, why); break;
+    case ARK_EV_TRACE:     suspAt(c, t, x, y, z, ARK_CALL_TRACE, 0.45f, why); break;
+    case ARK_EV_DOOR:      suspAt(c, t, x, y, z, ARK_CALL_DOOR, 0.4f, why); break;
+    case ARK_EV_STEP:
+        d = distBond(c);
+        if (d < 120.0f) t->turnFast = 20;   /* right behind him: a quick turn */
+        suspAt(c, t, x, y, z, ARK_CALL_STEPS, d < 120.0f ? 0.6f : 0.35f, why);
+        break;
+    default:               suspAt(c, t, x, y, z, ARK_CALL_WHAT, 0.35f, why); break;
+    }
+    return 1;
+}
+/* M2 #18 #22 #27 #30 #48: the world events around him (every ~12 ticks) */
+static void envScan(ChrRecord *c, Tac *t)
+{
+    s32 i, n = arkEnvCount(), now = g_GlobalTimer, best = -1, bestPr = -1, newest = t->evSeen, bestTrace = 0;
+    f32 ax, ay, az, bestD = 1e9f;
+    ArkEnvEv *be = NULL;
+    authOf(c, &ax, &ay, &az);
+    for (i = 0; i < n; i++) {
+        const ArkEnvEv *e = arkEnvGet(i);
+        s32 age = now - e->t, fresh = e->id > t->evSeen, cand = 0, asTrace = 0, pr;
+        f32 dx = e->x - ax, dz = e->z - az, d = sqrtf(dx * dx + dz * dz), off;
+        if (e->id > newest) newest = e->id;
+        if (fabsf(e->y - (ay - 22.0f)) > 250.0f && e->kind != ARK_EV_EXPLOSION) continue;
+        off = fabsf(offAngle(c, e->x, e->z)) * DEG;
+        switch (e->kind) {
+        case ARK_EV_EXPLOSION: cand = fresh && age < 90 && (d < 900.0f || (d < BOOM_R && seePoint(c, e->x, e->y + 30.0f, e->z))); break;   /* heard close, seen far */
+        case ARK_EV_GLASS:
+            if (fresh && age < 120) cand = d < GLASS_R && (d < 350.0f || seePoint(c, e->x, e->y, e->z));
+            else if (!e->trace && age >= 120 && age < 3600 && d < TRACE_R && off < 70.0f && seePoint(c, e->x, e->y, e->z)) { cand = 1; asTrace = 1; }
+            break;
+        case ARK_EV_CAMERA: cand = fresh && age < 120 && d < CAMERA_R && (d < 400.0f || seePoint(c, e->x, e->y, e->z)); break;
+        case ARK_EV_COMRADE: cand = fresh && age < 40 && e->ref != c->chrnum && d < COMRADE_RANGE && seePoint(c, e->x, e->y, e->z); break;
+        case ARK_EV_TRACE: cand = !e->noticed && age >= 120 && age < 3600 && d < TRACE_R && off < 70.0f && seePoint(c, e->x, e->y, e->z); break;
+        case ARK_EV_DOOR:
+            if (!e->noticed && d < DOOR_R && off < 100.0f && arkEnvDoorOpen(e->ref, NULL, NULL, NULL)) {
+                f32 k = d > 1.0f ? 40.0f / d : 0.0f;   /* the doorway seen from his side (the door's own point sits in the wall) */
+                cand = seePoint(c, e->x - dx * k, ay + 10.0f, e->z - dz * k) || seePoint(c, e->x - dx * k, e->y, e->z - dz * k);
+                if (!cand) printf(TAC ": chr 0x%x cannot see the open door %d (%.0f auth, %.0f deg)\n", (u32)(u16)c->chrnum, e->id, d, off);
+            }
+            break;
+        default: break;
+        }
+        if (!cand) continue;
+        pr = arkEnvPrio(asTrace ? ARK_EV_TRACE : e->kind);
+        if (pr > bestPr || (pr == bestPr && d < bestD)) { best = i; bestPr = pr; bestD = d; bestTrace = asTrace; be = arkEnvById(e->id); }
+    }
+    t->evSeen = newest;
+    if (best < 0 || !be) return;
+    if (stim(c, t, bestTrace ? ARK_EV_TRACE : be->kind, be->x, be->y, be->z, bestTrace ? "broken glass" : arkEnvName(be->kind))) {
+        if (bestTrace) be->trace = 1;
+        if (be->kind == ARK_EV_TRACE || be->kind == ARK_EV_DOOR) be->noticed = 1;
+    }
+}
+/* M2 #4: a body in view (each body is found once) */
+static void bodyScan(ChrRecord *c, Tac *t)
+{
+    s32 i;
+    f32 ax, ay, az;
+    authOf(c, &ax, &ay, &az);
+    for (i = 0; i < g_NumChrSlots && i < TSLOTS; i++) {
+        ChrRecord *o = &g_ChrSlots[i];
+        f32 ox, oy, oz, d;
+        if (o == c || !o->model || !o->prop || (o->hidden & CHRHIDDEN_REMOVE) || o->chrnum < 0) continue;
+        if (!(chrIsDead(o) || o->actiontype == ACT_DEAD || o->actiontype == ACT_DIE)) continue;
+        if (G.bodyNum[i] == o->chrnum + 1) continue;
+        authOf(o, &ox, &oy, &oz);
+        if (fabsf(oy - ay) > 150.0f) continue;
+        d = sqrtf((ox - ax) * (ox - ax) + (oz - az) * (oz - az));
+        if (d > BODY_RANGE || fabsf(offAngle(c, ox, oz)) * DEG > 75.0f) continue;
+        if (!seePoint(c, ox, oy, oz) && !seePoint(c, ox, oy + 20.0f, oz)) continue;   /* the body on the floor: its middle or a bit above */
+        G.bodyNum[i] = (s16)(o->chrnum + 1);
+        stim(c, t, ARK_EV_BODY, ox, oy - 22.0f, oz, "found a body");
+        return;
+    }
+}
+/* M2 #21: footsteps - running is heard (also right behind him), a slow walk / crouching is not */
+static void hearSteps(ChrRecord *c, Tac *t)
+{
+    f32 v = 0.0f, r = 0.0f, d, bx, by, bz, ax, ay, az, j;
+    if (!haveBond()) return;
+    arkEnvBond(&v, NULL, NULL);
+    if (v < 0.05f) return;
+    if (currentPlayerGetCrouchPos() == CROUCH_STAND) r = v >= STEP_RUN_V ? STEP_RUN_R : v >= STEP_WALK_V ? STEP_WALK_R : 0.0f;
+    d = distBond(c);
+    authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+    if (fabsf(by - (ay - 22.0f)) > 80.0f) return;
+    if (r <= 0.0f || d >= r) { if (d < STEP_RUN_R) G.st.stepsSilent++; return; }
+    if (d > r * 0.5f && !seePoint(c, bx, by + 20.0f, bz)) { G.st.stepsSilent++; return; }   /* through a wall: only close */
+    if (t->st == ARK_TAC_SUSP && t->stimKind == ARK_EV_STEP && t->stT < 45) return;   /* already turning to it */
+    G.st.stepsHeard++;
+    j = d * 0.12f;
+    bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
+    bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
+    stim(c, t, ARK_EV_STEP, bx, by, bz, v >= STEP_RUN_V ? "running footsteps" : "footsteps");
+}
+/* the per-frame senses (t961u-t963u: live every other frame, also while he walks / runs to a noise) */
+static void sense(ChrRecord *c, Tac *t, s32 dt)
+{
+    G.st.senseFrames++;
+    if (t->st == ARK_TAC_COMBAT) {
+        s32 a, f, sm = 0;
+        a = lineToBond(c, 0);
+        if (a && smokeToBond(c)) { a = 0; sm = 1; t->smokeT = g_GlobalTimer; G.st.smokeLost++; }
+        f = a ? lineToBond(c, 2) : 0;
+        if (a) noteSeen(t); else t->seeNow = 0;
+        t->sightClear = a; t->fireClear = f;
+        if (!a) t->blockKind = 1;
+        else if (comradeOnLine(c)) { t->blockKind = 2; t->fireClear = 0; }   /* a comrade in the way: fan out */
+        else if (!f) {   /* he sees Bond, the round would not get there: glass / a grate */
+            if (t->blockKind != 3) say(c, ARK_CALL_BEHINDGLASS);
+            t->blockKind = 3;
+        } else t->blockKind = 0;
+        if (sm && t->lostT < 10) say(c, ARK_CALL_SMOKE);
+        return;
+    }
+    if (t->st == ARK_TAC_SURPRISE) return;
+    perceive(c, t, dt);
+    if (t->st == ARK_TAC_COMBAT || t->st == ARK_TAC_SURPRISE) return;
+    if ((t->envT += dt) >= 12) { t->envT = 0; envScan(c, t); if (t->st == ARK_TAC_COMBAT) return; bodyScan(c, t); }
+    if ((calm(t) || t->st == ARK_TAC_SUSP) && (t->stepT += dt) >= 6) { t->stepT = 0; hearSteps(c, t); }
+}
+
 /* ------------------------------------------------------------------ the per-chr tick */
 s32 portArkTacSkip(ChrRecord *c)
 {
     Tac *t = tacOf(c);
     if (!t || dying(c)) return 0;
-    if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SURPRISE || t->st == ARK_TAC_SEARCH) return 1;
+    if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SURPRISE || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SECURE) return 1;
     if (t->st == ARK_TAC_COMBAT && t->act != ARK_TACT_NONE) return 1;
+    return 0;
+}
+/* a clip of the layer's still running: wait (1), or it ended (0, back to standing) */
+static s32 extWait(ChrRecord *c, Tac *t, s32 dt)
+{
+    if (!t->extT) return 0;
+    t->extT += dt;
+    if (c->actiontype == ACT_ANIM && t->extT < 150) return 1;
+    if (c->actiontype == ACT_ANIM) stand(c);
+    t->extT = 0;
     return 0;
 }
 void portArkTacTick(ChrRecord *c)
 {
     Tac *t = tacOf(c);
-    s32 now = g_GlobalTimer, dt, near;
+    s32 now = g_GlobalTimer, dt, near, hitNow = 0, seeNow;
     f32 bx, by, bz;
     if (!t || dying(c) || !haveBond()) return;
     dt = t->lastT ? now - t->lastT : 1;
@@ -605,9 +1099,10 @@ void portArkTacTick(ChrRecord *c)
     if (t->duckCd > 0) t->duckCd -= dt;
     if (t->spreadCd > 0) t->spreadCd -= dt;
     if (t->pauseT > 0) t->pauseT -= dt;
+    if (t->turnFast > 0) t->turnFast -= dt;
     /* suppression: hits and the stock near-miss flag (Bond's rays are counted in portArkTacPlayerRound) */
     if (c->numarghs != t->arghs) {
-        if (c->numarghs > t->arghs) { t->supp += 0.4f; G.st.hits++; }
+        if (c->numarghs > t->arghs) { t->supp += 0.4f; G.st.hits++; hitNow = 1; }
         t->arghs = c->numarghs;
     }
     near = (c->chrflags & CHRFLAG_NEAR_MISS) != 0;
@@ -619,20 +1114,34 @@ void portArkTacTick(ChrRecord *c)
     if (t->supp > G.st.suppMax) G.st.suppMax = t->supp;
     bondFeet(&bx, &by, &bz);
 
+    /* t964u: hit without seeing Bond - the shot's direction, no X-ray (anything but a fight in view) */
+    if (hitNow && t->st != ARK_TAC_SURPRISE && !(t->st == ARK_TAC_COMBAT && t->seeNow)) {
+        seeNow = lineToBond(c, 0) && !smokeToBond(c) && fabsf(offAngle(c, bx, bz)) * DEG <= CONE_DEG;
+        if (seeNow) { if (t->st != ARK_TAC_COMBAT) confirm(c, t, 0, "hit, Bond in view"); else noteSeen(t); }
+        else shotFrom(c, t);
+        if (t->st != ARK_TAC_COMBAT) return;
+    }
+
     switch (t->st) {
     case ARK_TAC_IDLE:
-        if (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL || near || c->numarghs) {
-            /* the stock script went for Bond anyway (shot at / hit / an alarm list): he is in the fight */
-            if (lineToBond(c, 0)) confirm(c, t, 0, "stock attack"); else { enterCombat(c, t, "stock attack, no sight"); t->lostT = LOST_SEARCH / 2; }
+    case ARK_TAC_COOL:
+        if (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL || near) {
+            /* the stock script went for Bond anyway (shot at / an alarm list): in the fight only with Bond in view */
+            if (lineToBond(c, 0)) confirm(c, t, 0, "stock attack");
+            else { chrStopFiring(c); stand(c); if (t->hasLk) searchAt(c, t, t->lkx, t->lky, t->lkz, ARK_CALL_MOVE, "stock alarm, no sight"); else shotFrom(c, t); }
             break;
         }
-        if (t->perT >= 4) { perceive(c, t, t->perT); t->perT = 0; }
+        if (t->st == ARK_TAC_COOL && (t->coolT += dt) > COOL_TIME) { G.st.coolExit++; enterIdle(c, t, -1, 0.1f, "cooled down"); }
         break;
     case ARK_TAC_SUSP: {
         f32 d;
-        if (t->perT >= 4) { perceive(c, t, t->perT); t->perT = 0; if (t->st != ARK_TAC_SUSP) break; }
         if (reacting(c)) break;
-        if (c->actiontype == ACT_STAND || c->actiontype == ACT_KNEEL) turnToward(c, t->sx, t->sz, TURN_SUSP * dt);
+        if (t->flinch) {   /* M2 #22: the flinch, then the turn */
+            t->flinchT += dt;
+            if ((c->actiontype != ACT_ANIM && t->flinchT > 6) || t->flinchT > 40) { if (c->actiontype == ACT_ANIM) stand(c); t->flinch = 0; }
+            else break;
+        }
+        if (c->actiontype == ACT_STAND || c->actiontype == ACT_KNEEL) turnToward(c, t->sx, t->sz, (t->turnFast > 0 ? TURN_SURPRISE : TURN_SUSP) * dt);
         d = distTo(c, t->sx, t->sz);
         if (!t->walk && t->stT > 30) {
             if (d > 60.0f && d < 800.0f) {   /* walk over, but stop short of the spot (never onto whatever made the noise) */
@@ -644,16 +1153,18 @@ void portArkTacTick(ChrRecord *c)
             } else t->walk = 2;
         }
         if (!t->look && ((t->walk == 1 && (distTo(c, t->gx, t->gz) < 20.0f || d < SUSP_SHORT + 10.0f || (!moving(c) && t->stT > 60))) || (t->walk == 2 && t->stT > 70))) {
-            stand(c); chrlvActorLookFlustered(c); t->look = 1; t->lookT = 0;
+            stand(c);
+            if (!extOnce(c, PORT_ANIMEXT_GUARD_LOOKAROUND, 1.0f)) chrlvActorLookFlustered(c);
+            t->look = 1; t->lookT = 0;
         }
-        if (t->look && (t->lookT += dt) > SUSP_LOOK) { enterIdle(c, t, ARK_CALL_CLEAR, 0.15f, "nothing found"); break; }
-        if (t->stT > SUSP_MAX) enterIdle(c, t, ARK_CALL_CLEAR, 0.15f, "gave up");
+        if (t->look && (t->lookT += dt) > SUSP_LOOK) { if (t->stimPrio >= 3) enterCool(c, t, ARK_CALL_CLEAR, "nothing found"); else enterIdle(c, t, ARK_CALL_CLEAR, 0.15f, "nothing found"); break; }
+        if (t->stT > SUSP_MAX) { if (t->stimPrio >= 3) enterCool(c, t, ARK_CALL_CLEAR, "gave up"); else enterIdle(c, t, ARK_CALL_CLEAR, 0.15f, "gave up"); }
         break;
     }
     case ARK_TAC_SURPRISE: {
         f32 step;
         t->surpriseTicks += dt;
-        if (reacting(c) || (c->numarghs > 0 && t->arghs != c->numarghs)) { enterCombat(c, t, "hit while startled"); break; }
+        if (reacting(c)) { enterCombat(c, t, "hit while startled"); break; }
         step = turnToward(c, bx, bz, TURN_SURPRISE * dt) / (f32)dt * DEG;
         if (step > t->maxTurnSurprise) t->maxTurnSurprise = step;
         if (t->stT >= t->surpriseLen) {
@@ -663,35 +1174,81 @@ void portArkTacTick(ChrRecord *c)
         }
         break;
     }
-    case ARK_TAC_COMBAT: {
-        s32 a, b;
-        if (t->perT >= 3) {
-            t->perT = 0;
-            a = lineToBond(c, 0);
-            b = a ? lineToBond(c, 1) : 0;
-            if (a) noteSeen(t); else t->seeNow = 0;
-            t->blockKind = !a ? 1 : (!b ? 2 : 0);
-        }
+    case ARK_TAC_COMBAT:
         if (!t->seeNow) t->lostT += dt;
-        t->blockedT = (t->blockKind && t->lostT < LOST_SEARCH) ? t->blockedT + dt : 0;
+        t->blockedT = (t->blockKind && t->blockKind != 3 && t->lostT < LOST_SEARCH) ? t->blockedT + dt : 0;
+        /* Bond in view with a free line but the stock script is not shooting (still walking a route / standing, or a tactical move): engage */
+        if (t->seeNow && !t->blockKind && !reacting(c) && c->actiontype != ACT_ATTACK && c->actiontype != ACT_ATTACKWALK && c->actiontype != ACT_ATTACKROLL &&
+            c->actiontype != ACT_ANIM && c->actiontype != ACT_SIDESTEP && c->actiontype != ACT_JUMPOUT) {
+            if ((t->engageT += dt) > 40) {
+                t->engageT = 0;
+                printf(TAC ": chr 0x%x sees Bond and is not shooting (action %d) - engages\n", (u32)(u16)c->chrnum, c->actiontype);
+                chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->act = ARK_TACT_NONE;
+            }
+        } else t->engageT = 0;
         if (t->act != ARK_TACT_NONE) { tickAct(c, t, dt); break; }
         if (reacting(c) || c->actiontype == ACT_ANIM) break;
         if (t->reloadPending) startReload(c, t);
         else if (t->supp >= SUPP_DUCK && t->duckCd <= 0) startDuck(c, t);
-        else if (t->lostT > LOST_SEARCH) enterSearch(c, t, ARK_CALL_MOVE, "lost sight");
+        else if (t->lostT > LOST_SEARCH + (now - t->smokeT < 120 ? 120 : 0)) enterSearch(c, t, ARK_CALL_MOVE, "lost sight");
         else if (t->blockedT > BLOCK_STEP && t->stepCd <= 0) { startSidestep(c, t); t->blockedT = 0; }
         else if (t->spreadCd <= 0 && t->seeNow) trySpread(c, t, slotOf(c));
         break;
-    }
     case ARK_TAC_SEARCH:
-        if (t->perT >= 4) { perceive(c, t, t->perT); t->perT = 0; if (t->st != ARK_TAC_SEARCH) break; }
         if (reacting(c)) break;
-        if (!t->look && (distTo(c, t->lkx, t->lkz) < 30.0f || (t->stT > 30 && !moving(c)))) {
-            stand(c); chrlvActorLookFlustered(c); t->look = 1; t->lookT = 0;
+        if (extWait(c, t, dt)) break;
+        if (t->cover == 3) startCover(c, t, t->lkx, t->lky, t->lkz);
+        if (t->cover == 1) {   /* running to cover */
+            t->coverT += dt;
+            if (distTo(c, t->cx, t->cz) < 15.0f || (!moving(c) && t->coverT > 20) || t->coverT > 180) {
+                chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c);
+                t->cover = 2; t->coverT = 0;
+            }
+            break;
         }
-        if (t->look && (t->lookT += dt) > SEARCH_LOOK) { enterIdle(c, t, ARK_CALL_LOST, 0.45f, "search over"); break; }
-        if (t->stT > SEARCH_MAX) enterIdle(c, t, ARK_CALL_LOST, 0.45f, "search timed out");
+        if (t->cover == 2) {   /* down in cover, watching the spot */
+            t->coverT += dt;
+            if (c->actiontype == ACT_STAND || c->actiontype == ACT_KNEEL) turnToward(c, t->lkx, t->lkz, (t->turnFast > 0 ? TURN_SURPRISE : TURN_SUSP) * dt);
+            if (t->coverT < 150) break;
+            t->cover = 0; t->stT = 0;
+            stand(c);
+            if (distTo(c, t->lkx, t->lkz) > 25.0f && plotTo(c, t->lkx, t->lky, t->lkz, SPEED_WALK)) { t->goalOn = 1; t->gx = t->lkx; t->gz = t->lkz; }   /* carefully */
+            break;
+        }
+        if (!t->look && t->walk != 9 && t->stT > 30 && !moving(c) && distTo(c, t->lkx, t->lkz) >= 30.0f && arkAiCanStep(c, t->lkx, t->lkz)) {
+            coord3d to; f32 fy = 0; StandTile *tl = tileAt(t->lkx, t->lky, t->lkz, &fy);   /* the waypoint route ended short: the last bit straight */
+            t->walk = 9;
+            if (tl) { to.x = t->lkx * sc(); to.y = fy; to.z = t->lkz * sc(); sub_GAME_7F024CF8(c, &to); G.st.straightRuns++; break; }
+        }
+        if (!t->look && (distTo(c, t->lkx, t->lkz) < 30.0f || (t->stT > 30 && !moving(c)))) {
+            stand(c);
+            if (!extOnce(c, PORT_ANIMEXT_GUARD_LOOKAROUND, 1.0f)) chrlvActorLookFlustered(c);
+            t->look = 1; t->lookT = 0;
+        }
+        if (t->look && (t->lookT += dt) > SEARCH_LOOK) { enterCool(c, t, ARK_CALL_LOST, "search over"); break; }
+        if (t->stT > SEARCH_MAX) enterCool(c, t, ARK_CALL_LOST, "search timed out");
         break;
+    case ARK_TAC_SECURE: {   /* M2 #23 */
+        f32 d;
+        if (reacting(c)) break;
+        if (extWait(c, t, dt)) break;
+        t->secT += dt;
+        d = distTo(c, t->sx, t->sz);
+        if (!t->walk) {
+            f32 ax, ay, az, k;
+            authOf(c, &ax, &ay, &az);
+            k = (d - SECURE_SHORT) / d;
+            t->gx = ax + (t->sx - ax) * k; t->gz = az + (t->sz - az) * k;
+            if (plotTo(c, t->gx, t->sy, t->gz, SPEED_RUN) || plotTo(c, t->sx, t->sy, t->sz, SPEED_RUN)) { t->walk = 1; t->goalOn = 1; } else t->walk = 2;
+        }
+        if (t->walk == 1 && (d < SECURE_SHORT || distTo(c, t->gx, t->gz) < 20.0f || seePoint(c, t->sx, t->sy, t->sz) || (!moving(c) && t->secT > 40))) {
+            chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c);
+            t->walk = 2;
+        }
+        if (t->walk == 2 && (c->actiontype == ACT_STAND || c->actiontype == ACT_KNEEL)) turnToward(c, t->sx, t->sz, TURN_SUSP * dt);
+        if (t->secT > SECURE_HOLD + 240) enterCool(c, t, -1, "covered the way in");
+        break;
+    }
     default: break;
     }
 }
@@ -717,15 +1274,13 @@ s32 portArkTacHeard(ChrRecord *c, f32 noise, f32 distW, f32 radiusW)
     f32 bx, by, bz, d, j;
     (void)noise;
     if (!t || dying(c) || !haveBond()) return 0;
+    if (!playerSilenced()) radiusW *= LOUD_HEAR_X;   /* M2 #48: an unsilenced gun carries much further than the stock alert radius */
     if (distW >= radiusW) return 1;   /* out of earshot: nothing (as stock) */
     bondFeet(&bx, &by, &bz);
     if (t->st == ARK_TAC_COMBAT || t->st == ARK_TAC_SURPRISE) { if (!t->seeNow) { t->lkx = bx; t->lky = by; t->lkz = bz; t->hasLk = 1; } return 0; }
-    if (!playerSilenced() && distW < 0.6f * radiusW) {
+    if (!playerSilenced() && distW < 0.5f * radiusW) {   /* a loud shot close by: he knows where it came from */
         G.st.hearLoud++;
-        chrlvAlertGuardToPlayerPosition(c);
-        t->lkx = bx; t->lky = by; t->lkz = bz; t->hasLk = 1; t->aware = 0.8f;
-        if (t->st != ARK_TAC_SEARCH) { t->hasLk = 1; enterSearch(c, t, ARK_CALL_MOVE, "a loud shot nearby"); }
-        else if (plotTo(c, bx, by, bz, SPEED_RUN)) { t->look = 0; t->stT = 0; }
+        if (stim(c, t, ARK_EV_LOUD, bx, by, bz, "a loud shot nearby")) chrlvAlertGuardToPlayerPosition(c);
         return 1;
     }
     if (t->st == ARK_TAC_SUSP && t->stT < 60) return 1;   /* a fresh suspicion: one spot, not a new jitter every field */
@@ -734,7 +1289,7 @@ s32 portArkTacHeard(ChrRecord *c, f32 noise, f32 distW, f32 radiusW)
     j = d * 0.25f; if (j > 100.0f) j = 100.0f;
     bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
     bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
-    if (t->st == ARK_TAC_IDLE || t->st == ARK_TAC_SUSP) enterSusp(c, t, bx, by, bz, playerSilenced() ? "a silenced shot" : "a distant shot");
+    if (calm(t) || t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SECURE) stim(c, t, ARK_EV_QUIET, bx, by, bz, playerSilenced() ? "a silenced shot" : "a distant shot");
     return 1;
 }
 s32 portArkTacHoldFire(ChrRecord *c, s32 hand)
@@ -743,9 +1298,11 @@ s32 portArkTacHoldFire(ChrRecord *c, s32 hand)
     (void)hand;
     if (!t || dying(c)) return 0;
     switch (t->st) {
-    case ARK_TAC_IDLE: return 0;   /* flips to combat next tick (stock attack) */
+    case ARK_TAC_IDLE: case ARK_TAC_COOL: return 0;   /* flips to combat next tick (stock attack) */
     case ARK_TAC_COMBAT:
         if (t->act != ARK_TACT_NONE) { G.st.roundsHeldAct++; return 1; }
+        if (!t->seeNow && t->hasLk && g_GlobalTimer - t->smokeT < 30 && t->lostT < 300) return 0;   /* M2 #29: rough fire into the smoke */
+        if (t->blockKind == 3) { G.st.roundsHeldGlass++; return 1; }   /* M2 #26: glass / a grate - he sees him, the round waits */
         if (!t->seeNow || t->blockKind) { G.st.roundsHeldLine++; return 1; }
         if (t->pauseT > 0) { G.st.roundsHeldBurst++; return 1; }
         return 0;
@@ -761,8 +1318,27 @@ void portArkTacRound(ChrRecord *c, s32 hand, s32 fired)
     if (!t || !fired) return;
     t->rounds++; G.st.rounds++;
     if (t->st == ARK_TAC_SURPRISE) t->roundsSurprise++;
-    if (t->blockKind || !t->seeNow) { t->roundsBlocked++; G.st.roundsBlockedFired++; }
+    if (!t->seeNow && g_GlobalTimer - t->smokeT < 30) { t->roundsSmoke++; G.st.roundsSmoke++; }
+    else if (t->blockKind || !t->seeNow) { t->roundsBlocked++; G.st.roundsBlockedFired++; }
     if (t->lastRoundT && now - t->lastRoundT > 40) t->burstN = 0;   /* a natural gap ended the burst */
+    if (t->burstN == 0 && !s_testQuiet) {   /* M2 #48: a comrade's burst is a loud noise for the guards around him (they move up and see for themselves) */
+        f32 ax, ay, az; s32 j, me = slotOf(c);
+        authOf(c, &ax, &ay, &az);
+        for (j = 0; j < g_NumChrSlots && j < TSLOTS; j++) {
+            ChrRecord *o = &g_ChrSlots[j]; Tac *u; f32 ox, oy, oz;
+            if (j == me || !(u = tacAt(j)) || u->st == ARK_TAC_COMBAT || u->st == ARK_TAC_SURPRISE || dying(o)) continue;
+            authOf(o, &ox, &oy, &oz);
+            if (fabsf(oy - ay) > 200.0f || (ox - ax) * (ox - ax) + (oz - az) * (oz - az) > COMRADE_FIRE_R * COMRADE_FIRE_R) continue;
+            {   /* where the comrade is shooting at (he sees the direction, not the man): Bond, roughly */
+                f32 bx, by, bz, j = distBond(o) * 0.25f;
+                if (j > 150.0f) j = 150.0f;
+                bondFeet(&bx, &by, &bz);
+                bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
+                bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
+                stim(o, u, ARK_EV_LOUD, bx, by, bz, "a comrade's gunfire");
+            }
+        }
+    }
     t->lastRoundT = now;
     if (!t->burstMax) armGun(t, c);
     t->burstN++; t->magN++;
@@ -782,6 +1358,7 @@ f32 portArkTacAccuracy(ChrRecord *c)
     if (!t || t->st != ARK_TAC_COMBAT) return 1.0f;
     m = 1.0f - 0.6f * t->supp;
     if (t->sinceConfirm < 45) m *= 0.6f;
+    if (!t->seeNow && g_GlobalTimer - t->smokeT < 30) m *= 0.15f;   /* M2 #29: blind into the smoke */
     return m;
 }
 s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret)
@@ -795,7 +1372,7 @@ s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret)
         *ret = plotTo(c, t->lkx, t->lky, t->lkz, speed);
         return 1;
     }
-    if (t->st == ARK_TAC_IDLE) {
+    if (calm(t)) {
         if (t->hasLk && g_GlobalTimer - t->lkT < 60 * 30) { G.st.lkpRedirects++; *ret = plotTo(c, t->lkx, t->lky, t->lkz, speed); return 1; }
         bondFeet(&bx, &by, &bz);
         d = distBond(c); j = d * 0.25f; if (j > 100.0f) j = 100.0f;
@@ -812,8 +1389,8 @@ s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret)
 void portArkTacPlayerRound(s32 hand, s32 item)
 {
     coord3d o, d, w0, w1, dir;
-    f32 l, dist = 0.0f, s = sc();
-    s32 room = 0, i;
+    f32 l, dist = 0.0f, s = sc(), ix, iy, iz;
+    s32 room = 0, i, hitBg;
     (void)item;
     if (!arkTacActive() || !haveBond() || !G.st.enrolled) return;
     G.st.playerRounds++;
@@ -825,7 +1402,10 @@ void portArkTacPlayerRound(s32 hand, s32 item)
     l = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
     if (l < 1e-6f) return;
     dir.x /= l; dir.y /= l; dir.z /= l;
-    if (!portCav15BgRay(&w0, &dir, 6000.0f * s, &dist, &room)) dist = 6000.0f * s;
+    hitBg = portCav15BgRay(&w0, &dir, 6000.0f * s, &dist, &room) && dist < 6000.0f * s;
+    if (!hitBg) dist = 6000.0f * s;
+    ix = (w0.x + dir.x * dist) / s; iy = (w0.y + dir.y * dist) / s; iz = (w0.z + dir.z * dist) / s;
+    if (hitBg) arkEnvTrace(ix, iy, iz);   /* M2 #30: a hole that stays */
     for (i = 0; i < g_NumChrSlots && i < TSLOTS; i++) {
         ChrRecord *c = &g_ChrSlots[i];
         Tac *t = &G.t[i];
@@ -840,12 +1420,23 @@ void portArkTacPlayerRound(s32 hand, s32 item)
         mi = sqrtf(ex * ex + ey * ey + ez * ez) / s;
         if (m < NEAR_RAY) { t->supp += 0.30f; G.st.nearMissRay++; }
         else if (mi < NEAR_IMPACT) { t->supp += 0.20f; G.st.impactsNear++; }
-        else continue;
+        else if (!(hitBg && mi < IMPACT_NOTICE)) continue;
         if (t->supp > 1.0f) t->supp = 1.0f;
-        if (t->st == ARK_TAC_IDLE || t->st == ARK_TAC_SUSP) {   /* a round cracking past: he knows something is up */
-            f32 bx, by, bz; bondFeet(&bx, &by, &bz);
-            t->aware += 0.5f;
-            enterSusp(c, t, bx, by, bz, "a round past him");
+        if (t->st != ARK_TAC_COMBAT && t->st != ARK_TAC_SURPRISE) {
+            f32 bx, by, bz, j;
+            if (m < NEAR_RAY) {   /* a round cracking past: he knows roughly where from */
+                bondFeet(&bx, &by, &bz);
+                j = distBond(c) * 0.15f;
+                bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
+                bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
+                stim(c, t, ARK_EV_IMPACT, bx, by, bz, "a round past him");
+            } else stim(c, t, ARK_EV_IMPACT, ix, iy, iz, "an impact close by");   /* M2 #22: also silenced */
+        }
+        if (g_GlobalTimer - t->bodyT > 60) {   /* M2 #4: his comrades see him under fire */
+            f32 ax, ay, az;
+            t->bodyT = g_GlobalTimer;
+            authOf(c, &ax, &ay, &az);
+            arkEnvPush(ARK_EV_COMRADE, ax, ay - 22.0f, az, c->chrnum);
         }
     }
 }
@@ -875,7 +1466,7 @@ static s32 eligible(ChrRecord *c, s32 i)
 static void releaseOne(ChrRecord *c, Tac *t, const char *why)
 {
     if (!dying(c) && t->used) {
-        if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SURPRISE || t->act != ARK_TACT_NONE) {
+        if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SURPRISE || t->st == ARK_TAC_SECURE || t->act != ARK_TACT_NONE || c->actiontype == ACT_ANIM) {
             if (!reacting(c)) stand(c);
             restorePatrol(c, t);
         }
@@ -903,19 +1494,27 @@ void portArkTacFrame(void)
     if (!arkAiOn()) return;
     if (!arkTacCombatOn()) { releaseAll("ark_combat_ai 0"); return; }
     if (!G.st.active) { releaseAll("the Facility finale runs"); return; }
+    arkEnvFrame();
     for (i = 0; g_ChrSlots && i < g_NumChrSlots && i < TSLOTS; i++) {
         ChrRecord *c = &g_ChrSlots[i];
         if (arkAiIsTac(c)) {
+            Tac *t;
             if (dying(c)) { n++; continue; }
             if (finaleOwnsZone(zoneOf(c))) { releaseOne(c, &G.t[i], "the finale owns this zone"); continue; }
             n++;
+            /* t961u-t963u: the senses run here every other frame for every enrolled soldier - also while he walks /
+             * runs (the action tick can sleep through a whole walk) */
+            if (((G.frameN + i) & 1) == 0 && haveBond() && (t = tacOf(c)) != NULL) {
+                s32 dt = t->senseT ? g_GlobalTimer - t->senseT : 2;
+                if (dt >= 1) { if (dt > 10) dt = 10; t->senseT = g_GlobalTimer; sense(c, t, dt); }
+            }
             continue;
         }
         if (G.t[i].used && G.t[i].num == c->chrnum) memset(&G.t[i], 0, sizeof G.t[i]);   /* a scene took him */
         if ((G.frameN + i) % 15) continue;
         if (eligible(c, i) && arkAiTacEnroll(c)) {
             Tac *t = tacOf(c);
-            if (t) { t->arghs = c->numarghs; armGun(t, c); t->lastT = g_GlobalTimer; }
+            if (t) { const ArkEnvEv *e = arkEnvGet(0); t->arghs = c->numarghs; armGun(t, c); t->lastT = g_GlobalTimer; t->evSeen = e ? e->id : 0; }
             G.st.enrolTotal++; n++;
         }
     }
@@ -931,6 +1530,8 @@ void portArkTacReset(void)
     s32 c = G.combat, d = G.debug, ec = G.envCombat, ed = G.envDebug;
     memset(&G, 0, sizeof G);
     G.combat = c; G.debug = d; G.envCombat = ec; G.envDebug = ed;
+    G.t[0].smokeT = 0;
+    arkEnvReset();
 }
 
 /* ------------------------------------------------------------------ info */
@@ -949,7 +1550,101 @@ s32 arkTacChrInfo(const ChrRecord *c, ArkTacChrInfo *o)
     o->searches = t->searches; o->susps = t->susps; o->confirms = t->confirms; o->surprises = t->surprises;
     o->maxTurnSurprise = t->maxTurnSurprise; o->surpriseTicks = t->surpriseTicks;
     o->gx = t->gx; o->gz = t->gz; o->goalOn = t->goalOn; o->stT = t->stT;
+    o->stimKind = t->stimKind; o->stimPrio = t->stimPrio; o->flinches = t->flinches; o->coolT = t->coolT; o->cover = t->cover;
+    o->secures = t->secures; o->sightClear = t->sightClear; o->fireClear = t->fireClear; o->smokeT = t->smokeT; o->roundsSmoke = t->roundsSmoke;
+    o->bodies = t->bodies; o->alarms = t->alarms; o->lastT_see = t->lastTsee; o->periph = t->periph; o->posture = t->posture; o->partial = t->partial;
     return 1;
+}
+s32 arkTacTestKill(ChrRecord *c)
+{
+    coord3d dir;
+    if (!c || dying(c) || !haveBond()) return 0;
+    c->chrflags &= ~CHRFLAG_INVINCIBLE;
+    c->damage = c->maxdamage;
+    dir.x = c->prop->pos.x - g_CurrentPlayer->prop->pos.x; dir.y = 0.0f; dir.z = c->prop->pos.z - g_CurrentPlayer->prop->pos.z;
+    printf(TAC ": TEST: chr 0x%x is killed by a silenced player round\n", (u32)(u16)c->chrnum);
+    handles_shot_actors(c, HIT_CHEST, &dir, ITEM_WPPKSIL, 1);
+    return 1;
+}
+f32 arkTacSeeTime(ChrRecord *c, s32 *periph, s32 *posture, s32 *partial)
+{
+    Tac *t = tacOf(c), tmp;
+    s32 a, b, d;
+    if (!periph) periph = &a;
+    if (!posture) posture = &b;
+    if (!partial) partial = &d;
+    if (!t) { memset(&tmp, 0, sizeof tmp); t = &tmp; }
+    return seeT(c, t, periph, posture, partial);
+}
+void arkTacTestWeapon(s32 item) { s_testWeapon = item; }
+/* tests: he stops his patrol walk (kept for later) and stands facing the point (the sight checks: not a walk-away) */
+s32 arkTacTestHold(ChrRecord *c, f32 x, f32 z)
+{
+    Tac *t = tacOf(c);
+    f32 ax, ay, az;
+    if (!t || dying(c)) return 0;
+    if (c->actiontype == ACT_PATROL && !t->path) t->path = c->act_patrol.path;
+    stand(c);
+    authOf(c, &ax, &ay, &az);
+    if ((x - ax) * (x - ax) + (z - az) * (z - az) > 1e-4f) setsubroty(c->model, wrap2Pi(atan2f(x - ax, z - az)));
+    return 1;
+}
+void arkTacTestQuiet(s32 on) { s_testQuiet = on; }
+/* tests: why seeT says no - 0 = he sees, 1 = Bond invisible flag, 2 = out of the cone, 3 = beyond his vision range, 4 = fog,
+ * 5 = no line, 6 = smoke */
+s32 arkTacSeeWhy(ChrRecord *c, f32 *offDeg, f32 *rangeAuth)
+{
+    f32 bx, by, bz, d, off, range2, fog2, dw2, s = sc();
+    if (!c || !c->prop || !haveBond()) return 5;
+    bondFeet(&bx, &by, &bz);
+    d = distBond(c);
+    off = fabsf(offAngle(c, bx, bz)) * DEG;
+    dw2 = (d * s) * (d * s);
+    range2 = c->visionrange * c->visionrange * 10000.0f;
+    fog2 = fogGetScaledFarFogIntensitySquared();
+    if (offDeg) *offDeg = off;
+    if (rangeAuth) *rangeAuth = sqrtf(range2) / s;
+    if (!bondviewGetVisibleToGuardsFlag()) return 1;
+    if (off > CONE_DEG) return 2;
+    if (dw2 >= range2) return 3;
+    if (fog2 > 0.0f && dw2 >= fog2) return 4;
+    if (!lineToBond(c, 0)) return 5;
+    if (smokeToBond(c)) return 6;
+    return 0;
+}
+s32 arkTacTestCalmAll(void)
+{
+    s32 i, n = 0;
+    for (i = 0; g_ChrSlots && i < g_NumChrSlots && i < TSLOTS; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        Tac *t = tacAt(i);
+        if (!t || dying(c)) continue;
+        if (c->actiontype == ACT_ANIM) stand(c);
+        chrStopFiring(c);
+        t->act = ARK_TACT_NONE; t->extT = 0; t->hasLk = 0; t->stimKind = 0; t->stimPrio = 0; t->cover = 0; t->secT = 0;
+        t->flinch = 0; t->smokeT = -100000; t->seeNow = 0; t->blockKind = 0; t->lostT = 0; t->turnFast = 0;
+        if (t->st != ARK_TAC_IDLE) { enterIdle(c, t, -1, 0.0f, "test: everyone calm"); n++; }
+        t->aware = 0.0f;
+        { const ArkEnvEv *e = arkEnvGet(0); t->evSeen = e ? e->id : 0; }
+    }
+    G.radioT = 0;
+    return n;
+}
+/* tests: a silenced player round in his chest (the stock bullet-hit path, no shot noise) */
+s32 arkTacTestHit(ChrRecord *c)
+{
+    coord3d dir;
+    if (!c || dying(c) || !haveBond()) return 0;
+    dir.x = c->prop->pos.x - g_CurrentPlayer->prop->pos.x; dir.y = 0.0f; dir.z = c->prop->pos.z - g_CurrentPlayer->prop->pos.z;
+    printf(TAC ": TEST: chr 0x%x is hit by a silenced player round\n", (u32)(u16)c->chrnum);
+    handles_shot_actors(c, HIT_CHEST, &dir, ITEM_WPPKSIL, 1);
+    return 1;
+}
+s32 arkTacTestFireLine(ChrRecord *c, s32 *sight)
+{
+    if (!c || !c->prop || !haveBond()) return 0;
+    if (sight) *sight = lineToBond(c, 0);
+    return lineToBond(c, 2);
 }
 void arkTacInfo(ArkTacInfo *o) { if (o) { *o = G.st; o->active = arkTacActive(); } }
 
@@ -993,9 +1688,11 @@ Gfx *portArkTacDebugHud(Gfx *gdl)
         const char *tg = "-";
         u32 col = 0xc0c0c0ff;
         if (t) {
-            tg = t->st == ARK_TAC_COMBAT ? (t->seeNow ? "Bond" : "LKP") : t->st == ARK_TAC_SEARCH ? "LKP" : t->st == ARK_TAC_SUSP ? "noise" : t->st == ARK_TAC_SURPRISE ? "Bond" : "-";
-            col = t->st == ARK_TAC_COMBAT ? 0xff4040ff : t->st == ARK_TAC_IDLE ? 0x80ff80ff : 0xffb040ff;
+            tg = t->st == ARK_TAC_COMBAT ? (t->seeNow ? (t->blockKind == 3 ? "glass" : "Bond") : (g_GlobalTimer - t->smokeT < 30 ? "smoke" : "LKP")) : t->st == ARK_TAC_SEARCH ? "LKP" :
+                 t->st == ARK_TAC_SUSP ? "noise" : t->st == ARK_TAC_SURPRISE ? "Bond" : t->st == ARK_TAC_SECURE ? "door" : "-";
+            col = t->st == ARK_TAC_COMBAT ? 0xff4040ff : t->st == ARK_TAC_IDLE ? 0x80ff80ff : t->st == ARK_TAC_COOL ? 0xffff40ff : 0xffb040ff;   /* COOLING yellow */
             snprintf(line, sizeof line, "%03x %-6s a%.2f s%.2f %s %.0f", (u32)(u16)c->chrnum, dispState(c, t), t->aware, t->supp, tg, dd[k]);
+            if (t->st == ARK_TAC_COOL) G.st.hudCoolRows++;
         } else snprintf(line, sizeof line, "%03x %-6s %.0f", (u32)(u16)c->chrnum, dispState(c, NULL), dd[k]);
         x = viGetViewLeft() + 14; y = viGetViewTop() + 40 + (k + 1) * 11;
         gdl = textRender(gdl, &x, &y, line, ptrFontZurichBoldChars, ptrFontZurichBold, col, viGetX(), viGetY(), 0, 0);

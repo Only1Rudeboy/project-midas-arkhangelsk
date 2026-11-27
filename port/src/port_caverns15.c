@@ -671,6 +671,8 @@ static s32 c15BulletTrace(ChrRecord *self, const coord3d *from, const coord3d *d
 /* ---------------------------------------------------------------- sight */
 /* a sight line eye -> target (Bond above his tile): the same level geometry
  * as the bullets, every non-glass object, door or guard blocks */
+s32 g_PortCav15LastWhy;   /* GM-27 test diagnostics: the last tactical line's reason (kC15Why) */
+static s32 s_c15TacMode;   /* GM-27: 0 = the v17 line as always; 1 = tactical sight (glass + AI-see-through grates pass); 2 = tactical line of fire (everything solid) */
 __attribute__((noipa)) static s32 c15SightLineFrom(PropRecord *me, const coord3d *eye, PropRecord *bond, const coord3d *target, s32 *nrooms);
 static s32 c15SightLine(ChrRecord *self, const coord3d *eye, PropRecord *bond, const coord3d *target, s32 *nrooms)
 {
@@ -705,13 +707,15 @@ __attribute__((noipa)) static s32 c15SightLineFrom(PropRecord *me, const coord3d
         if (pr->type == PROP_TYPE_CHR) { if (!pr->chr || pr->chr->actiontype == ACT_DEAD) continue; }
         else if (pr->type == PROP_TYPE_OBJ || pr->type == PROP_TYPE_WEAPON || pr->type == PROP_TYPE_DOOR)
         {   /* glass is see-through, everything else solid */
-            if (!pr->obj || !propobjBulletCountsAsPenetration(pr->obj, NULL, FALSE)) continue;
+            if (!pr->obj) continue;
+            if (s_c15TacMode == 1 && (pr->obj->flags & PROPFLAG_04000000)) continue;   /* GM-27: grates / AI-see-through */
+            if (s_c15TacMode != 2 && !propobjBulletCountsAsPenetration(pr->obj, NULL, FALSE)) continue;
         }
         else continue;
         if (c15PropHit(pr, eye, &d, L, &t) && t < L)
         {
             f32 tw; s32 win = pr->type == PROP_TYPE_DOOR ? c15DoorWindow(pr->obj, eye, &d, L, &tw) : -1;
-            if (win == 2 || (win == 1 && !propobjBulletCountsAsPenetration(pr->obj, pr->obj->model->obj->Switches[3], TRUE))) continue;   /* through the door window */
+            if (win == 2 || (win == 1 && s_c15TacMode != 2 && !propobjBulletCountsAsPenetration(pr->obj, pr->obj->model->obj->Switches[3], TRUE))) continue;   /* through the door window */
             return C15_PROP;
         }
     }
@@ -722,6 +726,42 @@ static s32 c15LogOk(void)
 {
     if (S.sightLast >= 0 && g_GlobalTimer - S.logTick < 30 && g_GlobalTimer >= S.logTick) return 0;
     S.logTick = g_GlobalTimer; return 1;
+}
+
+/* GM-27 (Arkhangelsk tactical layer, port_ark_ai_tac.c): the same 3D line (eyes -> Bond's eyes, then his chest) with
+ * no field of view and no cache. mode 1 = sight (glass panes and AI-see-through grates pass), 2 = line of fire (they
+ * block). 1 = clear, 0 = blocked, -1 = not traceable here (the caller keeps its floor-line answer). */
+s32 portCav15Line3D(ChrRecord *self, PropRecord *bond, s32 mode)
+{
+    coord3d eye, chest; s32 why, why2, n = 0;
+    if (!self || !self->prop || !self->prop->stan || !bond) return -1;
+    eye.x = self->prop->pos.x; eye.z = self->prop->pos.z; eye.y = self->ground + self->chrheight - C15_EYE_DROP;
+    chest = bond->pos; chest.y -= C15_CHEST_DY;
+    s_c15TacMode = mode;
+    why = c15SightLine(self, &eye, bond, &bond->pos, &n);
+    if (why != C15_OK && why != C15_UNLOADED && why != C15_WALK && why != C15_NOBG)
+    {
+        why2 = c15SightLine(self, &eye, bond, &chest, &n);
+        if (why2 == C15_OK || why2 == C15_UNLOADED || why2 == C15_WALK || why2 == C15_NOBG) why = why2;
+    }
+    s_c15TacMode = 0;
+    g_PortCav15LastWhy = why;
+    if (why == C15_OK) return 1;
+    return (why == C15_BG || why == C15_PROP || why == C15_NOTREACHED) ? 0 : -1;
+}
+
+/* GM-27: one target only, dyWorld below Bond's eyes (the partial-cover test): 1 clear, 0 blocked, -1 not traceable */
+s32 portCav15Line3DAt(ChrRecord *self, PropRecord *bond, s32 mode, f32 dyWorld)
+{
+    coord3d eye, tgt; s32 why, n = 0;
+    if (!self || !self->prop || !self->prop->stan || !bond) return -1;
+    eye.x = self->prop->pos.x; eye.z = self->prop->pos.z; eye.y = self->ground + self->chrheight - C15_EYE_DROP;
+    tgt = bond->pos; tgt.y -= dyWorld;
+    s_c15TacMode = mode;
+    why = c15SightLine(self, &eye, bond, &tgt, &n);
+    s_c15TacMode = 0;
+    if (why == C15_OK) return 1;
+    return (why == C15_BG || why == C15_PROP || why == C15_NOTREACHED) ? 0 : -1;
 }
 
 /* v17: the 3D sight answer for any chr, cached per chr slot like the soldier's */

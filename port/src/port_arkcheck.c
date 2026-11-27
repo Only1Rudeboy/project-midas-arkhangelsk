@@ -127,7 +127,7 @@ static struct {
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
     s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
-    s32 arkai;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer */
+    s32 arkai, arkaim2;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer; GE_ARK_ARKAI_M2: batch M2 (perception, stealth, surroundings) */
     s32 finshot, shStep, shT, shDetK;   /* GM-26 GE_ARK_FINSHOT: Bond shoots the planted bomb (on the finp4 spec, leg 1) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
@@ -368,7 +368,8 @@ void portArkCheckInit(int argc, char **argv)
         if (K.finlaser) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finlaser spec (GM-22): difficulty 007, ark_finale, then the Piton Gun held on a wall, the floor, a glass pane and a metal door: one steady green beam (no gap while the trigger is held, out at once on release / weapon switch), 0 bullet holes from it, the PP7 on the same spots still makes holes; dyn gfx/vtx peak, 0 overflows"); } }
     {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
-    {   const char *sa = getenv("GE_ARK_ARKAI"); K.arkai = (sa && sa[0] && sa[0] != '0');
+    {   const char *sa = getenv("GE_ARK_ARKAI"), *sm = getenv("GE_ARK_ARKAI_M2"); K.arkai = (sa && sa[0] && sa[0] != '0');
+        K.arkaim2 = (sm && sm[0] && sm[0] != '0'); if (K.arkaim2) { K.arkai = 1; lg("arkai_m2 spec (GM-27 M2): 3D sight over heights, noise -> approach -> fight, a hit from hiding, body, glass / camera, crouch / partial cover / weapon / periphery, steps, impact, glass line, open door, traces, noise priority, smoke + COOLING + room warning, the switch"); }
         if (K.arkai) { b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("arkai spec (GM-27): difficulty 007, Dam start, the tactical combat layer per zone (Dam / Facility / Runway): Bond behind a soldier, a far sighting (SUSP -> COMBAT), the fight (bursts / pauses / reloads, no round into cover or a comrade), Bond's rounds beside him (suppression), Bond out of sight (search at the last known spot), a close pop-up (startle, smooth turn), two soldiers on one line (fan out); the switch ark_combat_ai 0 / 1, call-outs, the overlay"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
@@ -500,8 +501,11 @@ static s32 isoCheck(const char *what, s32 verbose)
 }
 static s32 bondRoom(void) { PropRecord *p = g_CurrentPlayer->prop; return p && p->stan ? (s32)p->stan->room : -1; }
 static void bondAuth(f32 o[3]) { PropRecord *p = g_CurrentPlayer->prop; f32 s = SC(); o[0] = p->pos.x / s; o[1] = g_CurrentPlayer->field_70 / s; o[2] = p->pos.z / s; }
+static f32 s_lastPlace[3];
+static s32 s_placeN;   /* GM-27 M2: placements by the harness (a jump without one is the game moving Bond) */
 static void place(f32 x, f32 feet, f32 z, StandTile *t)
 {
+    s_placeN++; s_lastPlace[0] = x; s_lastPlace[1] = feet; s_lastPlace[2] = z;
     PropRecord *bp = g_CurrentPlayer->prop; f32 s = SC(); coord3d eye;
     eye.x = x * s; eye.y = feet * s + g_CurrentPlayer->eyeheight; eye.z = z * s;
     change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
@@ -516,6 +520,19 @@ static void place(f32 x, f32 feet, f32 z, StandTile *t)
     g_CurrentPlayer->field_3CC = eye.z;
     g_CurrentPlayer->field_70 = feet * s; g_CurrentPlayer->field_7C = 0.0f;
     g_CurrentPlayer->speedforwards = 0.0f; g_CurrentPlayer->speedsideways = 0.0f;
+    if (K.arkaim2) {   /* GM-27 M2: the engine's floor height + its lag too (as port_ark_rt.c hold): a stale one drops Bond through the floor */
+        g_CurrentPlayer->stanHeight = feet * s; g_CurrentPlayer->field_6C = feet * s / 0.17000002f;
+        g_CurrentPlayer->field_488.current_tile_ptr = t; g_CurrentPlayer->field_488.current_tile_ptr_for_portals = t;
+        /* the stock-spawn movement reset of the console teleport (port_ark_rt.c conTeleport): fall speed, landing bounce,
+         * the 'on a prop / lift' tile override (it put Bond back onto the tile of an old spot - a fall that no placement
+         * stopped), every speed and push */
+        g_CurrentPlayer->field_2A6C = 0; g_CurrentPlayer->field_2A70 = NULL;
+        g_CurrentPlayer->field_8C = 0; g_CurrentPlayer->vertical_bounce_adjust = 0.0f;
+        g_CurrentPlayer->speedstrafe = g_CurrentPlayer->speedboost = 0.0f;
+        g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+        g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
+        { extern vec3d g_ForceBondMoveOffset; g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f; }
+    }
 }
 /* Bond onto the floor found under (x, y, z) authored; 0 = no floor (a hole) */
 static s32 placeAt(f32 x, f32 y, f32 z, f32 *floor)
@@ -524,6 +541,8 @@ static s32 placeAt(f32 x, f32 y, f32 z, f32 *floor)
     q.x = x * s; q.y = y * s; q.z = z * s;
     t = stanFindTileBelowPos(&q, NULL, &fy);
     if (!t || !(fy == fy) || fy < -1e8f || fy > 1e8f) return 0;
+    if (!stanTestPointWithinTileBoundsMaybe(t, q.x, q.z)) return 0;   /* GM-27: a tile that does not hold the point (Bond would fall out of the level) */
+    if (K.arkaim2 && (t->room == 64 || t->room == 59)) return 0;   /* GM-27 M2: never the bungee platform (room 64 starts the scripted jump ride) or the vent ledge (room 59, the shaft drop) */
     place(x, fy / s, z, t); if (floor) *floor = fy / s;
     return 1;
 }
@@ -3477,6 +3496,7 @@ static const char *fcKind(s32 o) { return o == PROP_GASTANK ? "gas tank" : o == 
  * switch (ark_combat_ai 0 -> every soldier back to the stock AI, 1 -> enrolled again), call-outs, the overlay.
  * The harness only puts Bond (and once a soldier) somewhere and looks - every reaction is the AI's own. */
 #include "port_ark_ai_tac.h"
+#include "port_ark_ai_env.h"
 static struct {
     s32 z, step, k, g1, g2, g3, t0, suspT, combatT, searchT, surpT, rb0, fireOn, shotDone, zonesRun;
     f32 old[3], dmin, d0, suppMax, ang0, lk[2];
@@ -3567,7 +3587,7 @@ static void arkaiSpec(void)
                 f32 b2[3]; bondAuth(b2);
                 face(b2[0] + (b2[0] - c->prop->pos.x / s), b2[1] + 30.0f, b2[2] + (b2[2] - c->prop->pos.z / s));
                 g_PortTrainFire = (K.t - AQ.fireOn) < 30 && ((K.t - AQ.fireOn) % 14) < 4;
-                if (o.st == ARK_TAC_SEARCH || o.st == ARK_TAC_COMBAT) AQ.hearBad = o.st;
+                if ((o.st == ARK_TAC_SEARCH || o.st == ARK_TAC_COMBAT) && !o.confirms && o.stimKind != ARK_EV_RADIO) AQ.hearBad = o.st;   /* M2: a comrade's radio call is not the rounds */   /* M2: turning to the noise he may really see Bond (a confirm) */
                 if (K.t - AQ.fireOn < 70) return;
                 g_PortTrainFire = 0; AQ.fireOn = 0; arkTacInfo(&ti);
                 lg("arkai %s: two silenced rounds behind him: state %s, heard quiet %d loud %d", aqZn(AQ.z), arkTacStateName(o.st), ti.hearQuiet - AQ.rb0, ti.hearLoud - AQ.ducks0);
@@ -3770,8 +3790,8 @@ static void arkaiSpec(void)
         }
     }
     arkTacInfo(&ti);
-    {   s32 types = 0; char cl[300]; s32 o = 0;
-        for (s32 k = 0; k < ARK_CALL_N; k++) { if (ti.calls[k]) types++; o += snprintf(cl + o, sizeof cl - o, "%s%s %d/%d", k ? ", " : "", arkTacCallText(k), ti.calls[k], ti.callsHeld[k]); }
+    {   s32 types = 0; char cl[1200]; s32 o = 0; cl[0] = 0;
+        for (s32 k = 0; k < ARK_CALL_N; k++) { if (ti.calls[k]) types++; if (o < (s32)sizeof cl - 1) o += snprintf(cl + o, sizeof cl - o, "%s%s %d/%d", k ? ", " : "", arkTacCallText(k), ti.calls[k], ti.callsHeld[k]); }
         lg("arkai: call-outs shown/held: %s; %d shown, closest gap %d ticks", cl, ti.callsTotal, ti.callMinGap);
         lg("arkai: totals - enrolled max %d (total %d), entries SUSP %d ALERT %d COMBAT %d SEARCH %d; rounds %d (held: line %d burst %d action %d startle %d), fired blind %d, bursts %d (longest %d), reloads %d, ducks %d, spreads %d, side steps %d, LKP redirects %d, hearing loud %d quiet %d, suppression peak %.2f, overlay frames %d (rows max %d)",
            ti.enrolledMax, ti.enrolTotal, ti.trans[ARK_TAC_SUSP], ti.trans[ARK_TAC_SURPRISE], ti.trans[ARK_TAC_COMBAT], ti.trans[ARK_TAC_SEARCH], ti.rounds, ti.roundsHeldLine, ti.roundsHeldBurst, ti.roundsHeldAct, ti.roundsHeldSurprise,
@@ -3795,6 +3815,7 @@ static void arkaiSpec(void)
     }
     finish("arkai complete");
 }
+#include "port_arkcheck_m2.inc"
 
 static void fincartSpec(void)
 {
@@ -4584,7 +4605,7 @@ void portArkCheckTick(void)
     case P_FINBELT: finbeltSpec(); return;
     case P_FINCART: fincartSpec(); return;
     case P_FINLASER: finlaserSpec(); return;
-    case P_ARKAI: arkaiSpec(); return;
+    case P_ARKAI: if (K.arkaim2) arkaiM2Spec(); else arkaiSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

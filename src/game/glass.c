@@ -54,6 +54,9 @@ u32 D_8004095C = 0;
 // rodata
 void sub_GAME_7F0A1DA0(coord3d *pos, coord3d *xaxis, coord3d *yaxis, coord3d *zaxis, f32 xmin, f32 xmax, f32 ymin, f32 ymax, f32 arg8, f32 arg9)
 {
+#ifndef TARGET_N64
+    { extern void portArkEnvGlass(const coord3d *posW); portArkEnvGlass(pos); }   /* GM-27 M2 #18: guards hear the pane break */
+#endif
     f32      len;
     f32      angle;
     f32      rand_range;
