@@ -93,7 +93,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_FINLASER, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_FINLASER, P_ARKAI, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -127,6 +127,7 @@ static struct {
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
     s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
+    s32 arkai;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer */
     s32 finshot, shStep, shT, shDetK;   /* GM-26 GE_ARK_FINSHOT: Bond shoots the planted bomb (on the finp4 spec, leg 1) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
@@ -367,6 +368,8 @@ void portArkCheckInit(int argc, char **argv)
         if (K.finlaser) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finlaser spec (GM-22): difficulty 007, ark_finale, then the Piton Gun held on a wall, the floor, a glass pane and a metal door: one steady green beam (no gap while the trigger is held, out at once on release / weapon switch), 0 bullet holes from it, the PP7 on the same spots still makes holes; dyn gfx/vtx peak, 0 overflows"); } }
     {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
+    {   const char *sa = getenv("GE_ARK_ARKAI"); K.arkai = (sa && sa[0] && sa[0] != '0');
+        if (K.arkai) { b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("arkai spec (GM-27): difficulty 007, Dam start, the tactical combat layer per zone (Dam / Facility / Runway): Bond behind a soldier, a far sighting (SUSP -> COMBAT), the fight (bursts / pauses / reloads, no round into cover or a comrade), Bond's rounds beside him (suppression), Bond out of sight (search at the last known spot), a close pop-up (startle, smooth turn), two soldiers on one line (fan out); the switch ark_combat_ai 0 / 1, call-outs, the overlay"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
     {   const char *ss = getenv("GE_ARK_FINSHOT"); K.finshot = (ss && ss[0] && ss[0] != '0');
@@ -769,7 +772,7 @@ static void finish(const char *why)
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
     K.phase = P_DONE; K.quit = K.issues ? 2 : 0;
-    if (K.facend || K.finReal || K.fin59 || K.finp1 || K.finp2) {
+    if (K.facend || K.finReal || K.fin59 || K.finp1 || K.finp2 || K.arkai) {
         /* One result, then leave. A later stage chain or title relaunch
          * otherwise starts the whole bottling run a second time. */
         extern void portRenderThreadShutdown(void);
@@ -3171,17 +3174,20 @@ static void finp4Cases(void)
         if (K.t > 0 && K.t % (3 * TPS) == 0) lg("finesc: runway t %d: spawned %d live %d (max %d) out %d chasing %d approached %d engaged %d, slots min %d fails %d, clock %.0f shadow %d (bomb %d, stalls %d)",
                                                  K.t, e.spawned, e.live, e.liveMax, e.emerged, e.chased, e.approached, e.engaged, e.slotsMin, e.spawnFails, countdownTimerGetValue(), e.shadow, rem, e.stalls);
         if (K.t < 14 * TPS) return;
-        lg("finesc: runway after 14 s: by %d, pursuit %d, spawned %d live %d (max %d), out on the runway %d, chasing %d, closed in %d, engaged %d, chr slots free min %d (now %d), clock shown %d %.0f / shadow %d (start %.0f), bomb remain %d stalls %d",
-           e.runwayBy, e.pursuitOn, e.spawned, e.live, e.liveMax, e.emerged, e.chased, e.approached, e.engaged, e.slotsMin, chrGetNumFree(), e.clockShown, countdownTimerGetValue(), e.shadow, K.esF[4], rem, e.stalls);
+        /* GM-27: since GM-26 the first pursuers start deep in the back rooms out of Bond's view (8 - 19 legs out, the
+         * first one is out after ~13 - 17 s); give the hunt up to 24 s instead of a hard 14 s */
+        if ((e.emerged < 1 || e.chased < 1) && K.t < 24 * TPS) return;
+        lg("finesc: runway after %.1f s: by %d, pursuit %d, spawned %d live %d (max %d), out on the runway %d, chasing %d, closed in %d, engaged %d, chr slots free min %d (now %d), clock shown %d %.0f / shadow %d (start %.0f), bomb remain %d stalls %d",
+           K.t / 60.0f, e.runwayBy, e.pursuitOn, e.spawned, e.live, e.liveMax, e.emerged, e.chased, e.approached, e.engaged, e.slotsMin, chrGetNumFree(), e.clockShown, countdownTimerGetValue(), e.shadow, K.esF[4], rem, e.stalls);
         if (!e.runway || e.runwayBy != 1) issue("finesc: the runway entry was not seen as the conveyor escape (runway %d by %d)", e.runway, e.runwayBy);
-        if (!e.pursuitOn || e.spawned < 4) issue("finesc: too few pursuers out of the Facility exits in 14 s (%d)", e.spawned);
+        if (!e.pursuitOn || e.spawned < 4) issue("finesc: too few pursuers out of the Facility exits in %.1f s (%d)", K.t / 60.0f, e.spawned);
         if (e.emerged < 1) issue("finesc: no pursuer came out onto the runway");
         if (e.chased < 1 || (e.approached < 1 && e.engaged < 1)) issue("finesc: the pursuers do not hunt Bond (chasing %d, closed in %d, engaged %d)", e.chased, e.approached, e.engaged);
         if (e.liveMax > FACEND_ESC_PURSUE_MAX) issue("finesc: %d live pursuers, cap %d", e.liveMax, FACEND_ESC_PURSUE_MAX);
         if (e.slotsMin < 3) issue("finesc: chr slots ran low (%d free)", e.slotsMin);
         if (!e.clockOn || !e.clockShown) issue("finesc: the bomb clock is not on the HUD on the runway (on %d shown %d)", e.clockOn, e.clockShown);
         if (fabsf(countdownTimerGetValue() - (f32)e.shadow) > 2.0f) issue("finesc: the HUD clock (%.0f) is not the bomb's time (%d)", countdownTimerGetValue(), e.shadow);
-        if (K.esF[4] - e.shadow < 14 * TPS - 90 || K.esF[4] - e.shadow > 14 * TPS + 90) issue("finesc: the clock ran %.0f ticks in 14 s", K.esF[4] - e.shadow);
+        if (K.esF[4] - e.shadow < K.t - 90 || K.esF[4] - e.shadow > K.t + 90) issue("finesc: the clock ran %.0f ticks in %d ticks", K.esF[4] - e.shadow, K.t);
         if (e.shadow > 3 * 60 * TPS || e.shadow <= 0) issue("finesc: the clock on the runway is not within the 3:00 (%d)", e.shadow);
         K.sub = 44; K.t = 0; K.esStep = 0; return; }
     case 44: {   /* 00:00: the Facility goes up, Bond dies - mission failed */
@@ -3463,6 +3469,333 @@ static void finbeltSpec(void)
 extern const char *portModelInstObj(Model *m);
 extern void portDynPeak(s32 *gfxPeak, s32 *gfxCap, s32 *vtxPeak, s32 *vtxCap, s32 *allGfx, s32 *allVtx, s32 *overflows, s32 *nearFull, s32 *maxPct10);
 static const char *fcKind(s32 o) { return o == PROP_GASTANK ? "gas tank" : o == PROP_GASBARREL ? "drum" : "drum cluster"; }
+/* ------------------------------------------------------------------ GM-27 GE_ARK_ARKAI: the tactical combat layer
+ * Per zone (Dam / Facility / Runway): an enrolled soldier with Bond behind him (no combat), a far sighting
+ * (SUSP before COMBAT), the fight (bursts, pauses, reloads, no round into cover / a comrade), Bond's rounds beside
+ * him (suppression / duck), Bond out of sight (search at the last known spot, no X-ray), a second soldier with Bond
+ * popping up close (startle: no round, smooth turn), a third one put on the same line (fan out / side step); then the
+ * switch (ark_combat_ai 0 -> every soldier back to the stock AI, 1 -> enrolled again), call-outs, the overlay.
+ * The harness only puts Bond (and once a soldier) somewhere and looks - every reaction is the AI's own. */
+#include "port_ark_ai_tac.h"
+static struct {
+    s32 z, step, k, g1, g2, g3, t0, suspT, combatT, searchT, surpT, rb0, fireOn, shotDone, zonesRun;
+    f32 old[3], dmin, d0, suppMax, ang0, lk[2];
+    s32 ducks0, spreads0, steps0;
+    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp;
+    s32 tried[64], nTried, zTries, hearBad, quietOk, see5, magSet;
+} AQ = { .g1 = -1, .g2 = -1, .g3 = -1 };
+static ChrRecord *aqChr(s32 i) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; return (i >= 0 && i < g_NumChrSlots) ? &g_ChrSlots[i] : NULL; }
+static s32 aqAlive(ChrRecord *c) { return c && c->model && c->prop && !chrIsDead(c) && c->actiontype != ACT_DIE && c->actiontype != ACT_DEAD; }
+static s32 aqInfo(s32 i, ArkTacChrInfo *o) { ChrRecord *c = aqChr(i); if (!aqAlive(c)) { memset(o, 0, sizeof *o); return 0; } return arkTacChrInfo(c, o); }
+static s32 aqPick(s32 zone, s32 ex1, s32 ex2, f32 minSep)
+{
+    extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots;
+    f32 s = SC();
+    for (s32 i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i]; ArkTacChrInfo o; s32 ok = 1;
+        { s32 tr = 0; for (s32 q = 0; q < AQ.nTried; q++) tr |= AQ.tried[q] == i; if (tr) continue; }
+        if (i == ex1 || i == ex2 || !aqAlive(c) || !arkTacChrInfo(c, &o) || o.zone != zone || o.st != ARK_TAC_IDLE) continue;
+        if (c->actiontype == ACT_ANIM || c->actiontype == ACT_ARGH) continue;
+        for (s32 e = 0; e < 2; e++) { ChrRecord *x = aqChr(e ? ex2 : ex1);
+            if (aqAlive(x) && sqrtf(((x->prop->pos.x - c->prop->pos.x) / s) * ((x->prop->pos.x - c->prop->pos.x) / s) + ((x->prop->pos.z - c->prop->pos.z) / s) * ((x->prop->pos.z - c->prop->pos.z) / s)) < minSep) ok = 0; }
+        if (ok) return i;
+    }
+    return -1;
+}
+/* Bond at r auth from the soldier at yaw offset off (rad, 0 = straight in front), facing him; 1 = placed */
+static s32 aqPlaceRel(ChrRecord *c, f32 off, f32 r)
+{
+    extern f32 getsubroty(Model *);
+    f32 s = SC(), gx = c->prop->pos.x / s, gy = c->prop->pos.y / s, gz = c->prop->pos.z / s, a = getsubroty(c->model) + off, fl = 0;
+    if (!placeAt(gx + r * sinf(a), gy + 18.0f, gz + r * cosf(a), &fl) || fabsf(fl - (gy - 22.0f)) > 25.0f) return 0;
+    face(gx, gy + 14.0f, gz);
+    return 1;
+}
+static f32 aqOffDeg(ChrRecord *c)
+{
+    extern f32 getsubroty(Model *);
+    f32 b[3], s = SC(), a; bondAuth(b);
+    a = atan2f(b[0] - c->prop->pos.x / s, b[2] - c->prop->pos.z / s) - getsubroty(c->model);
+    while (a > M_PI_F) a -= M_TAU_F;
+    while (a < -M_PI_F) a += M_TAU_F;
+    return fabsf(a) * 57.29578f;
+}
+static f32 aqDist2(ChrRecord *c, f32 x, f32 z) { f32 s = SC(), dx = c->prop->pos.x / s - x, dz = c->prop->pos.z / s - z; return sqrtf(dx * dx + dz * dz); }
+static const char *aqZn(s32 z) { return z == 1 ? "dam" : z == 2 ? "facility" : "runway"; }
+static void aqNextZone(void) { AQ.zTries = 0; AQ.z++; AQ.step = 0; AQ.k = 0; AQ.g1 = AQ.g2 = AQ.g3 = -1; K.t = 0; g_PortTrainFire = 0; }
+static void arkaiSpec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    ArkTacChrInfo o, o2;
+    ArkTacInfo ti;
+    ChrRecord *c;
+    f32 s = SC(), b[3];
+    g_PlayerInvincible = 1;
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    if (AQ.z == 0) {   /* census */
+        if (K.t < 4 * TPS) return;
+        { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; s32 n[4] = { 0 }, all = 0;
+          for (s32 i = 0; i < g_NumChrSlots; i++) { ArkTacChrInfo q; if (aqAlive(&g_ChrSlots[i])) { all++; if (arkTacChrInfo(&g_ChrSlots[i], &q) && q.zone >= 1 && q.zone <= 3) n[q.zone]++; } }
+          arkTacInfo(&ti);
+          lg("arkai: census - %d live chrs, tactical layer: dam %d facility %d runway %d (active %d, switch %d, overlay %d)", all, n[1], n[2], n[3], ti.active, arkTacCombatOn(), arkTacDebugOn());
+          if (!ti.active) issue("arkai: the tactical layer is not active in Arkhangelsk (ark_combat_ai default 1)");
+          for (s32 z = 1; z <= 3; z++) if (!n[z]) issue("arkai: no soldier of the %s enrolled in the tactical layer", aqZn(z)); }
+        AQ.z = 1; AQ.step = 0; K.t = 0; return;
+    }
+    if (AQ.z >= 1 && AQ.z <= 3) {
+        switch (AQ.step) {
+        case 0:   /* pick the first soldier, Bond behind him */
+            if (AQ.g1 < 0) { AQ.g1 = aqPick(AQ.z, -1, -1, 0); AQ.k = 0; if (AQ.g1 < 0) { issue("arkai %s: no idle soldier of the tactical layer to test", aqZn(AQ.z)); aqNextZone(); return; }
+                if (!AQ.zTries) AQ.zonesRun++; c = aqChr(AQ.g1); lg("arkai %s: soldier 0x%x (body %d, item %d)", aqZn(AQ.z), (u32)(u16)c->chrnum, c->bodynum, c->weapons_held[0] && c->weapons_held[0]->weapon ? c->weapons_held[0]->weapon->weaponnum : -1); }
+            c = aqChr(AQ.g1);
+            if (!aqAlive(c)) { AQ.g1 = -1; return; }
+            { static const f32 kr[4] = { 110, 140, 90, 170 }; s32 ok = 0;
+              while (!ok && AQ.k < 12) { ok = aqPlaceRel(c, M_PI_F + ((AQ.k % 3) - 1) * 0.3f, kr[AQ.k / 3]); AQ.k++; }
+              if (!ok) { lg("arkai %s: no spot behind the soldier - behind check skipped", aqZn(AQ.z)); AQ.step = 2; AQ.k = 0; K.t = 0; return; } }
+            AQ.step = 1; K.t = 0; return;
+        case 1:   /* behind: no combat */
+            c = aqChr(AQ.g1);
+            if (!aqInfo(AQ.g1, &o)) { AQ.g1 = -1; AQ.step = 0; return; }
+            if ((o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && aqOffDeg(c) > 115.0f && !AQ.behindBad) { AQ.behindBad = 1; issue("arkai %s: the soldier went into combat with Bond %.0f deg behind him (no noise)", aqZn(AQ.z), aqOffDeg(c)); }
+            if (K.t < 2 * TPS) return;
+            if (!AQ.fireOn) {
+                lg("arkai %s: behind for 2 s: state %s, awareness %.2f, Bond %.0f deg off his facing", aqZn(AQ.z), arkTacStateName(o.st), o.aware, aqOffDeg(c));
+                if (o.st != ARK_TAC_IDLE || getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WPPKSIL) { AQ.step = 2; AQ.k = 0; K.t = 0; return; }
+                arkTacInfo(&ti); AQ.fireOn = K.t; AQ.rb0 = ti.hearQuiet; AQ.ducks0 = ti.hearLoud;
+            }
+            {   /* two silenced rounds away from him: he may hear something (SUSP), never a straight alert */
+                f32 b2[3]; bondAuth(b2);
+                face(b2[0] + (b2[0] - c->prop->pos.x / s), b2[1] + 30.0f, b2[2] + (b2[2] - c->prop->pos.z / s));
+                g_PortTrainFire = (K.t - AQ.fireOn) < 30 && ((K.t - AQ.fireOn) % 14) < 4;
+                if (o.st == ARK_TAC_SEARCH || o.st == ARK_TAC_COMBAT) AQ.hearBad = o.st;
+                if (K.t - AQ.fireOn < 70) return;
+                g_PortTrainFire = 0; AQ.fireOn = 0; arkTacInfo(&ti);
+                lg("arkai %s: two silenced rounds behind him: state %s, heard quiet %d loud %d", aqZn(AQ.z), arkTacStateName(o.st), ti.hearQuiet - AQ.rb0, ti.hearLoud - AQ.ducks0);
+                if (AQ.hearBad) issue("arkai %s: silenced rounds behind an idle soldier sent him straight to %s", aqZn(AQ.z), arkTacStateName(AQ.hearBad));
+                if (ti.hearQuiet > AQ.rb0) AQ.quietOk++;
+                AQ.hearBad = 0;
+            }
+            AQ.step = 2; AQ.k = 0; K.t = 0; return;
+        case 2: {   /* a far spot in clear view */
+            static const f32 kr[5] = { 320, 260, 210, 170, 130 }; static const f32 ko[3] = { 0.0f, 0.35f, -0.35f };
+            c = aqChr(AQ.g1);
+            if (!aqInfo(AQ.g1, &o)) { AQ.g1 = -1; AQ.step = 0; return; }
+            if (o.st != ARK_TAC_IDLE && o.st != ARK_TAC_SUSP) { lg("arkai %s: soldier not idle (%s) - wait", aqZn(AQ.z), arkTacStateName(o.st)); if (K.t > 12 * TPS) { AQ.step = 4; K.t = 0; } return; }
+            if (AQ.k > 0 && K.t >= 3) {
+                if (arkTacRawSee(c) && aqOffDeg(c) < 60.0f) { AQ.step = 3; K.t = 0; AQ.suspT = AQ.combatT = -1; bondAuth(b); lg("arkai %s: Bond in view at %.0f auth, %.0f deg off", aqZn(AQ.z), aqDist2(c, b[0], b[2]), aqOffDeg(c)); return; }
+            }
+            if (AQ.k == 0 || K.t >= 3) {
+                if (AQ.k >= 15) {
+                    if (AQ.nTried < 64) AQ.tried[AQ.nTried++] = AQ.g1;
+                    if (++AQ.zTries < 20) { lg("arkai %s: soldier 0x%x has no far spot in clear view - the next one", aqZn(AQ.z), (u32)(u16)c->chrnum); AQ.g1 = -1; AQ.step = 0; K.t = 0; return; }
+                    lg("arkai %s: no soldier with a far spot in clear view - perception order check skipped", aqZn(AQ.z)); AQ.step = 4; K.t = 0; return; }
+                aqPlaceRel(c, ko[AQ.k % 3], kr[AQ.k / 3]); AQ.k++; K.t = 0;
+            }
+            return; }
+        case 3:   /* perception: SUSP before COMBAT */
+            c = aqChr(AQ.g1);
+            if (!aqInfo(AQ.g1, &o)) { AQ.g1 = -1; AQ.step = 0; return; }
+            if (o.st == ARK_TAC_SUSP && AQ.suspT < 0) AQ.suspT = K.t;
+            if ((o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && AQ.combatT < 0) {
+                AQ.combatT = K.t;
+                lg("arkai %s: SUSP at %d ticks, %s at %d ticks", aqZn(AQ.z), AQ.suspT, arkTacStateName(o.st), AQ.combatT);
+                if (AQ.suspT >= 0 && AQ.combatT - AQ.suspT >= 6) AQ.orderOk++;
+                else { AQ.orderBad++; issue("arkai %s: a far sighting went to combat without the suspicious stage (SUSP %d, combat %d ticks)", aqZn(AQ.z), AQ.suspT, AQ.combatT); }
+                AQ.step = 4; K.t = 0; return;
+            }
+            if (K.t > 8 * TPS) { lg("arkai %s: no confirm within 8 s (state %s, awareness %.2f) - fight check from here", aqZn(AQ.z), arkTacStateName(o.st), o.aware); AQ.step = 4; K.t = 0; }
+            return;
+        case 4:   /* the fight: Bond stands in view (invincible) */
+            c = aqChr(AQ.g1);
+            if (!aqInfo(AQ.g1, &o)) { lg("arkai %s: the soldier died in the fight", aqZn(AQ.z)); AQ.step = 7; AQ.k = 0; K.t = 0; return; }
+            if (K.t == 0 || K.t <= g_ClockTimer) AQ.rb0 = o.roundsBlocked;
+            if (!AQ.magSet) { arkTacTestMagLeft(c, 4); AQ.magSet = 1; }   /* 4 rounds left: a reload inside the 10 s fight */
+            if (K.t >= 70 && !AQ.shotDone) { char nm[48]; snprintf(nm, sizeof nm, "arkai_%s_fight", aqZn(AQ.z)); shot(nm); AQ.shotDone = 1; }
+            if (K.t < 10 * TPS) return;
+            lg("arkai %s: fight 10 s - state %s, rounds %d, bursts %d, longest burst %d (current roll %d), reloads %d, rounds blocked %d, side steps %d, suppression %.2f, call-outs %d",
+               aqZn(AQ.z), arkTacStateName(o.st), o.rounds, o.bursts, o.maxBurst, o.burstMax, o.reloads, o.roundsBlocked, o.sidesteps, o.supp, (arkTacInfo(&ti), ti.callsTotal));
+            if (o.maxBurst > 6) issue("arkai %s: a burst of %d rounds (max 6)", aqZn(AQ.z), o.maxBurst);
+            AQ.shotDone = 0; AQ.step = 5; K.t = 0; AQ.suppMax = 0; AQ.ducks0 = o.ducks; AQ.see5 = 0; AQ.magSet = 0;
+            add_ammo_to_weapon(getCurrentPlayerWeaponId(GUNRIGHT), 60);
+            return;
+        case 5: {   /* Bond's rounds close beside him */
+            f32 gx, gy, gz, dx, dz, l;
+            c = aqChr(AQ.g1);
+            if (!aqInfo(AQ.g1, &o)) { g_PortTrainFire = 0; lg("arkai %s: the soldier died under fire", aqZn(AQ.z)); AQ.step = 7; AQ.k = 0; K.t = 0; return; }
+            { extern s32 g_PortTrainA; s32 w = getCurrentPlayerWeaponId(GUNRIGHT);
+              if (!AQ.fireOn) {   /* a gun in hand first (A = next weapon) */
+                  if (w == ITEM_UNARMED || w == ITEM_FIST || w == ITEM_DOORDECODER || w == ITEM_PITONGUN || w == ITEM_BOMBCASE || w == ITEM_WATCHLASER) { g_PortTrainA = (K.t % 40) < 3; g_PortTrainFire = 0; if (K.t < 8 * TPS) return; }
+                  g_PortTrainA = 0; AQ.fireOn = K.t > 0 ? K.t : 1; add_ammo_to_weapon((ITEM_IDS)w, 60);
+                  arkTacInfo(&ti); AQ.rb0 = ti.playerRounds;
+                  lg("arkai %s: Bond fires weapon %d beside the soldier (magazine %d)", aqZn(AQ.z), w, get_ammo_in_hands_magazine(GUNRIGHT));
+              } }
+            gx = c->prop->pos.x / s; gy = c->prop->pos.y / s; gz = c->prop->pos.z / s; bondAuth(b);
+            dx = gx - b[0]; dz = gz - b[2]; l = sqrtf(dx * dx + dz * dz); if (l < 1) l = 1;
+            face(gx + (-dz / l) * 16.0f, gy + 24.0f, gz + (dx / l) * 16.0f);
+            g_PortTrainFire = (K.t % 10) < 4 && K.t - AQ.fireOn < 3 * TPS;
+            if (o.supp > AQ.suppMax) AQ.suppMax = o.supp;
+            if (arkTacRawSee(c)) AQ.see5++;
+            if (K.t - AQ.fireOn < 4 * TPS) return;
+            g_PortTrainFire = 0; AQ.fireOn = 0;
+            arkTacInfo(&ti);
+            lg("arkai %s: Bond's rounds beside him (%d rounds): suppression peak %.2f, ducks %d, near misses (ray %d, flag %d, impacts %d, hits %d), state %s",
+               aqZn(AQ.z), ti.playerRounds - AQ.rb0, AQ.suppMax, o.ducks - AQ.ducks0, ti.nearMissRay, ti.nearMissFlag, ti.impactsNear, ti.hits, arkTacStateName(o.st));
+            if (AQ.suppMax >= 0.4f || o.ducks > AQ.ducks0) AQ.suppOk++;
+            else if (!AQ.see5) lg("arkai %s: no line between Bond and the soldier while firing - suppression check skipped", aqZn(AQ.z));
+            else issue("arkai %s: Bond's near misses did not suppress the soldier (peak %.2f, ducks %d)", aqZn(AQ.z), AQ.suppMax, o.ducks - AQ.ducks0);
+            AQ.step = 6; AQ.k = 0; K.t = 0; return; }
+        case 6: {   /* Bond out of sight: search at the last known spot */
+            c = aqChr(AQ.g1);
+            if (!aqInfo(AQ.g1, &o)) { lg("arkai %s: the soldier is gone - LKP check skipped", aqZn(AQ.z)); AQ.step = 7; AQ.k = 0; K.t = 0; return; }
+            if (AQ.k == 0) {
+                if (o.st != ARK_TAC_COMBAT) { if (K.t > 5 * TPS) { lg("arkai %s: soldier not in combat (%s) - LKP check skipped", aqZn(AQ.z), arkTacStateName(o.st)); AQ.step = 7; K.t = 0; } return; }
+                bondAuth(AQ.old); AQ.k = 1; K.t = 0; AQ.rb0 = o.roundsBlocked;
+            }
+            if (AQ.k >= 1 && AQ.k < 40) {   /* find a hiding spot: a candidate, then 3 ticks to test the line */
+                static const f32 kr[4] = { 160, 260, 360, 480 };
+                if (AQ.k > 1 && K.t >= 3 && !arkTacRawSee(c)) { AQ.k = 100; K.t = 0; AQ.searchT = -1; AQ.d0 = aqDist2(c, AQ.old[0], AQ.old[2]); AQ.dmin = AQ.d0;
+                    bondAuth(b); lg("arkai %s: Bond hides at %.0f %.0f (old spot %.0f %.0f, the soldier %.0f auth from it)", aqZn(AQ.z), b[0], b[2], AQ.old[0], AQ.old[2], AQ.d0); return; }
+                if (AQ.k > 1 && K.t >= 3) bondAuth(AQ.old);   /* he could see Bond on this candidate: the last seen spot moves here */
+                if (AQ.k == 1 || K.t >= 3) {
+                    f32 a = (AQ.k % 8) * (M_TAU_F / 8), r = kr[(AQ.k / 8) % 4], fl = 0;
+                    if (!placeAt(AQ.old[0] + r * sinf(a), AQ.old[1] + 40.0f, AQ.old[2] + r * cosf(a), &fl) || fabsf(fl - AQ.old[1]) > 60.0f) { /* try next */ }
+                    AQ.k++; K.t = 0;
+                }
+                if (AQ.k >= 40) { lg("arkai %s: no hiding spot - LKP check skipped", aqZn(AQ.z)); AQ.step = 7; AQ.k = 0; K.t = 0; }
+                return;
+            }
+            if (o.st == ARK_TAC_SEARCH && AQ.searchT < 0) {
+                AQ.searchT = K.t; AQ.lk[0] = o.lkx; AQ.lk[1] = o.lkz;
+                lg("arkai %s: search after %d ticks, last known spot %.0f %.0f (%.0f auth from Bond's old spot)", aqZn(AQ.z), K.t, o.lkx, o.lkz, sqrtf((o.lkx - AQ.old[0]) * (o.lkx - AQ.old[0]) + (o.lkz - AQ.old[2]) * (o.lkz - AQ.old[2])));
+            }
+            if (AQ.searchT < 0 && o.seeNow) bondAuth(AQ.old);   /* he saw Bond in his hiding spot: that is the last seen spot now */
+            if (AQ.searchT >= 0) { f32 d = aqDist2(c, AQ.lk[0], AQ.lk[1]); if (d < AQ.dmin) AQ.dmin = d; }
+            if (K.t < 7 * TPS) return;
+            bondAuth(b);
+            lg("arkai %s: LKP: state %s, search at %d, soldier %.0f -> %.0f auth from the spot, %.0f auth from Bond now, rounds blocked %d",
+               aqZn(AQ.z), arkTacStateName(o.st), AQ.searchT, AQ.d0, AQ.dmin, aqDist2(c, b[0], b[2]), o.roundsBlocked - AQ.rb0);
+            if (o.roundsBlocked - AQ.rb0 > 0) issue("arkai %s: %d rounds fired with no line to Bond", aqZn(AQ.z), o.roundsBlocked - AQ.rb0);
+            if (AQ.searchT < 0 && o.st != ARK_TAC_SEARCH && !(o.st == ARK_TAC_COMBAT && o.seeNow)) issue("arkai %s: the soldier did not search after losing Bond (state %s)", aqZn(AQ.z), arkTacStateName(o.st));
+            else if (AQ.searchT >= 0) {
+                f32 e = sqrtf((AQ.lk[0] - AQ.old[0]) * (AQ.lk[0] - AQ.old[0]) + (AQ.lk[1] - AQ.old[2]) * (AQ.lk[1] - AQ.old[2]));
+                if (e > 40.0f) issue("arkai %s: the last known spot is %.0f auth off Bond's last seen spot (X-ray?)", aqZn(AQ.z), e);
+                else if (AQ.dmin < 40.0f || AQ.d0 - AQ.dmin > 20.0f || AQ.d0 < 40.0f) AQ.lkpOk++;
+                else issue("arkai %s: the soldier did not move up to the last known spot (%.0f -> %.0f auth)", aqZn(AQ.z), AQ.d0, AQ.dmin);
+            }
+            AQ.step = 7; AQ.k = 0; K.t = 0; return; }
+        case 7: {   /* the startle: a second soldier, Bond pops up close */
+            static const f32 ko[6] = { 0.70f, -0.70f, 0.5f, -0.5f, 0.3f, -0.3f };
+            if (AQ.g2 < 0) { AQ.g2 = aqPick(AQ.z, AQ.g1, -1, 250.0f); if (AQ.g2 < 0) AQ.g2 = aqPick(AQ.z, AQ.g1, -1, 0); if (AQ.g2 < 0) { lg("arkai %s: no second idle soldier - startle check skipped", aqZn(AQ.z)); AQ.step = 9; K.t = 0; return; } AQ.k = 0; }
+            c = aqChr(AQ.g2);
+            if (!aqInfo(AQ.g2, &o)) { AQ.g2 = -1; return; }
+            if (AQ.k > 0 && K.t >= 2) {
+                if (o.st == ARK_TAC_SURPRISE || o.st == ARK_TAC_COMBAT) { AQ.step = 8; K.t = 0; AQ.surpT = -1; return; }
+                if (arkTacRawSee(c)) { AQ.step = 8; K.t = 0; AQ.surpT = -1; lg("arkai %s: Bond pops up %.0f deg off in front of soldier 0x%x", aqZn(AQ.z), aqOffDeg(c), (u32)(u16)c->chrnum); return; }
+            }
+            if (AQ.k == 0 || K.t >= 2) {
+                if (AQ.k >= 12) { lg("arkai %s: no close spot in view of the second soldier - skipped", aqZn(AQ.z)); AQ.step = 9; K.t = 0; return; }
+                aqPlaceRel(c, ko[AQ.k % 6], AQ.k < 6 ? 85.0f : 110.0f); AQ.k++; K.t = 0;
+            }
+            return; }
+        case 8:
+            c = aqChr(AQ.g2);
+            if (!aqInfo(AQ.g2, &o)) { AQ.step = 9; K.t = 0; return; }
+            if (o.st == ARK_TAC_SURPRISE && AQ.surpT < 0) AQ.surpT = K.t;
+            if (o.st == ARK_TAC_COMBAT && K.t > 0) {
+                lg("arkai %s: soldier 0x%x %s: startle %d ticks (start at %d), biggest turn step %.1f deg/tick, rounds while startled %d",
+                   aqZn(AQ.z), (u32)(u16)c->chrnum, AQ.surpT >= 0 ? "startled" : "NOT startled", o.surpriseTicks, AQ.surpT, o.maxTurnSurprise, o.roundsSurprise);
+                if (AQ.surpT >= 0) {
+                    AQ.nSurp++;
+                    if (o.surpriseTicks < 18) issue("arkai %s: startle only %d ticks (want >= 18 = 0.3 s)", aqZn(AQ.z), o.surpriseTicks);
+                    else if (o.maxTurnSurprise > 25.0f) issue("arkai %s: a %.1f deg turn in one tick while startled (snap)", aqZn(AQ.z), o.maxTurnSurprise);
+                    else if (o.roundsSurprise) issue("arkai %s: %d rounds while startled", aqZn(AQ.z), o.roundsSurprise);
+                    else AQ.surpOk++;
+                }
+                AQ.step = 9; K.t = 0; return;
+            }
+            if (K.t > 5 * TPS) { lg("arkai %s: the second soldier did not engage within 5 s (state %s)", aqZn(AQ.z), arkTacStateName(o.st)); AQ.step = 9; K.t = 0; }
+            return;
+        case 9: {   /* the fan-out: a third soldier put right behind the second on Bond's line */
+            ChrRecord *c2 = aqChr(AQ.g2), *c3;
+            if (!aqInfo(AQ.g2, &o) || o.st != ARK_TAC_COMBAT) { lg("arkai %s: no fighting second soldier - fan-out check skipped", aqZn(AQ.z)); aqNextZone(); return; }
+            if (AQ.g3 < 0) {
+                f32 gx = c2->prop->pos.x / s, gy = c2->prop->pos.y / s, gz = c2->prop->pos.z / s, dx, dz, l;
+                AQ.g3 = aqPick(AQ.z, AQ.g1, AQ.g2, 0);
+                if (AQ.g3 < 0) { lg("arkai %s: no third soldier - fan-out check skipped", aqZn(AQ.z)); aqNextZone(); return; }
+                c3 = aqChr(AQ.g3); bondAuth(b);
+                dx = gx - b[0]; dz = gz - b[2]; l = sqrtf(dx * dx + dz * dz); if (l < 1) l = 1;
+                if (!arkAiPlace(c3, gx + dx / l * 14.0f, gy - 22.0f, gz + dz / l * 14.0f) && !arkAiPlace(c3, gx + dx / l * 20.0f, gy - 22.0f, gz + dz / l * 20.0f)) { lg("arkai %s: the third soldier could not be put behind the second - skipped", aqZn(AQ.z)); aqNextZone(); return; }
+                { extern void setsubroty(Model *, f32); setsubroty(c3->model, atan2f(b[0] - (gx + dx / l * 14.0f), b[2] - (gz + dz / l * 14.0f)) + (atan2f(b[0] - (gx + dx / l * 14.0f), b[2] - (gz + dz / l * 14.0f)) < 0 ? M_TAU_F : 0)); }
+                aqInfo(AQ.g3, &o2); AQ.spreads0 = o.spreads + o2.spreads; AQ.steps0 = o.sidesteps + o2.sidesteps; AQ.rb0 = o.roundsBlocked + o2.roundsBlocked;
+                lg("arkai %s: soldier 0x%x put 14 auth behind soldier 0x%x on Bond's line", aqZn(AQ.z), (u32)(u16)c3->chrnum, (u32)(u16)c2->chrnum);
+                K.t = 0; return;
+            }
+            c3 = aqChr(AQ.g3);
+            if (K.t < 7 * TPS) return;
+            aqInfo(AQ.g3, &o2);
+            { f32 ang2, ang3, sep, da; bondAuth(b);
+              ang2 = atan2f(c2->prop->pos.x / s - b[0], c2->prop->pos.z / s - b[2]);
+              ang3 = aqAlive(c3) ? atan2f(c3->prop->pos.x / s - b[0], c3->prop->pos.z / s - b[2]) : ang2;
+              da = ang3 - ang2;
+              while (da > M_PI_F) da -= M_TAU_F;
+              while (da < -M_PI_F) da += M_TAU_F;
+              da = fabsf(da) * 57.29578f;
+              sep = aqAlive(c3) ? sqrtf(((c2->prop->pos.x - c3->prop->pos.x) / s) * ((c2->prop->pos.x - c3->prop->pos.x) / s) + ((c2->prop->pos.z - c3->prop->pos.z) / s) * ((c2->prop->pos.z - c3->prop->pos.z) / s)) : 0;
+              lg("arkai %s: fan-out after 7 s: spreads %d, side steps %d, bearing gap %.0f deg, %.0f auth apart, states %s / %s, rounds blocked %d",
+                 aqZn(AQ.z), o.spreads + o2.spreads - AQ.spreads0, o.sidesteps + o2.sidesteps - AQ.steps0, da, sep, arkTacStateName(o.st), arkTacStateName(o2.st), o.roundsBlocked + o2.roundsBlocked - AQ.rb0);
+              if (o.roundsBlocked + o2.roundsBlocked - AQ.rb0 > 0) issue("arkai %s: %d rounds into a comrade / cover", aqZn(AQ.z), o.roundsBlocked + o2.roundsBlocked - AQ.rb0);
+              if (o.spreads + o2.spreads - AQ.spreads0 > 0 || o.sidesteps + o2.sidesteps - AQ.steps0 > 0 || da > 10.0f || sep > 30.0f) AQ.spreadOk++;
+              else if (aqAlive(c3) && aqAlive(c2)) issue("arkai %s: two soldiers stayed on one line (gap %.0f deg, %.0f auth)", aqZn(AQ.z), da, sep); }
+            aqNextZone(); return; }
+        }
+        return;
+    }
+    if (AQ.z == 4) {   /* the switch */
+        if (AQ.step == 0) { lg("arkai: console ark_combat_ai 0"); portConsoleRunLine("ark_combat_ai 0"); AQ.step = 1; K.t = 0; return; }
+        if (AQ.step == 1) {
+            ArkAiInfo ai; extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; s32 left = 0;
+            if (K.t < 45) return;
+            arkTacInfo(&ti); arkAiInfo(&ai);
+            for (s32 i = 0; i < g_NumChrSlots; i++) left += arkAiIsTac(&g_ChrSlots[i]);
+            lg("arkai: switch 0: tactical layer %d soldiers (records %d, flagged %d), active %d", ti.enrolled, ai.tac, left, ti.active);
+            if (ti.enrolled || ai.tac || left || ti.active) issue("arkai: ark_combat_ai 0 left %d soldiers in the tactical layer", left);
+            portConsoleRunLine("ark_combat_ai 1"); AQ.step = 2; K.t = 0; return;
+        }
+        if (AQ.step == 2) {
+            if (K.t < 3 * TPS) return;
+            arkTacInfo(&ti);
+            lg("arkai: switch 1: %d soldiers enrolled again", ti.enrolled);
+            if (!ti.enrolled) issue("arkai: ark_combat_ai 1 did not enrol the soldiers again");
+            AQ.z = 5; K.t = 0; return;
+        }
+    }
+    arkTacInfo(&ti);
+    {   s32 types = 0; char cl[300]; s32 o = 0;
+        for (s32 k = 0; k < ARK_CALL_N; k++) { if (ti.calls[k]) types++; o += snprintf(cl + o, sizeof cl - o, "%s%s %d/%d", k ? ", " : "", arkTacCallText(k), ti.calls[k], ti.callsHeld[k]); }
+        lg("arkai: call-outs shown/held: %s; %d shown, closest gap %d ticks", cl, ti.callsTotal, ti.callMinGap);
+        lg("arkai: totals - enrolled max %d (total %d), entries SUSP %d ALERT %d COMBAT %d SEARCH %d; rounds %d (held: line %d burst %d action %d startle %d), fired blind %d, bursts %d (longest %d), reloads %d, ducks %d, spreads %d, side steps %d, LKP redirects %d, hearing loud %d quiet %d, suppression peak %.2f, overlay frames %d (rows max %d)",
+           ti.enrolledMax, ti.enrolTotal, ti.trans[ARK_TAC_SUSP], ti.trans[ARK_TAC_SURPRISE], ti.trans[ARK_TAC_COMBAT], ti.trans[ARK_TAC_SEARCH], ti.rounds, ti.roundsHeldLine, ti.roundsHeldBurst, ti.roundsHeldAct, ti.roundsHeldSurprise,
+           ti.roundsBlockedFired, ti.bursts, ti.maxBurst, ti.reloads, ti.ducks, ti.spreads, ti.sidesteps, ti.lkpRedirects, ti.hearLoud, ti.hearQuiet, ti.suppMax, ti.hudFrames, ti.hudRowsMax);
+        lg("arkai: longest reload %d ticks, longest duck %d ticks", ti.reloadTicksMax, ti.duckTicksMax);
+        lg("arkai: silenced shots heard as quiet (SUSP, no alert) %d", AQ.quietOk);
+        lg("arkai: zones %d, order ok %d bad %d, suppression ok %d, LKP ok %d, startles %d ok %d, fan-out ok %d", AQ.zonesRun, AQ.orderOk, AQ.orderBad, AQ.suppOk, AQ.lkpOk, AQ.nSurp, AQ.surpOk, AQ.spreadOk);
+        if (types < 3) issue("arkai: only %d call-out types shown (want >= 3)", types);
+        if (ti.callsTotal >= 2 && ti.callMinGap < 150) issue("arkai: two call-outs %d ticks apart (global cooldown 150)", ti.callMinGap);
+        if (ti.roundsBlockedFired) issue("arkai: %d rounds fired without a clear line", ti.roundsBlockedFired);
+        if (ti.maxBurst > 6) issue("arkai: longest burst %d rounds", ti.maxBurst);
+        if (!ti.reloads) issue("arkai: no reload in the whole test");
+        if (!ti.bursts) issue("arkai: no finished burst in the whole test");
+        if (!AQ.orderOk) issue("arkai: the SUSP -> COMBAT order was never seen");
+        if (!AQ.suppOk) issue("arkai: suppression never seen");
+        if (!AQ.lkpOk) issue("arkai: the last-known-position search was never seen");
+        if (!AQ.surpOk) issue("arkai: no clean startle");
+        if (!AQ.spreadOk) issue("arkai: no fan-out / side step seen");
+        if (arkTacDebugOn() && !ti.hudFrames) issue("arkai: the debug overlay was never drawn");
+        if (ti.hudRowsMax > 8) issue("arkai: overlay rows %d (max 8)", ti.hudRowsMax);
+    }
+    finish("arkai complete");
+}
+
 static void fincartSpec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -4202,6 +4535,7 @@ void portArkCheckTick(void)
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
+        if (K.arkai) { g_PlayerInvincible = 1; lg("arkai: start"); next(P_ARKAI); return; }
         if (K.fincart) { g_PlayerInvincible = 1; lg("fincart: start"); next(P_FINCART); return; }
         if (K.finlaser) { g_PlayerInvincible = 1; lg("finlaser: start"); next(P_FINLASER); return; }
         if (K.finbelt) { g_PlayerInvincible = 1; lg("finbelt: start"); next(P_FINBELT); return; }
@@ -4250,6 +4584,7 @@ void portArkCheckTick(void)
     case P_FINBELT: finbeltSpec(); return;
     case P_FINCART: fincartSpec(); return;
     case P_FINLASER: finlaserSpec(); return;
+    case P_ARKAI: arkaiSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

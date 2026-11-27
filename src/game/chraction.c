@@ -4108,6 +4108,14 @@ bool chrCanSeeBond(ChrRecord *self)
     StandTile *mystan;
     f32 myheight;
 
+#ifndef TARGET_N64
+    {   /* GM-27: an Arkhangelsk soldier of the tactical layer only sees Bond through its own perception until he is
+         * in the fight (port_ark_ai_tac.c); every other chr gets the stock test */
+        extern s32 portArkTacSeeGate(ChrRecord *c, s32 stock);
+        if (!portArkTacSeeGate(self, 1)) return FALSE;
+    }
+#endif
+
     if (bondviewGetVisibleToGuardsFlag())
     {
         myprop   = self->prop;
@@ -4473,6 +4481,14 @@ bool chrCheckTargetInSight(ChrRecord *self)
     bool        pass;
     u32         rt;
     s32         distance;
+
+#ifndef TARGET_N64
+    {   /* GM-27: an Arkhangelsk soldier of the tactical layer only sees Bond through its own perception until he is
+         * in the fight (port_ark_ai_tac.c); every other chr gets the stock test */
+        extern s32 portArkTacSeeGate(ChrRecord *c, s32 stock);
+        if (!portArkTacSeeGate(self, 1)) return FALSE;
+    }
+#endif
 
     myprop               = self->prop;
     bondprop             = getCurrentPlayerProp();
@@ -6743,6 +6759,12 @@ void chrlvUpdateShotbondsum(ChrRecord *self, s32 *arg1, s32 *arg2, ITEM_IDS item
             phi_f2_4 *= 2.0f;
         }
 
+#ifndef TARGET_N64
+        {   /* GM-27: suppression / a fresh contact spoil the tactical layer's aim (1.0 for every other chr) */
+            extern f32 portArkTacAccuracy(ChrRecord *c);
+            phi_f2_4 *= portArkTacAccuracy(self);
+        }
+#endif
         self->shotbondsum += phi_f2_4;
 
         if (self->shotbondsum >= 1.0f)
@@ -6938,6 +6960,13 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                 sp278 = 1;
             }
 
+#ifndef TARGET_N64
+            if (sp268 != 0)
+            {   /* GM-27: the tactical layer holds this round (burst pause, reload, duck, startle, no clear line) */
+                extern s32 portArkTacHoldFire(ChrRecord *c, s32 hand);
+                if (portArkTacHoldFire(self, hand)) { sp268 = 0; sp264 = 0; }
+            }
+#endif
             if (sp268 != 0)
             {
                 sp254 = NULL;
@@ -7335,6 +7364,12 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
             sub_GAME_7F02BFE4(self, hand, phi_a2);
         }
 
+#ifndef TARGET_N64
+        {   /* GM-27: bursts / magazine of the tactical layer */
+            extern void portArkTacRound(ChrRecord *c, s32 hand, s32 fired);
+            portArkTacRound(self, hand, sp27C);
+        }
+#endif
         chrSetFiring(self, hand, sp27C);
     }
 }
@@ -10787,6 +10822,15 @@ bool chrIfNearMiss(ChrRecord *self)
 bool chrGoToBond(ChrRecord *self, SPEED speed)
 {
     PropRecord *bondprop;
+
+#ifndef TARGET_N64
+    {   /* GM-27: no X-ray for the tactical layer - a fighter without sight goes to Bond's last known spot, an unaware
+         * one only checks the rough direction (suspicious) */
+        extern s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret);
+        s32 port_ret = 0;
+        if (portArkTacGoToBond(self, (s32)speed, &port_ret)) return port_ret != 0;
+    }
+#endif
 
     if (chrIsNotDeadOrShot(self) && (g_SeenBondRecentlyGuardCount < 10))
     {

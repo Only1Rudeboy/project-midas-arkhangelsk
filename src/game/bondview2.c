@@ -13162,6 +13162,10 @@ blood_frame_held:;
         extern Gfx *portSurbunkObjHud(Gfx *gdl);
         gdl = portSurbunkObjHud(gdl);
     }
+    {   /* GM-27 (#54): the Arkhangelsk AI debug overlay (ark_ai_debug=1) */
+        extern Gfx *portArkTacDebugHud(Gfx *gdl);
+        gdl = portArkTacDebugHud(gdl);
+    }
 #endif
     gunDrawSight(&gdl);
     gdl = generate_ammo_total_microcode(gdl);

@@ -4002,6 +4002,12 @@ void chrCheckGuardsHeardSound(f32 noise)
     {
         if (g_ChrSlots[i].model != NULL)
         {
+#ifndef TARGET_N64
+            {   /* GM-27: the tactical layer hears for itself (loud = alert + search, silenced / far = suspicious) */
+                extern s32 portArkTacHeard(ChrRecord *c, f32 noise, f32 distW, f32 radiusW);
+                if (portArkTacHeard(&g_ChrSlots[i], noise, chrGetDistanceToBond(&g_ChrSlots[i]), g_ChrSlots[i].hearingscale * (noise * 100.0f))) continue;
+            }
+#endif
             if (chrGetDistanceToBond(&g_ChrSlots[i]) < g_ChrSlots[i].hearingscale * (noise * 100.0f)
 #ifndef TARGET_N64
                 && !portSurbunkHearBlocked(g_ChrSlots[i].prop, g_CurrentPlayer->prop)   /* SurBunk native: not through the ground between the parts */

@@ -1714,6 +1714,10 @@ void chraiCheckUseHeldItem(s32 hand)
                 chraiDefaultWeaponFireHandler(hand);
                 portPitonShotEnd();
             }
+            {   /* GM-27: Bond's round past an Arkhangelsk soldier = suppression (port_ark_ai_tac.c) */
+                extern void portArkTacPlayerRound(s32 hand, s32 item);
+                portArkTacPlayerRound(hand, item_id);
+            }
 #else
             chraiDefaultWeaponFireHandler(hand);
 #endif

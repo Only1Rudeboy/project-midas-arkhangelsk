@@ -405,6 +405,8 @@ static void conCmdHelp(void)
     conPrintLn(0, "  cl_hitchms <ms>       log frames this slow as 'ge: hitch:' (0 = off, not saved)");
     conPrintLn(0, "  cl_fadedbg 0|1        log objects' fade / cull changes as 'ge: fade:'");
     conPrintLn(0, "  cl_anim_extras 0|1    extra animations (007 deaths, golden headshot); 0 = stock only (saved)");
+    conPrintLn(0, "  cl_ark_combat_ai 0|1  Arkhangelsk combat AI: 1 = the new tactical AI, 0 = the original N64 AI (saved)");
+    conPrintLn(0, "  cl_ark_ai_debug 0|1   Arkhangelsk AI debug overlay: state / target per soldier (saved)");
     conPrintLn(0, "console commands:");
     conPrintLn(0, "  list [text]           the cl_ settings matching key or label");
     conPrintLn(0, "  harness [text]        the GE_* diagnostic env knobs");
@@ -516,6 +518,33 @@ static void conCmdClient(const char *name, const char *value)
         }
         portConPrintf(value != NULL, "cl_anim_extras = %d%s\n", (int) portAnimExtEnabled(),
                       portAnimExtEnabled() ? " (extras on 007 solo)" : " (stock animations only)");
+        return;
+    }
+    if (conStrEqI(name, "ark_combat_ai") || conStrEqI(name, "ark_ai_debug"))
+    {   /* GM-27 (port_ark_ai_tac.c): live, saved as [display] ark_combat_ai / ark_ai_debug */
+        extern s32 arkTacCombatOn(void);
+        extern void arkTacSetCombat(s32 on);
+        extern s32 arkTacDebugOn(void);
+        extern void arkTacSetDebug(s32 on);
+        s32 isCombat = conStrEqI(name, "ark_combat_ai");
+
+        if (value != NULL)
+        {
+            if (isCombat) arkTacSetCombat(atoi(value) != 0); else arkTacSetDebug(atoi(value) != 0);
+            snprintf(buf, sizeof(buf), "%d", (int) (isCombat ? arkTacCombatOn() : arkTacDebugOn()));
+            {
+                const char *k[1] = { isCombat ? "ark_combat_ai" : "ark_ai_debug" };
+                const char *v[1] = { buf };
+
+                portIniWriteStrs("[display]", k, v, 1);
+            }
+            printf("ge: console: cl_%s = %s\n", isCombat ? "ark_combat_ai" : "ark_ai_debug", buf);
+        }
+        if (isCombat)
+            portConPrintf(value != NULL, "cl_ark_combat_ai = %d%s\n", (int) arkTacCombatOn(),
+                          arkTacCombatOn() ? " (Arkhangelsk: the new tactical combat AI)" : " (the original N64 AI, 1:1)");
+        else
+            portConPrintf(value != NULL, "cl_ark_ai_debug = %d%s\n", (int) arkTacDebugOn(), arkTacDebugOn() ? " (overlay on)" : " (overlay off)");
         return;
     }
     for (a = 0; a < sizeof(sConClAlias) / sizeof(sConClAlias[0]); a++)
@@ -891,6 +920,10 @@ static void conExecute(char *line)
         {
             portConPrintf(0, "%s: teleporting Bond\n", c);
         }
+    }
+    else if (conStrEqI(cmd, "ark_combat_ai") || conStrEqI(cmd, "ark_ai_debug"))
+    {   /* GM-27: the same as cl_ark_combat_ai / cl_ark_ai_debug */
+        conCmdClient(conStrEqI(cmd, "ark_combat_ai") ? "ark_combat_ai" : "ark_ai_debug", arg1);
     }
     else if (conStrEqI(cmd, "ark_facend_state"))
     {

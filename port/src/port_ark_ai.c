@@ -21,6 +21,7 @@ extern float cosf(float);
 #include "game/stan.h"
 #include "game/bg.h"
 #include "port_ark_ai.h"
+#include "port_ark_ai_tac.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -45,7 +46,7 @@ extern void chrSetMoving(ChrRecord *chr, s32 moving);
 #define REPLOT_GAP    24       /* ticks between two re-plots of one director move */
 
 typedef struct {
-    s16 num; u8 used, mode;
+    s16 num; u8 used, mode, tac;   /* GM-27: tac = an ordinary soldier enrolled into the tactical combat layer */
     /* director */
     u8 dir, stance, glide, faceOn, anchor; s32 speed, dirT, replotT, tries, stuckN; f32 gx, gz, arriveR, fx, fz, best;
     s32 aimType, aimId, aimFire, aimOn;
@@ -112,6 +113,11 @@ void arkAiSetMode(ChrRecord *c, ArkAiMode m, const char *why)
 {
     ArkAiChr *r;
     if (!arkAiOn() || !c || m < 0 || m >= ARK_AI_MODES || !(r = rec(c, 1))) return;
+    if (r->tac) {   /* GM-27: a scene claims an enrolled soldier - the scene owns him from now on */
+        r->tac = 0;
+        portArkTacForget(slotOf(c));
+        printf(AI ": chr 0x%x leaves the tactical layer (%s)\n", (u32)(u16)c->chrnum, why ? why : "");
+    }
     if (r->mode == (u8)m) return;
     if (m != ARK_AI_DIRECTOR) { r->dir = ARK_DIR_IDLE; r->aimOn = 0; r->faceOn = 0; r->stance = ARK_STANCE_ANY; r->glide = 0; }
     printf(AI ": chr 0x%x %s -> %s (%s)\n", (u32)(u16)c->chrnum, arkAiModeName((ArkAiMode)r->mode), arkAiModeName(m), why ? why : "");
@@ -250,7 +256,9 @@ void arkAiDirAim(ChrRecord *c, s32 targetType, s32 targetId, s32 fire)
 s32 portArkAiSkipScript(ChrRecord *c)
 {
     ArkAiChr *r;
-    if (!arkAiOn() || !(r = rec(c, 0)) || r->mode != ARK_AI_DIRECTOR) return 0;
+    if (!arkAiOn() || !(r = rec(c, 0))) return 0;
+    if (r->tac) return portArkTacSkip(c);   /* GM-27: suspicious / startled / searching / a combat action */
+    if (r->mode != ARK_AI_DIRECTOR) return 0;
     if (dying(c)) return 0;   /* death / removal stays stock */
     A.st.scriptSkips++;
     return 1;
@@ -387,6 +395,7 @@ void portArkAiAfterAction(ChrRecord *c)
         ownStuck(c, r, dt);
         break;
     case ARK_AI_COMBAT:
+        if (r->tac) { portArkTacTick(c); break; }   /* GM-27: the tactical layer leaves stock patrols / moves alone (no stuck stops) */
         ownStuck(c, r, dt);
         break;
     default: break;
@@ -475,23 +484,26 @@ f32 arkAiClosestPair(f32 x0, f32 z0, f32 x1, f32 z1, s32 *n)
 }
 void portArkAiFrame(void)
 {
-    s32 i, dt = g_ClockTimer > 0 ? g_ClockTimer : 0, nd = 0, nc = 0, nb = 0;
+    s32 i, dt = g_ClockTimer > 0 ? g_ClockTimer : 0, nd = 0, nc = 0, nb = 0, nt = 0;
     if (!arkAiOn() || dt <= 0) return;
     A.frameN++;
+    portArkTacFrame();   /* GM-27: enrolment / release of the tactical layer */
     separation(dt);
     for (i = 0; i < AI_SLOTS && g_ChrSlots && i < g_NumChrSlots; i++) {
         ArkAiChr *r = &A.c[i];
         if (!r->used) continue;
-        if (r->num != g_ChrSlots[i].chrnum || !g_ChrSlots[i].model) { memset(r, 0, sizeof *r); continue; }
+        if (r->num != g_ChrSlots[i].chrnum || !g_ChrSlots[i].model) { if (r->tac) portArkTacForget(i); memset(r, 0, sizeof *r); continue; }
+        if (r->tac) { nt++; continue; }   /* GM-27: counted apart - st.combat stays the scenes' fighters */
         if (r->mode == ARK_AI_DIRECTOR) nd++; else if (r->mode == ARK_AI_COMPANION) nc++; else if (r->mode == ARK_AI_COMBAT) nb++;
     }
-    A.st.director = nd; A.st.companion = nc; A.st.combat = nb;
+    A.st.director = nd; A.st.companion = nc; A.st.combat = nb; A.st.tac = nt;
 }
 void portArkAiReset(const char *why)
 {
     s32 on = A.on;
     memset(&A, 0, sizeof A);
     A.on = on;
+    portArkTacReset();
     printf(AI ": reset (%s): every chr back to stock\n", why ? why : "");
 }
 
@@ -538,4 +550,31 @@ void arkAiInfo(ArkAiInfo *o)
     if (!o) return;
     *o = A.st;
     o->on = arkAiOn();
+}
+
+/* ------------------------------------------------------------------ GM-27: the tactical layer's records */
+s32 arkAiSlot(const ChrRecord *c) { return slotOf(c); }
+s32 arkAiIsTac(const ChrRecord *c)
+{
+    ArkAiChr *r;
+    if (!arkAiOn() || !c || !(r = rec(c, 0))) return 0;
+    return r->tac && r->mode == ARK_AI_COMBAT;
+}
+s32 arkAiTacEnroll(ChrRecord *c)
+{
+    ArkAiChr *r;
+    if (!arkAiOn() || !c || dying(c)) return 0;
+    if ((r = rec(c, 0)) && (r->mode != ARK_AI_STOCK || r->tac)) return 0;   /* somebody owns him already */
+    if (!(r = rec(c, 1))) return 0;
+    r->mode = ARK_AI_COMBAT; r->tac = 1; r->still = 0;
+    r->lx = c->prop->pos.x / sc(); r->lz = c->prop->pos.z / sc();
+    printf(AI ": chr 0x%x stock -> combat (tactical layer)\n", (u32)(u16)c->chrnum);
+    return 1;
+}
+void arkAiTacRelease(ChrRecord *c, const char *why)
+{
+    ArkAiChr *r;
+    if (!c || !(r = rec(c, 0)) || !r->tac) return;
+    printf(AI ": chr 0x%x combat -> stock (%s)\n", (u32)(u16)c->chrnum, why ? why : "");
+    memset(r, 0, sizeof *r);
 }

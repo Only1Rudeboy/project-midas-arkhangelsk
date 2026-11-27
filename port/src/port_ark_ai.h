@@ -70,8 +70,15 @@ typedef struct ArkAiInfo {
     s32 maxRunOnSpot;           /* ticks: the longest a chr told to move stood still before the guard stepped in */
     s32 companionSteps, companionDoor;
     s32 sources, picks, pickSeenSkips, pickFails;
+    s32 tac;                    /* GM-27: soldiers in the tactical layer (not in combat) */
 } ArkAiInfo;
 void arkAiInfo(ArkAiInfo *o);
 /* the closest two live chrs (auth) on one floor right now (tests: the "knot" check) */
 f32  arkAiClosestPair(f32 x0, f32 z0, f32 x1, f32 z1, s32 *n);
+/* ---- GM-27: the tactical combat layer's records (port_ark_ai_tac.c). An enrolled soldier is ARK_AI_COMBAT + tac; a
+ * scene's arkAiSetMode takes him over (tac dropped); a release clears his record (plain stock again). ---- */
+s32  arkAiSlot(const struct ChrRecord *c);
+s32  arkAiIsTac(const struct ChrRecord *c);
+s32  arkAiTacEnroll(struct ChrRecord *c);       /* 1 = enrolled (only a chr nobody owns) */
+void arkAiTacRelease(struct ChrRecord *c, const char *why);
 #endif

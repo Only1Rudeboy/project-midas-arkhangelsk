@@ -60,6 +60,8 @@ static struct PortSwitch sSw[] = {
     { "hq_mode",           1,    1,    NULL },
     { "anim_extras",       1,    1,    &g_PortAnimExtras },   /* v25 */
     { "piton_gloves",      0,    0,    NULL },   /* v-piton: read by port_pitongun.c portPitonGlove */
+    { "ark_combat_ai",     1,    1,    NULL },   /* GM-27: Arkhangelsk tactical combat AI (0 = the original N64 AI) */
+    { "ark_ai_debug",      0,    0,    NULL },   /* GM-27: the Arkhangelsk AI debug overlay */
 };
 /* control_v14: the old "Train Textures" key is an alias of hq_mode. An ini
  * written by an older build has only train_textures: it is used until a

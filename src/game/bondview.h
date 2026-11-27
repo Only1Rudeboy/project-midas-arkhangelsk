@@ -412,7 +412,7 @@ struct player
 
   /**
    * Varies from 0.0f to -100.0f
-   * /
+   */
   /* 0x00a0 */ f32 ducking_height_offset; // canonical "crouchoffset" ?
 
   /**
