@@ -26,8 +26,9 @@ struct ChrRecord;
 /* auth units (the Facility placement of port_ark_setup.c) */
 #define FACEND_ESC_CART_X        1885.0f    /* cart start: hall (room 66), clear of the tanks, the platform and the storm */
 #define FACEND_ESC_CART_Z        (-1190.0f)
-#define FACEND_ESC_CART_HX       18.0f      /* half length (x, the push axis) */
-#define FACEND_ESC_CART_HZ       11.0f      /* half width */
+#define FACEND_ESC_CART_HX       20.6f      /* half length (x, the push axis) - GM-24: the film roll-cage cart, handles included */
+#define FACEND_ESC_CART_HZ       10.3f      /* half width (the cage's side bars) */
+#define FACEND_ESC_CART_H        46.5f      /* GM-24: cage top above the floor - man-high, Bond (eye 38.5) fully behind it */
 #define FACEND_ESC_BOND_R        8.0f       /* Bond's radius against the cart */
 #define FACEND_ESC_CART_STEP     2.6f       /* auth per tick at most (a heavy cart) */
 #define FACEND_ESC_COVER_R       42.0f      /* Bond within this of the cart counts as behind it */
@@ -69,4 +70,5 @@ typedef struct FacendEscInfo {
     s32 clockOn, clockShown, remain, shadow, stalls, zero, zeroT, exploded, exitBlasts, surround, bondDead, bondDeadT;
 } FacendEscInfo;
 void facend_esc_info(FacendEscInfo *o);
+void facend_esc_cart_model(s32 *ok, s32 *tris, f32 lo[3], f32 hi[3]);   /* GM-24: the film cart model (Data/Models/facend_cart.obj): loaded?, tris, extent (auth) */
 #endif

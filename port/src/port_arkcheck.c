@@ -91,7 +91,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -121,6 +121,7 @@ static struct {
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T, p4RollB, p4RollBT, fpChecked, fpShot, p4HitHT;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
+    s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
@@ -355,6 +356,8 @@ void portArkCheckInit(int argc, char **argv)
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
         } }
+    {   const char *sc = getenv("GE_ARK_FINCART"); K.fincart = (sc && sc[0] && sc[0] != '0');
+        if (K.fincart) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("fincart spec (GM-24): difficulty 007, ark_finale, then the film roll-cage cart and Rudi's gas canisters from the player's eye (bottling room overview, cart close-ups, the canister rows, the bomb's tank, a Facility drum cluster, the Runway drums) + the model checks (cart model loaded / extent = hitbox / wheels on the floor, every gas tank / drum drawn with Rudi's canister, ground contact, the bomb marker on the canister wall, dyn gfx/vtx peak headroom)"); } }
     {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
@@ -3380,6 +3383,140 @@ static void finbeltSpec(void)
         return;
     }
 }
+
+/* GM-24 (Rudi): the film roll-cage cart (port_ark_fin_esc.c, Data/Models/facend_cart.obj) and Rudi's gas canister on
+ * every white canister of Facility + Runway (kHqObj ark 2: PgastankZ / PgasbarrelZ / PgasbarrelsZ ->
+ * ge_canister_*.obj). Views from the player's eye + the model checks. Bond invincible; placeAt only frames the views. */
+extern const char *portModelInstObj(Model *m);
+extern void portDynPeak(s32 *gfxPeak, s32 *gfxCap, s32 *vtxPeak, s32 *vtxCap, s32 *allGfx, s32 *allVtx, s32 *overflows, s32 *nearFull, s32 *maxPct10);
+static const char *fcKind(s32 o) { return o == PROP_GASTANK ? "gas tank" : o == PROP_GASBARREL ? "drum" : "drum cluster"; }
+static void fincartSpec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    f32 p[3], fl = 0, s = SC();
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    switch (K.sub) {
+    case 0:
+        if (K.t < 60) return;
+        portConsoleRunLine("ark_finale");
+        K.sub = 1; K.t = 0; return;
+    case 1: {   /* the model checks */
+        PropRecord *q; s32 ok = 0, tris = 0, n[3] = { 0, 0, 0 }, mine[3] = { 0, 0, 0 }, part[4] = { 0, 0, 0, 0 }, runDrum = -1, facDrum = -1, rroom = -1, k;
+        f32 lo[3], hi[3], rx = 0, rz = 0, rx2 = 0, rz2 = 0, rfl = 0, fx = 0, fz = 0;
+        FacendBombInfo b; FacendEscInfo e;
+        if (K.t < 90) return;
+        facend_esc_cart_model(&ok, &tris, lo, hi);
+        facend_esc_info(&e);
+        lg("fincart: cart model %d (%d tris), extent x %.2f .. %.2f y %.2f .. %.2f z %.2f .. %.2f, hitbox +-%.1f x +-%.1f, height %.1f; cart at %.1f %.1f drawn %d",
+           ok, tris, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], FACEND_ESC_CART_HX, FACEND_ESC_CART_HZ, FACEND_ESC_CART_H, e.cartX, e.cartZ, e.cartDraws);
+        if (!ok) issue("fincart: the film cart model is not loaded (Data/Models/facend_cart.obj)");
+        else {
+            if (fabsf(hi[0] - FACEND_ESC_CART_HX) > 0.3f || fabsf(-lo[0] - FACEND_ESC_CART_HX) > 0.3f || fabsf(hi[2] - FACEND_ESC_CART_HZ) > 0.3f || fabsf(-lo[2] - FACEND_ESC_CART_HZ) > 0.3f)
+                issue("fincart: the cart model's extent (x %.2f .. %.2f, z %.2f .. %.2f) is not the hitbox (+-%.1f, +-%.1f)", lo[0], hi[0], lo[2], hi[2], FACEND_ESC_CART_HX, FACEND_ESC_CART_HZ);
+            if (fabsf(lo[1]) > 0.05f) issue("fincart: the cart's wheels do not stand on the floor (lowest point %.2f)", lo[1]);
+            if (hi[1] < 44.0f || fabsf(hi[1] - FACEND_ESC_CART_H) > 0.3f) issue("fincart: the cage is not man-high (top %.2f, want %.1f >= 44)", hi[1], FACEND_ESC_CART_H);
+        }
+        for (q = g_ActivePropsHead; q; q = q->next) {
+            s32 o, kk, room, pt;
+            const char *obj;
+            if (q->type != PROP_TYPE_OBJ || !q->obj) continue;
+            o = q->obj->obj;
+            if (o != PROP_GASTANK && o != PROP_GASBARREL && o != PROP_GASBARRELS) continue;
+            kk = o == PROP_GASTANK ? 0 : o == PROP_GASBARREL ? 1 : 2;
+            room = q->stan ? (s32)q->stan->room : (s32)q->rooms[0]; pt = portArkPart(room);
+            obj = portModelInstObj(q->obj->model);
+            n[kk]++; if (pt >= 0 && pt < 4) part[pt]++;
+            if (obj && strstr(obj, "ge_canister_")) mine[kk]++;
+            {   coord3d c = q->pos; f32 fy = 0; StandTile *t; c.y += 30.0f * s;
+                t = stanFindTileBelowPos(&c, NULL, &fy);
+                lg("fincart: %s at %.1f %.1f %.1f room %d part %d, model scale %.4f, mesh %s, floor below %.1f",
+                   fcKind(o), q->pos.x / s, q->pos.y / s, q->pos.z / s, room, pt, q->obj->model ? q->obj->model->scale : -1.0f, obj ? obj : "ROM", t ? fy / s : -1.0f); }
+            if (!obj || !strstr(obj, "ge_canister_")) issue("fincart: a %s (room %d, part %d) still draws the stock model", fcKind(o), room, pt);
+            if (o == PROP_GASBARRELS && pt == 3 && runDrum > 0 && runDrum < 2) { runDrum = 2; rx2 = q->pos.x / s; rz2 = q->pos.z / s; }
+            if (o == PROP_GASBARRELS && pt == 3 && runDrum < 0) { runDrum = 1; rx = rx2 = q->pos.x / s; rz = rz2 = q->pos.z / s; rroom = room; rfl = q->pos.y / s; }
+            if (o != PROP_GASTANK && pt == 2 && facDrum < 0) { facDrum = 1; fx = q->pos.x / s; fz = q->pos.z / s; }
+        }
+        lg("fincart: canisters: gas tanks %d (Rudi's %d), drums %d (%d), drum clusters %d (%d); by part dam %d facility %d runway %d",
+           n[0], mine[0], n[1], mine[1], n[2], mine[2], part[1], part[2], part[3]);
+        if (n[0] != 10) issue("fincart: %d gas tanks in the level, want 10 (007)", n[0]);
+        if (part[3] < 1) issue("fincart: no white canister on the Runway side");
+        facend_bomb_info(&b);
+        if (!b.tankOk) {   /* the bomb resolves its tank when the glass comes down - the same rule here (rear face, port_ark_fin_bomb.c) */
+            b.tankX = FACEND_BOMB_TANK_X; b.tankZ = FACEND_BOMB_TANK_Z;
+            b.markX = b.tankX; b.markZ = b.tankZ - (FACEND_BOMB_TANK_R + 0.6f); b.markY = ARK_DY + FACEND_BOMB_MARK_UP;
+            b.standX = b.tankX; b.standZ = b.tankZ - (FACEND_BOMB_TANK_R + FACEND_BOMB_STAND);
+            lg("fincart: the bomb's tank is resolved at the glass break - checking its rear face by the same rule");
+        }
+        {   /* the green marker / plant spot against the new canister wall */
+            PropRecord *t = NULL; f32 bd = 1e9f, wall, dm;
+            for (q = g_ActivePropsHead; q; q = q->next) {
+                f32 dx, dz, d;
+                if (q->type != PROP_TYPE_OBJ || !q->obj || q->obj->obj != PROP_GASTANK) continue;
+                dx = q->pos.x / s - b.tankX; dz = q->pos.z / s - b.tankZ; d = dx * dx + dz * dz;
+                if (d < bd) { bd = d; t = q; }
+            }
+            wall = t && t->obj->model && bd < 60.0f * 60.0f ? 469.4f * t->obj->model->scale / s : -1.0f;   /* build_canisters.py: the canister rib facing -z = 469.4 model units (HQ and LQ) */
+            dm = sqrtf((b.markX - b.tankX) * (b.markX - b.tankX) + (b.markZ - b.tankZ) * (b.markZ - b.tankZ));
+            lg("fincart: bomb tank %.1f %.1f: canister wall radius %.2f auth, marker %.2f from the axis (%.2f off the wall), marker height %.1f, stand spot %.1f %.1f",
+               b.tankX, b.tankZ, wall, dm, dm - wall, b.markY, b.standX, b.standZ);
+            if (wall < 0 || fabsf(dm - wall - 0.6f) > 0.5f) issue("fincart: the green marker is not on the canister surface (%.2f off, want 0.6)", dm - wall);
+            K.fcView[4][0] = b.standX; K.fcView[4][1] = b.standZ; K.fcView[4][2] = b.markX; K.fcView[4][3] = b.markY - ARK_DY; K.fcView[4][4] = b.markZ; K.fcView[4][5] = 1;
+        }
+        /* the views: bx, bz, look x, look y (above the hall floor), look z, valid */
+        { static const f32 kV[4][6] = {
+            { 1650.0f, -1110.0f, 1990.0f, 22.0f, -1150.0f, 1 },   /* overview: the cart, the platform, the tanks behind */
+            { 1838.0f, -1150.0f, 1885.0f, 24.0f, -1190.0f, 1 },   /* the cart close, three quarters from the push end side */
+            { 1885.0f, -1128.0f, 1885.0f, 20.0f, -1190.0f, 1 },   /* the cart side on: the lying canisters in the cage */
+            { 1985.0f, -1150.0f, 2098.0f, 40.0f, -880.0f, 1 },    /* the canister rows */
+          };
+          for (k = 0; k < 4; k++) memcpy(K.fcView[k], kV[k], sizeof kV[k]); }
+        if (facDrum > 0) { K.fcView[5][0] = fx - 55.0f; K.fcView[5][1] = fz + 30.0f; K.fcView[5][2] = fx; K.fcView[5][3] = 18.0f; K.fcView[5][4] = fz; K.fcView[5][5] = 1; }
+        if (runDrum > 0) {   /* a spot in the drums' own room, behind the first cluster as seen from the second, both in view */
+            f32 mx = (rx + rx2) * 0.5f, mz = (rz + rz2) * 0.5f, dx = rx - rx2, dz = rz - rz2, a0, l = sqrtf(dx * dx + dz * dz);
+            s32 ai, di, got = 0; static const f32 kD[3] = { 85.0f, 65.0f, 50.0f };
+            a0 = l > 1.0f ? atan2f(dz, dx) : 0.0f;
+            for (di = 0; di < 3 && !got; di++) for (ai = 0; ai < 16 && !got; ai++) {
+                f32 a = a0 + (ai & 1 ? 1.0f : -1.0f) * ((ai + 1) / 2) * 0.3927f, fy = 0;
+                coord3d c; StandTile *t;
+                c.x = (mx + cosf(a) * kD[di]) * s; c.y = (rfl + 30.0f) * s; c.z = (mz + sinf(a) * kD[di]) * s;
+                t = stanFindTileBelowPos(&c, NULL, &fy);
+                if (!t || (s32)t->room != rroom || fabsf(fy / s - rfl) > 20.0f) continue;
+                K.fcView[6][0] = c.x / s; K.fcView[6][1] = c.z / s; got = 1;
+            }
+            if (!got) { K.fcView[6][0] = rx; K.fcView[6][1] = rz - 70.0f; lg("fincart: no open floor around the Runway drums in room %d - the fallback view", rroom); }
+            K.fcView[6][2] = mx; K.fcView[6][3] = 4.0f; K.fcView[6][4] = mz; K.fcView[6][5] = 2; }
+        K.fcN = 7; K.fcI = 0; K.fcT = 0; K.sub = 2; K.t = 0; return; }
+    case 2: {   /* one view: place, face, settle, shoot */
+        static const char *const kName[7] = { "fincart_overview", "fincart_cart", "fincart_cart_side", "fincart_tanks", "fincart_bomb_tank", "fincart_fac_drums", "fincart_runway_drums" };
+        f32 *v;
+        if (K.fcI >= K.fcN) { K.sub = 4; K.t = 0; return; }
+        v = K.fcView[K.fcI];
+        if (v[5] == 0) { lg("fincart: view %s skipped (not found)", kName[K.fcI]); K.fcI++; return; }
+        if (K.fcT == 0) {
+            f32 y = v[5] == 2 ? ARK_DY + 200.0f : ARK_DY + 40.0f;
+            if (!placeAt(v[0], y, v[1], &fl)) { issue("fincart: no floor for view %s", kName[K.fcI]); K.fcI++; return; }
+            bondAuth(p);
+            lg("fincart: view %s: Bond %.1f %.1f %.1f (feet %+.1f) room %d", kName[K.fcI], p[0], p[1], p[2], p[1] - ARK_DY, bondRoom());
+            if (v[5] == 2) v[3] += p[1] - ARK_DY + 12.0f;   /* the Runway ground: look at the drums from its own floor */
+        }
+        face(v[2], ARK_DY + v[3], v[4]);
+        K.fcT++;
+        if (K.fcT == 50) shot(kName[K.fcI]);
+        if (K.fcT > 50 && !shotBusy()) { K.fcI++; K.fcT = 0; }
+        return; }
+    case 4: {
+        s32 gp, gc, vp, vc, ag, av, ov, nf, pct; FacendEscInfo e;
+        facend_esc_info(&e);
+        portDynPeak(&gp, &gc, &vp, &vc, &ag, &av, &ov, &nf, &pct);
+        lg("fincart: dyn peak this stage gfx %d of %d (%.1f%%) vtx %d of %d (%.1f%%), overflows %d, near-full %d; cart drawn %d frames",
+           gp, gc, gc ? 100.0f * gp / gc : 0.0f, vp, vc, vc ? 100.0f * vp / vc : 0.0f, ov, nf, e.cartDraws);
+        if (ov || nf) issue("fincart: dyn pool overflow %d / near-full %d frame(s)", ov, nf);
+        if (gc && gp > gc / 4) issue("fincart: gfx peak %d is over a quarter of the pool (%d)", gp, gc);
+        if (e.cartDraws < 30) issue("fincart: the cart was drawn in only %d frames", e.cartDraws);
+        finish("fincart ok");
+        return; }
+    }
+}
 static void finp2Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -3719,6 +3856,7 @@ void portArkCheckTick(void)
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
+        if (K.fincart) { g_PlayerInvincible = 1; lg("fincart: start"); next(P_FINCART); return; }
         if (K.finbelt) { g_PlayerInvincible = 1; lg("finbelt: start"); next(P_FINBELT); return; }
         if (K.finp1) { g_PlayerInvincible = 0; lg("finp1: leg %d start", K.p1Leg + 1); next(P_FINP1); return; }
         if (K.finp2) { g_PlayerInvincible = 0; lg("finp2: leg %d start", K.p2Leg + 1); next(P_FINP2); return; }
@@ -3763,6 +3901,7 @@ void portArkCheckTick(void)
     case P_FINP1: finp1Spec(); return;
     case P_FINP2: finp2Spec(); return;
     case P_FINBELT: finbeltSpec(); return;
+    case P_FINCART: fincartSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

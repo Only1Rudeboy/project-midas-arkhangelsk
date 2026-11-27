@@ -90,15 +90,31 @@ s32 portPitonGlove(void)
  * door decoder. port_models.c portModelHqLive swaps loaded ones on a switch.
  * A row may draw OBJs named after something else (column 1/2 instead of the
  * model's base name) and only on one level (ark = Arkhangelsk only): the bomb
- * case is the 6-minute bomb there (port_bomb6m.c), the stock case elsewhere. */
-#define PORT_HQ_OBJS 10
+ * case is the 6-minute bomb there (port_bomb6m.c), the stock case elsewhere.
+ * GM-24: ark 2 = single player in Facility / Runway / Arkhangelsk only - the white gas canisters
+ * (bottling tanks, single drums, drum clusters) become Rudi's canister (build_canisters.py); elsewhere
+ * (multiplayer, other levels) they stay the stock models. */
+#define PORT_HQ_OBJS 13
 static const struct { const char *base, *lq, *hq; s32 ark; } kHqObj[PORT_HQ_OBJS] = {
     { "chrremotemine", "chrremotemine", "chrremotemine_hq", 0 }, { "remotemine", "remotemine", "remotemine_hq", 0 },
     { "chrtimedmine",  "chrtimedmine",  "chrtimedmine_hq", 0 },  { "timedmine",  "timedmine",  "timedmine_hq", 0 },
     { "chrproximitymine", "chrproximitymine", "chrproximitymine_hq", 0 }, { "proximitymine", "proximitymine", "proximitymine_hq", 0 },
     { "chrdoordecoder", "chrdoordecoder", "chrdoordecoder_hq", 0 }, { "doordecoder", "doordecoder", "doordecoder_hq", 0 },
     { "chrbombcase", "chrbomb6m", "chrbomb6m_hq", 1 }, { "bombcase", "bomb6m", "bomb6m_hq", 1 },
+    { "gastank", "ge_canister_tank", "ge_canister_tank_hq", 2 }, { "gasbarrel", "ge_canister_barrel", "ge_canister_barrel_hq", 2 },
+    { "gasbarrels", "ge_canister_barrels", "ge_canister_barrels_hq", 2 },
 };
+/* GM-24: the canister rows (ark 2) - single player in Facility, Runway or Arkhangelsk */
+static s32 canisterLevel(void)
+{
+    extern s32 portArkLive(void);
+    extern LEVELID bossGetStageNum(void);
+    LEVELID lv;
+    if (getPlayerCount() != 1) return 0;
+    if (portArkLive()) return 1;
+    lv = bossGetStageNum();
+    return lv == LEVELID_FACILITY || lv == LEVELID_RUNWAY;
+}
 
 static s32 hqRow(const char *base)
 {
@@ -106,7 +122,8 @@ static s32 hqRow(const char *base)
     s32 i;
     if (base == NULL) return -1;
     for (i = 0; i < PORT_HQ_OBJS; i++)
-        if (strcmp(base, kHqObj[i].base) == 0) return (!kHqObj[i].ark || portArkLive()) ? i : -1;
+        if (strcmp(base, kHqObj[i].base) == 0)
+            return (!kHqObj[i].ark || (kHqObj[i].ark == 2 ? canisterLevel() : portArkLive())) ? i : -1;
     return -1;
 }
 

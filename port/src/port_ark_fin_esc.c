@@ -12,6 +12,7 @@
 #include <math.h>
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
+extern int strncmp(const char *, const char *, size_t);
 extern float atan2f(float, float);
 extern float sqrtf(float);
 extern float fabsf(float);
@@ -491,7 +492,7 @@ s32 facend_esc_cover_blocks(struct ChrRecord *shooter)
         dx /= l; dz /= l;
         hx = E.cx + dx * (fabsf(dx) * FACEND_ESC_CART_HX + fabsf(dz) * FACEND_ESC_CART_HZ * 0.8f);
         hz = E.cz + dz * (fabsf(dx) * FACEND_ESC_CART_HX * 0.8f + fabsf(dz) * FACEND_ESC_CART_HZ);
-        p.x = hx * s; p.y = (HALL + 18.0f + (E.coverFx % 3) * 5.0f) * s; p.z = hz * s;
+        p.x = hx * s; p.y = (HALL + 12.0f + (E.coverFx % 4) * 8.0f) * s;   /* GM-24: anywhere up the man-high cage */ p.z = hz * s;
         n.x = dx; n.y = 0.0f; n.z = dz;
         if (t) {
             explosionCreateBulletImpact(&p, &n, 0, (s16)t->room, NULL, -1, 0);
@@ -1025,6 +1026,204 @@ static Gfx *emit(Gfx *gdl, const f32 o[3], f32 k, s32 mat)
     }
     return gdl;
 }
+/* ------------------------------------------------------------------ GM-24: the film roll-cage cart model */
+/* Data/Models/facend_cart.obj (port/tools/custom_props/build_canisters.py: Rudi's platform cart - deck, castors, push
+ * handles - a welded bar cage up to FACEND_ESC_CART_H and ten of his canisters lying 3-2-3-2). AUTH units around the
+ * footprint centre on the floor, +x = the push end. Built ONCE into static display lists in host memory (one per
+ * material, 16-vertex batches); a frame costs one matrix plus the state and four gSPDisplayList calls of the dyn pool,
+ * however dense the mesh. Textures: own BMPs (port_modeltex.c, CI4/CI8 inside TMEM), loaded into the model pool.
+ * No file -> the procedural quad cart below (buildCart). */
+#define CM_MATS 4
+#define CM_FX   16.0f      /* Vtx = auth x 16 */
+#define CM_LIFT 0.04f      /* the castors' lowest faces just clear the floor plane (no z-fight, no visible gap) */
+static const char *const kCmTex[CM_MATS] = { "cart_base", "canister_side", "canister_caps", NULL };
+static struct {
+    s32 tried, ok, tris, verts, loads, texNum[CM_MATS], texW[CM_MATS], texH[CM_MATS], matTris[CM_MATS], texLog, drawLog;
+    Gfx *dl[CM_MATS]; sImageTableEntry img[CM_MATS]; f32 lo[3], hi[3];
+} CM;
+extern void *portAllocHigh(u32 size);
+extern const char *portRootPath(const char *name);
+extern s32 portModelTexBmp(const char *name, s32 fmt, s32 *w, s32 *h);
+extern struct texpool *portModelTexPool(void);
+extern void *malloc(size_t);
+extern void free(void *);
+extern double strtod(const char *, char **);
+extern long strtol(const char *, char **, int);
+static s16 s16c(f32 v);
+static void cmLoad(void)
+{
+    FILE *f;
+    char line[256];
+    f32 *v = NULL, *vt = NULL; s32 *fc = NULL;   /* fc: per triangle mat, v0 t0 v1 t1 v2 t2 */
+    s32 nv = 0, nt = 0, nf = 0, capv = 16384, capt = 16384, capf = 16384, mat = 3, m, i;
+    CM.tried = 1;
+    f = fopen(portRootPath("Data/Models/facend_cart.obj"), "r");
+    if (!f) { printf(FE ": cart model: Data/Models/facend_cart.obj missing - the procedural cart\n"); return; }
+    v = (f32 *)malloc(sizeof(f32) * 6 * capv); vt = (f32 *)malloc(sizeof(f32) * 2 * capt); fc = (s32 *)malloc(sizeof(s32) * 7 * capf);
+    for (i = 0; i < 3; i++) { CM.lo[i] = 1e9f; CM.hi[i] = -1e9f; }
+    while (v && vt && fc && fgets(line, sizeof line, f)) {
+        char *q = line, *e;
+        if (q[0] == 'v' && q[1] == ' ') {
+            if (nv >= capv) break;
+            q += 2;
+            for (i = 0; i < 6; i++) { f32 x = (f32)strtod(q, &e); if (e == q) x = 1.0f; v[nv * 6 + i] = x; q = e; }
+            for (i = 0; i < 3; i++) { if (v[nv * 6 + i] < CM.lo[i]) CM.lo[i] = v[nv * 6 + i]; if (v[nv * 6 + i] > CM.hi[i]) CM.hi[i] = v[nv * 6 + i]; }
+            nv++;
+        } else if (q[0] == 'v' && q[1] == 't') {
+            if (nt >= capt) break;
+            q += 3; vt[nt * 2] = (f32)strtod(q, &e); q = e; vt[nt * 2 + 1] = (f32)strtod(q, &e); nt++;
+        } else if (!strncmp(q, "usemtl ", 7)) {
+            q += 7; mat = 3;
+            for (m = 0; m < CM_MATS - 1; m++) { size_t l = strlen((const void *)kCmTex[m]); if (!strncmp(q, kCmTex[m], l) && (q[l] <= ' ')) mat = m; }
+        } else if (q[0] == 'f' && q[1] == ' ') {
+            s32 k;
+            if (nf >= capf) break;
+            q += 2; fc[nf * 7] = mat;
+            for (k = 0; k < 3; k++) {
+                s32 a = (s32)strtol(q, &e, 10), t = 0;
+                if (e == q) break;
+                q = e;
+                if (*q == '/') { q++; t = (s32)strtol(q, &e, 10); q = e; }
+                while (*q && *q != ' ' && *q != '\t' && *q != '\n' && *q != '\r') q++;
+                fc[nf * 7 + 1 + k * 2] = a - 1; fc[nf * 7 + 2 + k * 2] = t - 1;
+            }
+            if (k == 3) nf++;
+        }
+    }
+    fclose(f);
+    if (!v || !vt || !fc || nv == 0 || nf == 0 || nv >= capv || nt >= capt || nf >= capf) {
+        printf(FE ": cart model: unreadable (%d verts, %d tris) - the procedural cart\n", nv, nf);
+        free(v); free(vt); free(fc); return;
+    }
+    for (m = 0; m < CM_MATS; m++) {
+        s32 own = 0, nb = 0, cap, t;
+        Vtx *vb; Gfx *g;
+        for (t = 0; t < nf; t++) own += fc[t * 7] == m;
+        CM.matTris[m] = own;
+        if (!own) continue;
+        if (kCmTex[m]) {
+            CM.texNum[m] = portModelTexBmp(kCmTex[m], 0, &CM.texW[m], &CM.texH[m]);
+            if (!CM.texNum[m]) printf(FE ": cart model: %s.bmp unavailable - untextured\n", kCmTex[m]);
+        }
+        vb = (Vtx *)portAllocHigh((u32)(own * 3 + 16) * sizeof(Vtx));
+        cap = own * 2 + 8;
+        g = (Gfx *)portAllocHigh((u32)cap * sizeof(Gfx));
+        if (!vb || !g) { printf(FE ": cart model: out of memory\n"); free(v); free(vt); free(fc); return; }
+        CM.dl[m] = g;
+        t = 0;
+        while (t < nf) {   /* one batch: up to 16 distinct corners, then its triangles */
+            s32 key[16][2], nk = 0, first = t, last, k, j;
+            Vtx *batch = vb + nb;
+            for (; t < nf; t++) {
+                s32 need = 0;
+                if (fc[t * 7] != m) continue;
+                for (j = 0; j < 3; j++) {
+                    for (k = 0; k < nk; k++) if (key[k][0] == fc[t * 7 + 1 + j * 2] && key[k][1] == fc[t * 7 + 2 + j * 2]) break;
+                    if (k == nk) need++;
+                }
+                if (nk + need > 16) break;
+                for (j = 0; j < 3; j++) {
+                    s32 a = fc[t * 7 + 1 + j * 2], b = fc[t * 7 + 2 + j * 2], c;
+                    Vtx *o;
+                    const f32 *p;
+                    for (k = 0; k < nk; k++) if (key[k][0] == a && key[k][1] == b) break;
+                    if (k < nk) continue;
+                    o = &vb[nb + nk]; p = &v[a * 6];
+                    o->v.ob[0] = s16c(p[0] * CM_FX); o->v.ob[1] = s16c((p[1] + CM_LIFT) * CM_FX); o->v.ob[2] = s16c(p[2] * CM_FX);
+                    o->v.flag = 0;
+                    if (b >= 0 && b < nt && CM.texNum[m]) {
+                        o->v.tc[0] = s16c(vt[b * 2] * CM.texW[m] * 32.0f); o->v.tc[1] = s16c((1.0f - vt[b * 2 + 1]) * CM.texH[m] * 32.0f);
+                    } else { o->v.tc[0] = 0; o->v.tc[1] = 0; }
+                    for (c = 0; c < 3; c++) { f32 x = p[3 + c] * 255.0f; o->v.cn[c] = (u8)(x < 0 ? 0 : x > 255 ? 255 : x + 0.5f); }
+                    o->v.cn[3] = 0xff;
+                    key[nk][0] = a; key[nk][1] = b; nk++;
+                }
+            }
+            last = t;
+            if (!nk) break;
+            gSPVertex(g++, batch, nk, 0); CM.loads++;
+            for (k = first; k < last; k++) {
+                s32 idx[3];
+                if (fc[k * 7] != m) continue;
+                for (j = 0; j < 3; j++) {
+                    s32 a = fc[k * 7 + 1 + j * 2], b = fc[k * 7 + 2 + j * 2], c;
+                    for (c = 0; c < nk; c++) if (key[c][0] == a && key[c][1] == b) break;
+                    idx[j] = c;
+                }
+                gSP1Triangle(g++, idx[0], idx[1], idx[2], 0); CM.tris++;
+            }
+            nb += nk;
+        }
+        gSPEndDisplayList(g++);
+        CM.verts += nb;
+        if (g - CM.dl[m] > cap) printf(FE ": cart model: WARNING: display list overrun (%d > %d)\n", (s32)(g - CM.dl[m]), cap);
+    }
+    free(v); free(vt); free(fc);
+    CM.ok = CM.tris > 0;
+    printf(FE ": cart model: Data/Models/facend_cart.obj - %d tris, %d vertices, %d loads (base %d, canister wall %d, lids %d, cage %d), "
+           "extent x %.2f .. %.2f, y %.2f .. %.2f, z %.2f .. %.2f auth (hitbox %.1f x %.1f, height %.1f)\n",
+           CM.tris, CM.verts, CM.loads, CM.matTris[0], CM.matTris[1], CM.matTris[2], CM.matTris[3], CM.lo[0], CM.hi[0], CM.lo[1], CM.hi[1], CM.lo[2], CM.hi[2],
+           FACEND_ESC_CART_HX * 2.0f, FACEND_ESC_CART_HZ * 2.0f, FACEND_ESC_CART_H);
+}
+/* the texture of material m in the model pool (loaded on first use, again after a pool reset); 0 = untextured */
+static s32 cmTex(s32 m)
+{
+    struct texpool *pool = portModelTexPool();
+    struct tex *t;
+    if (!CM.texNum[m] || !pool) return 0;
+    t = texFindInPool(CM.texNum[m], pool);
+    if (!t) { s32 w = CM.texNum[m]; texLoad(&w, pool); t = texFindInPool(CM.texNum[m], pool); }
+    if (!t) { if (!(CM.texLog & (1 << m))) { CM.texLog |= 1 << m; printf(FE ": cart model: texture %#x not in the model pool - untextured\n", CM.texNum[m]); } return 0; }
+    memset(&CM.img[m], 0, sizeof CM.img[m]);
+    CM.img[m].index = osVirtualToPhysical(t->data);
+    CM.img[m].width = t->width; CM.img[m].height = t->height; CM.img[m].format = t->gbiformat; CM.img[m].depth = t->depth;
+    CM.img[m].flagsS = m == 1 ? G_TX_WRAP : G_TX_CLAMP; CM.img[m].flagsT = G_TX_CLAMP;
+    return 1;
+}
+/* the cart at (E.cx, floor, E.cz) in room `room`: o = the room's position, k = world per auth */
+static Gfx *cmDraw(Gfx *gdl, s32 room, const f32 o[3], f32 k)
+{
+    f32 mf[4][4], fy = 0, floorA = HALL;
+    Mtx *mt;
+    s32 i, j, m;
+    StandTile *t = tileAt(E.cx, HALL, E.cz, &fy);
+    if (t && fabsf(fy / sc() - HALL) < 4.0f) floorA = fy / sc();
+    if (!(mt = dynAllocateMatrix())) return gdl;
+    for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) mf[i][j] = i == j ? 1.0f : 0.0f;
+    mf[0][0] = mf[1][1] = mf[2][2] = k / CM_FX;
+    mf[3][0] = E.cx * k - o[0]; mf[3][1] = floorA * k - o[1]; mf[3][2] = E.cz * k - o[2];
+    matrix_4x4_f32_to_s32(mf, (s32 (*)[4])mt);
+    if (!CM.drawLog) { CM.drawLog = 1; printf(FE ": cart model drawn: room %d, floor %.2f auth (hall %.2f), wheels at %.2f\n", room, floorA, HALL, floorA + CM.lo[1] + CM_LIFT); }
+    gdl = applyRoomMatrixToDisplayList(gdl, room);
+    gSPMatrix(gdl++, osVirtualToPhysical(mt), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+    for (m = 0; m < CM_MATS; m++) {
+        if (!CM.dl[m]) continue;
+        gDPPipeSync(gdl++);
+        if (cmTex(m)) {
+            texSelect(&gdl, &CM.img[m], 1, 1, 0);
+            gDPSetCombineLERP(gdl++, TEXEL0, 0, SHADE, 0, 0, 0, 0, SHADE, TEXEL0, 0, SHADE, 0, 0, 0, 0, SHADE);
+            gDPSetTextureFilter(gdl++, G_TF_BILERP);
+            gDPSetTexturePersp(gdl++, G_TP_PERSP);
+        } else {
+            gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
+            gDPSetCombineLERP(gdl++, 0, 0, 0, SHADE, 0, 0, 0, SHADE, 0, 0, 0, SHADE, 0, 0, 0, SHADE);
+        }
+        gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
+        gSPClearGeometryMode(gdl++, G_LIGHTING | G_TEXTURE_GEN | G_CULL_BOTH | G_FOG);
+        gSPSetGeometryMode(gdl++, G_SHADE | G_SHADING_SMOOTH | G_ZBUFFER | G_CULL_BACK);
+        gSPDisplayList(gdl++, CM.dl[m]);
+    }
+    return gdl;
+}
+/* the cart's state for the checks */
+void facend_esc_cart_model(s32 *ok, s32 *tris, f32 lo[3], f32 hi[3])
+{
+    s32 i;
+    if (!CM.tried) cmLoad();
+    if (ok) *ok = CM.ok;
+    if (tris) *tris = CM.tris;
+    for (i = 0; i < 3; i++) { if (lo) lo[i] = CM.lo[i]; if (hi) hi[i] = CM.hi[i]; }
+}
 Gfx *facend_esc_draw(Gfx *gdl, s32 room)
 {
     f32 o[3], k, mf[4][4];
@@ -1036,11 +1235,12 @@ Gfx *facend_esc_draw(Gfx *gdl, s32 room)
     k = get_room_data_float2() * get_room_data_float1();
     if (k <= 0.0f) return gdl;
     s_nq = 0;
-    if (room == cartRoom) { buildCart(); cart = 1; }
+    if (!CM.tried) cmLoad();
+    if (room == cartRoom) { if (!CM.ok) buildCart(); cart = 1; }   /* GM-24: the model cart, else the procedural one */
     if (room == FACEND_ROOM(66)) { buildPanel(); panel = 1; }
     if (s_nq >= ES_MAXQ && !E.qFullLog) { E.qFullLog = 1; printf(FE ": WARNING: the quad buffer is full (%d)\n", s_nq); }
     if (cart && !E.qLog) { E.qLog = 1; printf(FE ": draw: %d quads (cart%s)\n", s_nq, panel ? " + panel" : ""); }
-    if (!s_nq) return gdl;
+    if (!s_nq && !(cart && CM.ok)) return gdl;
     if (!s_tex[EM_STEEL].index) { s_tex[EM_STEEL].index = 915; s_tex[EM_STEEL].width = s_tex[EM_STEEL].height = 64; s_tex[EM_STEEL].format = G_IM_FMT_RGBA; s_tex[EM_STEEL].depth = G_IM_SIZ_16b; s_texLod[EM_STEEL] = 0; }
     o[0] = ptr_bgdata_room_fileposition_list[room].pos.x; o[1] = ptr_bgdata_room_fileposition_list[room].pos.y; o[2] = ptr_bgdata_room_fileposition_list[room].pos.z;
     if (!(m = dynAllocateMatrix())) return gdl;
@@ -1076,6 +1276,7 @@ Gfx *facend_esc_draw(Gfx *gdl, s32 room)
         gSPSetGeometryMode(gdl++, G_SHADE | G_SHADING_SMOOTH | G_ZBUFFER);
         gdl = emit(gdl, o, k, mat);
     }
+    if (cart && CM.ok) gdl = cmDraw(gdl, room, o, k);
     gDPPipeSync(gdl++);
     gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
     gSPSetGeometryMode(gdl++, G_CULL_BACK);
