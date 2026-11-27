@@ -358,7 +358,7 @@ static void cartTick(s32 dt, s32 bPress)
         if (xAxis) {
             if (freeNow && dx * -sx > 0.02f) {   /* walking into it along x: push */
                 f32 before = E.cx;
-                if (cartTry(-sx * px, 0.0f) && fabsf(E.cx - before) > 0.001f) {
+                if (cartTry(-sx * px, fabsf(dz) < fabsf(dx) ? dz : 0.0f) && fabsf(E.cx - before) > 0.001f) {   /* a slanted push steers the cart with him */
                     E.pushTicks += dt;
                     if (!E.pushes++ || !(E.pushLog++ % 120)) printf(FE ": Bond pushes the cart (%.1f %.1f)\n", E.cx, E.cz);
                 } else E.blocked++;
@@ -371,7 +371,7 @@ static void cartTick(s32 dt, s32 bPress)
         } else {
             if (freeNow && dz * -sz > 0.02f) {
                 f32 before = E.cz;
-                if (cartTry(0.0f, -sz * pz) && fabsf(E.cz - before) > 0.001f) {
+                if (cartTry(fabsf(dx) < fabsf(dz) ? dx : 0.0f, -sz * pz) && fabsf(E.cz - before) > 0.001f) {
                     E.pushTicks += dt;
                     if (!E.pushes++ || !(E.pushLog++ % 120)) printf(FE ": Bond pushes the cart (%.1f %.1f)\n", E.cx, E.cz);
                 } else E.blocked++;
