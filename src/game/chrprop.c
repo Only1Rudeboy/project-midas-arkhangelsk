@@ -1708,9 +1708,9 @@ void chraiCheckUseHeldItem(s32 hand)
             inc_curplayer_hitcount_with_weapon(item_id, SHOT_REGISTER_TOTAL);
 #ifndef TARGET_N64
             {   /* GM-22: mark the player's shot (port_pitongun.c): a Piton Gun round leaves no bullet hole */
-                extern void portPitonShotBegin(s32 item);
+                extern void portPitonShotBegin(s32 item, s32 hand);
                 extern void portPitonShotEnd(void);
-                portPitonShotBegin(item_id);
+                portPitonShotBegin(item_id, hand);
                 chraiDefaultWeaponFireHandler(hand);
                 portPitonShotEnd();
             }

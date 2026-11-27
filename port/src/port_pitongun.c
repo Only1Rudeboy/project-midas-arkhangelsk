@@ -349,11 +349,48 @@ s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], u8 hit[4], f3
  * decal anywhere (background walls / floors, glass, metal, props, doors, a guard's gun or hat). Damage, sparks,
  * hit sounds and every other weapon (watch laser, Moonraker laser, guns) are untouched. */
 static s32 s_ShotItem = -1;          /* the item of the player's round being resolved, -1 = none */
-static s32 s_HolesBlocked, s_HolesMade, s_BeamEnds, s_Rounds;
+static s32 s_HolesBlocked, s_HolesMade, s_BeamEnds, s_Rounds, s_NoHitRounds;
 extern void portGunBeamStart(s32 hand, coord3d *out);   /* gunfire.c */
 
-void portPitonShotBegin(s32 item) { s_ShotItem = item; if (portPitonLaser(item)) s_Rounds++; }
-void portPitonShotEnd(void) { s_ShotItem = -1; }
+#define PITON_NO_TRACER (-1.0e30f)   /* the tracer target's x while a round has set none */
+static s32 s_ShotHand;
+extern void bullet_path_from_screen_center(coord3d *arg0, coord3d *arg1, s32 arg2);   /* gunfire.c */
+extern void gunSetTracerTarget(coord3d *pos);
+extern s32 portCav15BgRay(const coord3d *from, const coord3d *dir, f32 len, f32 *dist, s32 *room);
+
+void portPitonShotBegin(s32 item, s32 hand)
+{
+    s_ShotItem = item; s_ShotHand = hand;
+    if (!portPitonLaser(item) || g_CurrentPlayer == NULL) return;
+    s_Rounds++;
+    g_CurrentPlayer->hands[hand & 1].item_related.x = PITON_NO_TRACER;   /* gunSetTracerTarget overwrites it on any hit */
+}
+
+/** after the round: one that set no tracer target (it hit nothing the stock hit-scan reports - the sky, or no
+ *  background found) still gets a beam end: along the aim to the background (BG ray) or out to the 10000 cap */
+void portPitonShotEnd(void)
+{
+    coord3d *t, o, d, w0, w1, dir;
+    f32 l, dist = 0.0f;
+    s32 room = 0;
+    if (!portPitonLaser(s_ShotItem) || g_CurrentPlayer == NULL) { s_ShotItem = -1; return; }
+    s_ShotItem = -1;
+    t = &g_CurrentPlayer->hands[s_ShotHand & 1].item_related;
+    if (t->x != PITON_NO_TRACER) return;
+    bullet_path_from_screen_center(&o, &d, s_ShotHand & 1);
+    w0 = o; w1.x = o.x + d.x * 100.0f; w1.y = o.y + d.y * 100.0f; w1.z = o.z + d.z * 100.0f;
+    mtx4TransformVecInPlace(currentPlayerGetViewToWorldMtxf(), &w0);
+    mtx4TransformVecInPlace(currentPlayerGetViewToWorldMtxf(), &w1);
+    dir.x = w1.x - w0.x; dir.y = w1.y - w0.y; dir.z = w1.z - w0.z;
+    l = sqrtf(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
+    if (l < 1e-6f) { gunSetTracerTarget(&w0); return; }   /* never leave the marker: at the eye = no beam of its own (portPitonBeamMiss) */
+    dir.x /= l; dir.y /= l; dir.z /= l;
+    if (portCav15BgRay(&w0, &dir, 10000.0f, &dist, &room) && room > 0 && dist > PITON_TRACER_PULL) dist -= PITON_TRACER_PULL;
+    else dist = 20000.0f;   /* nothing: CapBeam caps it at 10000 = a beam without an impact glow */
+    w1.x = w0.x + dir.x * dist; w1.y = w0.y + dir.y * dist; w1.z = w0.z + dir.z * dist;
+    gunSetTracerTarget(&w1);
+    s_NoHitRounds++;
+}
 
 /** explosion.c: 1 = drop this bullet impact (a Piton Gun round) */
 s32 portPitonImpactBlock(void)
@@ -365,9 +402,10 @@ s32 portPitonImpactBlock(void)
 }
 
 /** arkcheck: bullet holes dropped from Piton Gun rounds / made by the player's other rounds; beams ended; Piton rounds */
-void portPitonImpactStats(s32 *blocked, s32 *made, s32 *beamEnds, s32 *rounds)
+void portPitonImpactStats(s32 *blocked, s32 *made, s32 *beamEnds, s32 *rounds, s32 *noHit)
 {
     if (rounds) *rounds = s_Rounds;
+    if (noHit) *noHit = s_NoHitRounds;
     if (blocked) *blocked = s_HolesBlocked;
     if (made) *made = s_HolesMade;
     if (beamEnds) *beamEnds = s_BeamEnds;
