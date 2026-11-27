@@ -273,7 +273,7 @@ static struct {
     f32 farBest[PORT_ARK_FE_N_GLASS]; s32 farStuck[PORT_ARK_FE_N_GLASS], farRescue[PORT_ARK_FE_N_GLASS];
     s32 p2own, p2alarm;   /* finale package 2 (port_ark_fin_p2.c) owns the seal, the alarm and the beat cue; no gallery */
     s32 p3own, alecShots, alecHits;
-    s32 fireHold, prestaged;   /* GM-18 (5.7): the glass squad pre-staged at the plug - marches in, "Fire!" held until package 3 lets go */   /* finale package 3 (port_ark_fin_p3.c) owns Alec in the glass phase; his KF7 rounds on the panes */
+    s32 fireHold, prestaged, hurry;   /* GM-18 (5.7): the glass squad pre-staged at the plug - marches in, "Fire!" held until package 3 lets go */   /* finale package 3 (port_ark_fin_p3.c) owns Alec in the glass phase; his KF7 rounds on the panes */
 } S;
 
 static const char *phaseName(s32 p)
@@ -3002,6 +3002,25 @@ static void marchGlass(s32 dt)
                        (s32)c->actiontype, S.glassGoal[i], S.glassArr[i]);
             }
         }
+    }
+    if (S.prestaged && !S.fireHold && !S.hurry && S.nGlass >= PORT_ARK_FE_N_GLASS) {
+        /* GM-18 (5.7): package 3 wants "Fire!" - every man still on the lab route goes to the rally point (out of the
+         * bottling room's view) and all who are not in place yet walk straight in to a slot at run speed */
+        s32 nh = 0;
+        S.hurry = 1;
+        for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
+            ChrRecord *c = S.glass[i];
+            f32 along = s_gapHi + 10.0f;
+            if (!alive(c) || S.glassArr[i]) continue;
+            if (!(c->prop->stan && (s32)c->prop->stan->room == s_layRoom)
+                && moveChrAuth(c, s_layPx + s_layIx * along, s_layY, s_layPz + s_layIz * along)) {
+                c->actiontype = ACT_STAND; S.farRescue[i] = 2; S.farBest[i] = 0.0f; S.farStuck[i] = 0;
+            }
+            if (i != 0 && S.glassGoal[i] < 0) claimBest(i, 0);
+            S.glassStuck[i] = 0; S.glassBest[i] = 1e9f;
+            s_assist[i] = 1; nh++;
+        }
+        printf(FE ": tick %d Fire! wanted: %d glass man / men not in place yet walk straight in (march %d ticks)\n", S.absT, nh, S.marchT);
     }
     for (i = 0; i < PORT_ARK_FE_N_GLASS; i++) {
         ChrRecord *c = S.glass[i];

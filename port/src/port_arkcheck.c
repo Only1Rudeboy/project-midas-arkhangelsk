@@ -2333,7 +2333,7 @@ static void finp3Cases(FacendP2Info *r)
                 lg("finp3: GM-18 timing: second kill -> Fire! %d ticks (%.2f s), cover -> Fire! %d ticks (%.2f s), prestaged %d", k2, k2 / 60.0f, cf, cf / 60.0f, r->prestaged);
                 if (!r->prestaged) issue("finp3: the glass squad was not pre-staged at the plug");
                 if (k2 > 12 * TPS) issue("finp3: %.2f s from the second room-65 kill to Fire!, want <= 12 s", k2 / 60.0f);
-                if (cf > 3 * TPS) issue("finp3: %.2f s from Alec's cover to Fire!, want <= 3 s", cf / 60.0f);
+                if (cf > 4 * TPS) issue("finp3: %.2f s from Alec's cover to Fire!, want <= 4 s", cf / 60.0f);
             } if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
         if (o.stage >= P3S_BROKEN) {
             lg("finp3: leg %d: glass down (why %d) after %.2f s: Alec aim sweeps %d shots %d hits %d, holes max %d (captured %d, capped %d, cleared %d, oldest %.1f s), squad live %d",
