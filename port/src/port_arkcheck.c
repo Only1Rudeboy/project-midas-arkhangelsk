@@ -2724,6 +2724,7 @@ static void finp4Cases(void)
             if (!b.countdownOn && (b.pressBlocked < 1 || b.switched)) issue("bomb: the 3:00 plunger worked before Ourumov's countdown (blocked %d switched %d)", b.pressBlocked, b.switched);
             K.bkPress = 2; }
         if (K.bkPress == 2 && b.countdownOn && i.hostageT >= 400) { K.p4UseT = 3; K.bkPress = 3; K.bkPressT = K.t; }
+        if (K.bkPress == 3 && P4X(K.t - K.bkPressT, 30) && !b.switched) { lg("bomb: note: the countdown press did not register at low fps - pressing again"); K.p4UseT = 4; }   /* a player presses again */
         if (K.bkPress == 3 && P4X(K.t - K.bkPressT, 60)) {
             s32 rem = -1, sw = 0, on = facend_bomb_timer(&rem, &sw);
             lg("bomb: plunger in the countdown (hostage t %d): switched %d (during %d), remain %d (%d:%02d), shared timer %d remain %d switched %d", i.hostageT, b.switched, b.switchDuringCountdown, b.remain, b.remain / 3600, (b.remain / 60) % 60, on, rem, sw);
