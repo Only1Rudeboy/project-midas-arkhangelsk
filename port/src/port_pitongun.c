@@ -9,8 +9,11 @@
  *    piton gun pickup or drop fills the charge to max. The HUD uses the
  *    watch laser's ammo icon.
  *  - beam: the watch laser's hit-scan + beam pipeline (gunfire.c hooks), but a
- *    thin, steady red line from the model's muzzle to the hit point for as
- *    long as the trigger is held (no flicker, no random tint).
+ *    steady green laser (GM-22; v0.3.1 film teal before) from the model's
+ *    muzzle to the hit point for as long as the trigger is held (no flicker,
+ *    no random tint); out at once on release or a weapon switch.
+ *  - no bullet holes (GM-22): explosion.c drops every bullet-hole decal of a
+ *    Piton Gun round (portPitonImpactBlock); damage and hits unchanged.
  *  - watch: upper "Grapple Laser" (own LGUN slot), lower the ROM's
  *    "Piton Gun" (GUN_STR_59); watch / equip positions set below.
  *  - drops: Bond's death drop and the MP third-person model use
@@ -57,6 +60,7 @@ extern AmmoStats ammo_related[];
 #define PITON_TEXT_SLOT   0x3E0   /* LGUN: past the bank's 0xDF strings, served by portPitonLang */
 #define PITON_BEAM_IDLE   8       /* fields without a shot before the beam goes out (held refire is ~4) */
 #define PITON_BEAM_RADIUS 4.0f    /* the watch laser's is 10 */
+#define PITON_TRACER_PULL 26.0f   /* GM-22: chrprop.c / propobj.c set the tracer target this far before the hit */
 
 static s32 s_On = -1;
 static s32 s_Done;
@@ -286,6 +290,9 @@ s32 portPitonMuzzle(s32 item, const Mtxf *gunmtx, coord3d *outWorld, f32 *outDep
 s32 portPitonBeamCap(BeamRecord *b, s32 item)
 {
     if (!portPitonLaser(item)) return 0;
+    /* GM-22: the stock tracer target sits 26 units short of a wall / object (chrprop.c, propobj.c); the beam runs on
+     * to the surface (pitonBeamDraw keeps it 2.5 off, against z-fighting). No-hit beams (10000) stay as they are. */
+    if (b->unk1c < 9999.0f) b->unk1c += PITON_TRACER_PULL;
     b->unk24 = b->unk1c;  /* drawn length = hit distance (capped at 10000) */
     b->unk20 = 0.0f;      /* never runs out by itself: portPitonTick ends it */
     b->unk28 = 0.0f;      /* starts at the muzzle */
@@ -302,31 +309,28 @@ s32 portPitonBeamCap(BeamRecord *b, s32 item)
     return 1;
 }
 
-/** sub_GAME_7F061E18: thinner than the watch laser, constant red, no flicker. 1 = ours. */
+/** sub_GAME_7F061E18: thinner than the watch laser, constant green (GM-22), no flicker. 1 = ours. */
 s32 portPitonBeamStyle(const BeamRecord *b, f32 *radius, Vtx *tmpl)
 {
     if (b->item_id != ITEM_PITONGUN || !portPitonOn()) return 0;
     *radius = PITON_BEAM_RADIUS;
-    tmpl->v.cn[0] = 255; tmpl->v.cn[1] = 40; tmpl->v.cn[2] = 40; tmpl->v.cn[3] = 210;
+    tmpl->v.cn[0] = 40; tmpl->v.cn[1] = 225; tmpl->v.cn[2] = 60; tmpl->v.cn[3] = 210;
     return 1;
 }
 
-/* v0.3.1: the film laser's colour, measured on the reference frame (ref/beam_crop.png): a teal-green with no
- * white-hot centre - saturated core pixels median 55,200,180 (range 46,200,184 .. 62,199,180), all beam pixels
- * median 78,198,176. The vertex colours below are tuned so the RENDERED beam matches those (measured in game
- * the same way, tools/beam_measure: core 52,201,181, all beam pixels 78,195,177): the thin core blends with the
- * wide, nearly opaque glow band on top, so the core vertex is darker in G/B and the glow lighter than the targets.
- * The impact is the film's hot spark flare (warm white), not green. */
-#define PITON_GREEN_MEASURED 1
-#define PITON_CORE_RGB   56, 192, 174
-#define PITON_GLOW_RGB   110, 222, 200
-#define PITON_HIT_RGB    255, 214, 150
+/* v0.3.1 measured the film laser as a teal-green (core 55,200,180, all beam pixels 78,198,176; ref/beam_crop.png).
+ * GM-22 (Rudi): a clearly GREEN, continuous laser beam - a bright green-white core inside a saturated green glow,
+ * and a green-white glow where it hits (no warm spark). The v0.3.1 teal values, for a way back:
+ * core 56,192,174 / glow 110,222,200 / hit 255,214,150. */
+#define PITON_CORE_RGB   170, 255, 150
+#define PITON_GLOW_RGB   40, 225, 60
+#define PITON_HIT_RGB    190, 255, 170
 #define PITON_CORE_A     255
-#define PITON_GLOW_A     235
-#define PITON_HIT_A      190
-#define PITON_GLOW_R     9.0f     /* 1/10 world units, as the stock beam radius */
+#define PITON_GLOW_A     215
+#define PITON_HIT_A      200
+#define PITON_GLOW_R    11.0f     /* 1/10 world units, as the stock beam radius */
 #define PITON_CORE_R     3.4f
-#define PITON_IMPACT_R  18.0f
+#define PITON_IMPACT_R  16.0f
 s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], u8 hit[4], f32 *glowR, f32 *coreR, f32 *impactR)
 {
     static const u8 c[3] = {PITON_CORE_RGB}, g[3] = {PITON_GLOW_RGB}, h[3] = {PITON_HIT_RGB};
@@ -337,6 +341,55 @@ s32 portPitonBeamLook(const BeamRecord *b, u8 glow[4], u8 core[4], u8 hit[4], f3
     *glowR = PITON_GLOW_R; *coreR = PITON_CORE_R;
     *impactR = (b->unk1c < 9999.0f) ? PITON_IMPACT_R : 0.0f;  /* only where it hits something */
     return 1;
+}
+
+/* ------------------------------------------------- GM-22: no holes --- */
+/* chrprop.c chraiCheckUseHeldItem marks the player's hit-scan round (portPitonShotBegin/End); explosion.c
+ * explosionCreateBulletImpact asks portPitonImpactBlock first, so a Grapple Laser round leaves no bullet-hole
+ * decal anywhere (background walls / floors, glass, metal, props, doors, a guard's gun or hat). Damage, sparks,
+ * hit sounds and every other weapon (watch laser, Moonraker laser, guns) are untouched. */
+static s32 s_ShotItem = -1;          /* the item of the player's round being resolved, -1 = none */
+static s32 s_HolesBlocked, s_HolesMade, s_BeamEnds, s_Rounds;
+extern void portGunBeamStart(s32 hand, coord3d *out);   /* gunfire.c */
+
+void portPitonShotBegin(s32 item) { s_ShotItem = item; if (portPitonLaser(item)) s_Rounds++; }
+void portPitonShotEnd(void) { s_ShotItem = -1; }
+
+/** explosion.c: 1 = drop this bullet impact (a Piton Gun round) */
+s32 portPitonImpactBlock(void)
+{
+    if (s_ShotItem < 0) return 0;
+    if (portPitonLaser(s_ShotItem)) { s_HolesBlocked++; return 1; }
+    s_HolesMade++;
+    return 0;
+}
+
+/** arkcheck: bullet holes dropped from Piton Gun rounds / made by the player's other rounds; beams ended; Piton rounds */
+void portPitonImpactStats(s32 *blocked, s32 *made, s32 *beamEnds, s32 *rounds)
+{
+    if (rounds) *rounds = s_Rounds;
+    if (blocked) *blocked = s_HolesBlocked;
+    if (made) *made = s_HolesMade;
+    if (beamEnds) *beamEnds = s_BeamEnds;
+}
+
+static s32 pitonLog(void)
+{
+    static s32 log = -1;
+    if (log < 0) { const char *e = PORT_DEV_ENV("GE_PITONLOG"); log = e != NULL && e[0] == '1'; }
+    return log;
+}
+/** gunfire.c gunCreateBeamForHand: a round with no usable hit point this field (the stock hit-scan found no
+ *  background - seen on floor shots across a room boundary - so the tracer target is stale / at the eye) draws no
+ *  beam of its own. GM-22: the steady beam stays on at its last hit point instead of going out for a field or ten. */
+void portPitonBeamMiss(s32 hand, f32 depth, f32 muzzle)
+{
+    static s32 n;
+    BeamRecord *b;
+    if (g_CurrentPlayer == NULL || hand < 0 || hand > 1 || !portPitonLaser(getCurrentPlayerWeaponId(hand))) return;
+    b = &g_CurrentPlayer->hands[hand].weapon_beam;
+    if (pitonLog() && n < 40) { n++; printf("ge: piton: round without a hit point: depth %.1f < muzzle %.1f, beam %s\n", (double) depth, (double) muzzle, b->unk00 >= 0 ? "kept" : "off"); }
+    if (b->unk00 >= 0 && b->item_id == ITEM_PITONGUN) b->unk00 = 0;
 }
 
 static void beamTrack(BeamRecord *b, const coord3d *from)
@@ -470,14 +523,25 @@ void portPitonTick(void)
         struct hand *hp = &g_CurrentPlayer->hands[h];
         BeamRecord *b = &hp->weapon_beam;
         if (b->item_id != ITEM_PITONGUN || b->unk00 < 0) continue;
-        if (b->unk00 > PITON_BEAM_IDLE || getCurrentPlayerWeaponId(h) != ITEM_PITONGUN)
+        /* GM-22: out at once when the trigger is let go (weapon_hold_time = this tick's trigger), on a weapon
+         * switch (the gun going down, also the auto-switch on an empty charge), or when no round came for
+         * PITON_BEAM_IDLE fields (hit too close to draw) */
+        if (b->unk00 > PITON_BEAM_IDLE || getCurrentPlayerWeaponId(h) != ITEM_PITONGUN || !hp->weapon_hold_time
+            || hp->weapon_action_state >= GUN_ANIM_STATE_SWITCH_LOWER)   /* lowering / swapping / raising, dry fire, watch */
         {
+            if (pitonLog()) printf("ge: piton: beam out: idle %d, weapon %d, trigger %d, state %d\n", (int) b->unk00, (int) getCurrentPlayerWeaponId(h),
+                                   (int) hp->weapon_hold_time, (int) hp->weapon_action_state);
             b->unk00 = -1;
             if (g_CurrentPlayer->prop != NULL && g_CurrentPlayer->prop->chr != NULL)
                 g_CurrentPlayer->prop->chr->beams[h].unk00 = -1;
+            s_BeamEnds++;
             continue;
         }
-        beamTrack(b, &hp->field_B58);
+        {   /* the start where the gun is drawn, as every shot's own beam (no jump between rounds) */
+            coord3d from;
+            portGunBeamStart(h, &from);
+            beamTrack(b, &from);
+        }
     }
 }
 

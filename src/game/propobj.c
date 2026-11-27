@@ -10611,7 +10611,11 @@ void objHit(ShotData *shotdata, BulletHit *hit)
 
     mtx4TransformVecInPlace(currentPlayerGetViewToWorldMtxf(), &pos);
 
-    if (hit->countsAsPenetration != 0)
+    if (hit->countsAsPenetration != 0
+#ifndef TARGET_N64
+        || portPitonLaser(shotdata->weapon) /* GM-22: the Grapple Laser's beam ends on every object it hits (hatches, panes) */
+#endif
+       )
     {
         gunSetTracerTarget(&pos);
     }

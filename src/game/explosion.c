@@ -2264,6 +2264,14 @@ void explosionCreateBulletImpact(struct coord3d *pos, struct coord3d *arg1, s16 
     s16 pass_type;
 #endif
 
+#ifndef TARGET_N64
+    {   /* GM-22: no bullet-hole decal from a Piton Gun (Grapple Laser) shot - walls, floors, glass, metal,
+         * props, held guns and hats alike (port_pitongun.c; set around the player's shot in chrprop.c) */
+        extern s32 portPitonImpactBlock(void);
+        if (portPitonImpactBlock()) return;
+    }
+#endif
+
     spE0 = g_BulletImpactDefaultVertex;
 
 #ifndef TARGET_N64

@@ -1609,6 +1609,9 @@ void gunCreateBeamForHand(enum GUNHAND hand)
 
     if (val < hand_ptr->field_B64)
     {
+#ifndef TARGET_N64
+        { extern void portPitonBeamMiss(s32 hand, f32 depth, f32 muzzle); portPitonBeamMiss(hand, val, hand_ptr->field_B64); }   /* GM-22: keep the steady beam on */
+#endif
         return;
     }
 
@@ -1673,6 +1676,7 @@ static s32 pitonBeamDraw(Gfx **pgdl, BeamRecord *flash, const coord3d *pos, f32 
     Gfx *gdl = *pgdl;
     if (!portPitonBeamLook(flash, glow, core, hit, &gr, &cr, &ir) || img == NULL) return 0;
     if (dist > 3200.0f) dist = 3200.0f;  /* Vtx ob is s16 in 1/10 units */
+    if (ir > 0.0f && dist > 8.0f) dist -= 2.5f;  /* GM-22: end and impact glow just off the hit surface - no z-fighting with the wall / glass */
     w = img->width << 5; h = img->height << 5;
     end[0] = dir->f[0] * dist; end[1] = dir->f[1] * dist; end[2] = dir->f[2] * dist;
     /* side: perpendicular to the beam and the eye->end direction (as the stock 'right') */
@@ -1720,6 +1724,17 @@ static s32 pitonBeamDraw(Gfx **pgdl, BeamRecord *flash, const coord3d *pos, f32 
     if (ir > 0.0f) gSP2Triangles(gdl++, 8, 9, 11, 0, 8, 11, 10, 0);
     *pgdl = gdl;
     return 1;
+}
+#endif
+
+#ifndef TARGET_N64
+/** GM-22 (port_pitongun.c portPitonTick): where the hand's beam starts this frame - the muzzle (B58) placed
+ *  where the gun is drawn, as gunCreateBeamForHand does for every shot (Weapon FOV), so the steady beam's start
+ *  does not jump between shots */
+void portGunBeamStart(s32 hand, coord3d *out)
+{
+    *out = g_CurrentPlayer->hands[hand].field_B58;
+    gunWeaponFovPlaceWorld(hand, out);
 }
 #endif
 

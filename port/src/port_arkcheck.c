@@ -91,7 +91,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_FINLASER, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
@@ -121,6 +121,7 @@ static struct {
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T, p4RollB, p4RollBT, fpChecked, fpShot, p4HitHT;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
+    s32 finlaser, flV, flN, flT, flSub, flGap, flOn, flShots, flB0, flM0, flE0, flAmmo0, flBad, flCur; f32 flView[6][7]; PropRecord *flDoor;   /* GM-22 GE_ARK_FINLASER: the Piton Gun's green beam, no bullet holes */
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
@@ -358,6 +359,8 @@ void portArkCheckInit(int argc, char **argv)
         } }
     {   const char *sc = getenv("GE_ARK_FINCART"); K.fincart = (sc && sc[0] && sc[0] != '0');
         if (K.fincart) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("fincart spec (GM-24): difficulty 007, ark_finale, then the film roll-cage cart and Rudi's gas canisters from the player's eye (bottling room overview, cart close-ups, the canister rows, the bomb's tank, a Facility drum cluster, the Runway drums) + the model checks (cart model loaded / extent = hitbox / wheels on the floor, every gas tank / drum drawn with Rudi's canister, ground contact, the bomb marker on the canister wall, dyn gfx/vtx peak headroom)"); } }
+    {   const char *sl = getenv("GE_ARK_FINLASER"); K.finlaser = (sl && sl[0] && sl[0] != '0');
+        if (K.finlaser) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finlaser spec (GM-22): difficulty 007, ark_finale, then the Piton Gun held on a wall, the floor, a glass pane and a metal door: one steady green beam (no gap while the trigger is held, out at once on release / weapon switch), 0 bullet holes from it, the PP7 on the same spots still makes holes; dyn gfx/vtx peak, 0 overflows"); } }
     {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
@@ -3517,6 +3520,248 @@ static void fincartSpec(void)
         return; }
     }
 }
+/* GM-22 GE_ARK_FINLASER=1: the Piton Gun (Grapple Laser) - a steady green beam from the muzzle to the hit point, no
+ * bullet holes (port_pitongun.c portPitonImpactBlock), the PP7 on the same spots still makes them. Views from the
+ * ark_finale spawn: a wall (a BG ray picks a heading with a wall 80..400 auth ahead and no chr in the way), the floor,
+ * the nearest glass pane, the nearest door (metal); each: Piton Gun held 2 s (beam on every tick after the first
+ * round, a still mid-beam), released (beam out within 1 tick), a still after, then the PP7 tapped 8 times (holes
+ * made > 0, a still). Then: weapon switch with the trigger held (beam out at once), the dyn peak. */
+extern s32 portCav15BgRay(const coord3d *from, const coord3d *dir, f32 len, f32 *dist, s32 *room);
+extern void portPitonImpactStats(s32 *blocked, s32 *made, s32 *beamEnds, s32 *rounds);
+extern s32 g_NumImpactEntries;
+static s32 flChrNear(f32 yaw, f32 pitch, f32 maxd)
+{   /* a chr (not Bond) within ~12 degrees of the aim before maxd (auth) */
+    PropRecord *q; f32 s = SC(), e[3], dx, dz, dy, d, a, c;
+    e[0] = g_CurrentPlayer->prop->pos.x / s; e[1] = g_CurrentPlayer->prop->pos.y / s; e[2] = g_CurrentPlayer->prop->pos.z / s;
+    for (q = g_ActivePropsHead; q; q = q->next) {
+        if (q->type != PROP_TYPE_CHR || q == g_CurrentPlayer->prop) continue;
+        dx = q->pos.x / s - e[0]; dz = q->pos.z / s - e[2]; dy = q->pos.y / s - e[1]; d = sqrtf(dx * dx + dz * dz);
+        if (d > maxd + 30.0f || d < 1.0f) continue;
+        a = atan2f(dx, dz) * 57.29578f; c = a - yaw; while (c > 180.0f) c -= 360.0f; while (c < -180.0f) c += 360.0f; c = fabsf(c);
+        (void)dy; (void)pitch;
+        if (c < 12.0f) return 1;
+    }
+    return 0;
+}
+static f32 flBgDist(const f32 e[3], const f32 d[3], f32 len)
+{   /* BG distance (auth) from eye e along unit d, len if clear */
+    f32 s = SC(), dist = 0; s32 room = 0; coord3d a, dd;
+    a.x = e[0] * s; a.y = e[1] * s; a.z = e[2] * s; dd.x = d[0]; dd.y = d[1]; dd.z = d[2];
+    if (!portCav15BgRay(&a, &dd, len * s, &dist, &room) || room <= 0) return len;
+    return dist / s;
+}
+static s32 flLoaded(s32 want)
+{
+    return getCurrentPlayerWeaponId(GUNRIGHT) == want && g_CurrentPlayer->hand_item[GUNRIGHT] == want && g_CurrentPlayer->field_2A44[GUNRIGHT] == -1 && g_CurrentPlayer->hand_invisible[GUNRIGHT] >= 0;
+}
+static s32 flBeamOn(void)
+{
+    BeamRecord *b = &g_CurrentPlayer->hands[GUNRIGHT].weapon_beam;
+    return b->unk00 >= 0 && b->item_id == ITEM_PITONGUN;
+}
+static void finlaserSpec(void)
+{
+    extern void portConsoleRunLine(const char *line);
+    extern s32 g_PortTrainFire;
+    static const char *const kV[5] = { "wall", "floor", "glass", "metal", "far" };
+    f32 s = SC(), e[3], fl = 0;
+    s32 blk, made, ends, rnd;
+    char nm[64];
+    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    portPitonImpactStats(&blk, &made, &ends, &rnd);
+    switch (K.flSub) {
+    case 0:
+        if (K.t < 60) return;
+        portConsoleRunLine("ark_finale");
+        K.flSub = 1; K.t = 0; return;
+    case 1: {   /* the loadout and the views: x, z (stand), tx, ty, tz (target, auth), valid, kind */
+        f32 b[3], best = -1, by = 0, bd = 0, gx = 0, gy = 0, gz = 0, gd = 1e9f, dx = 0, dy = 0, dz = 0, dd = 1e9f;
+        s32 k, a; PropRecord *q, *glass = NULL, *door = NULL;
+        if (K.t < 90) return;
+        if (!bondinvHasInvItem(ITEM_PITONGUN)) { bondinvAddInvItem(ITEM_PITONGUN); }
+        give_cur_player_ammo(AMMO_PITON, 1000);
+        if (!bondinvHasInvItem(ITEM_WPPK)) bondinvAddInvItem(ITEM_WPPK);
+        give_cur_player_ammo(AMMO_9MM, 200);
+        bondAuth(b); e[0] = b[0]; e[1] = g_CurrentPlayer->prop->pos.y / s; e[2] = b[2];
+        lg("finlaser: Bond at %.1f %.1f %.1f (eye %.1f) room %d, piton charge %d, PP7 ammo %d", b[0], b[1], b[2], e[1], bondRoom(),
+           check_cur_player_ammo_amount_in_inventory(AMMO_PITON), check_cur_player_ammo_amount_in_inventory(AMMO_9MM));
+        for (a = 0; a < 24; a++) {   /* the wall: a heading with a wall 80..400 ahead, nearest 200, no chr in the way */
+            f32 yaw = a * 15.0f, d[3] = { sinf(yaw / 57.29578f), 0.0f, cosf(yaw / 57.29578f) }, w = flBgDist(e, d, 600.0f);
+            if (w < 80.0f || w > 400.0f || flChrNear(yaw, 0, w)) continue;
+            if (best < 0 || fabsf(w - 200.0f) < fabsf(best - 200.0f)) { best = w; by = yaw; }
+        }
+        if (best > 0) { f32 d[3] = { sinf(by / 57.29578f), 0.0f, cosf(by / 57.29578f) };
+            K.flView[0][0] = b[0]; K.flView[0][1] = b[2]; K.flView[0][2] = e[0] + d[0] * best; K.flView[0][3] = e[1] - 8.0f; K.flView[0][4] = e[2] + d[2] * best; K.flView[0][5] = 1;
+            lg("finlaser: wall view heading %.0f, wall %.1f auth ahead", by, best); }
+        else lg("finlaser: no wall heading found from the spawn");
+        bd = best > 0 ? by : 0.0f;
+        for (a = 0; a < 24; a++) {   /* the floor: 110 ahead on a heading without a chr */
+            f32 yaw = bd + 180.0f + a * 15.0f;
+            if (flChrNear(yaw, 0, 150.0f)) continue;
+            {   /* the ray down to the floor point must reach it (no wall in between) */
+                f32 fx = b[0] + sinf(yaw / 57.29578f) * 110.0f, fz = b[2] + cosf(yaw / 57.29578f) * 110.0f, d[3] = { fx - e[0], b[1] - e[1], fz - e[2] }, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                d[0] /= l; d[1] /= l; d[2] /= l;
+                if (fabsf(flBgDist(e, d, l + 30.0f) - l) > 10.0f) continue; }
+            K.flView[1][0] = b[0]; K.flView[1][1] = b[2]; K.flView[1][2] = b[0] + sinf(yaw / 57.29578f) * 110.0f; K.flView[1][3] = b[1];
+            K.flView[1][4] = b[2] + cosf(yaw / 57.29578f) * 110.0f; K.flView[1][5] = 1; break;
+        }
+        for (q = g_ActivePropsHead; q; q = q->next) {   /* the nearest glass pane and door */
+            f32 x, y, z, d;
+            if (!q->obj) continue;
+            x = q->pos.x / s; y = q->pos.y / s; z = q->pos.z / s; d = sqrtf((x - b[0]) * (x - b[0]) + (z - b[2]) * (z - b[2])) + fabsf(y - e[1]) * 2.0f;
+            if (q->type == PROP_TYPE_OBJ && q->obj->type == PROPDEF_TINTED_GLASS) d -= (q->obj->flags & PROPFLAG_INVINCIBLE) ? 20000.0f : 10000.0f;   /* the finale's bulletproof panes first */   /* a window pane first (the finale's tinted panes), loose glass only without one */
+            if (q->type == PROP_TYPE_OBJ && (q->obj->type == PROPDEF_TINTED_GLASS || q->obj->type == PROPDEF_GLASS) && d < gd) { gd = d; glass = q; gx = x; gy = y; gz = z; }
+            if (q->type == PROP_TYPE_DOOR && d < dd && d > 40.0f) { dd = d; door = q; dx = x; dy = y; dz = z; K.flDoor = q; }
+        }
+        for (k = 0; k < 2; k++) {   /* a stand spot 70..130 off the target on Bond's floor with a clear BG line */
+            PropRecord *t = k ? door : glass; f32 tx = k ? dx : gx, ty = k ? dy : gy, tz = k ? dz : gz; s32 got = 0, ri, ai;
+            if (!t) { lg("finlaser: no %s found", kV[2 + k]); continue; }
+            if (k) { ty = b[1] + 45.0f; }   /* the door: chest height on Bond's floor */
+            f32 nrm[2] = { 0, 0 }; s32 hasN = 0;
+            if (!k) {   /* the pane's face normal: its thinnest local axis in the world (as port_ark_facend.c thinAxis) */
+                struct ModelRoData_BoundingBoxRecord *bb = t->obj->model ? chrobjGetBboxFromObjectRecord(t->obj) : NULL;
+                if (bb) { f32 ext[3], bw = 1e30f; s32 r, th = 0;
+                    ext[0] = bb->Bounds.xmax - bb->Bounds.xmin; ext[1] = bb->Bounds.ymax - bb->Bounds.ymin; ext[2] = bb->Bounds.zmax - bb->Bounds.zmin;
+                    for (r = 0; r < 3; r++) { f32 l2 = sqrtf(t->obj->mtx.m[r][0] * t->obj->mtx.m[r][0] + t->obj->mtx.m[r][1] * t->obj->mtx.m[r][1] + t->obj->mtx.m[r][2] * t->obj->mtx.m[r][2]) * fabsf(ext[r]);
+                        if (l2 < bw) { bw = l2; th = r; } }
+                    nrm[0] = t->obj->mtx.m[th][0]; nrm[1] = t->obj->mtx.m[th][2];
+                    { f32 l2 = sqrtf(nrm[0] * nrm[0] + nrm[1] * nrm[1]); if (l2 > 1e-6f) { nrm[0] /= l2; nrm[1] /= l2; hasN = 1; } } }
+                lg("finlaser: glass normal %s %.2f %.2f", hasN ? "found" : "NOT found", nrm[0], nrm[1]);
+            }
+            for (ri = 0; ri < 4 && !got; ri++) for (ai = 0; ai < 24 && !got; ai++) {
+                f32 r = 70.0f + ri * 20.0f, ang = ai * 15.0f / 57.29578f, sx = tx + sinf(ang) * r, sz = tz + cosf(ang) * r, fy = 0, ey, d[3], l;
+                if (hasN) { if (ai >= 2) break; sx = tx + nrm[0] * r * (ai ? -1.0f : 1.0f); sz = tz + nrm[1] * r * (ai ? -1.0f : 1.0f); }   /* face on, either side */
+                coord3d c; StandTile *tt;
+                c.x = sx * s; c.y = (b[1] + 40.0f) * s; c.z = sz * s;
+                tt = stanFindTileBelowPos(&c, NULL, &fy);
+                if (!tt || fabsf(fy / s - b[1]) > 25.0f) continue;
+                ey = fy / s + (e[1] - b[1]);
+                { f32 o[3] = { sx, ey, sz }; d[0] = tx - sx; d[1] = ty - ey; d[2] = tz - sz; l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+                  if (l < 1.0f) continue; d[0] /= l; d[1] /= l; d[2] /= l;
+                  if (flBgDist(o, d, l) < l - 12.0f) continue; }
+                K.flView[2 + k][0] = sx; K.flView[2 + k][1] = sz; K.flView[2 + k][2] = tx; K.flView[2 + k][3] = ty; K.flView[2 + k][4] = tz; K.flView[2 + k][5] = 1; got = 1;
+                lg("finlaser: %s (obj type %d) at %.1f %.1f %.1f room %d, stand %.1f %.1f (%.0f off)", kV[2 + k], (s32)t->obj->type, tx, ty, tz, t->rooms[0], sx, sz, r);
+            }
+            if (!got) lg("finlaser: no stand spot for the %s at %.1f %.1f %.1f", kV[2 + k], tx, ty, tz);
+        }
+        {   /* far: the longest clear heading (a long beam down a corridor) */
+            f32 fb = 0, fy = 0;
+            for (a = 0; a < 48; a++) {
+                f32 yaw = a * 7.5f, d[3] = { sinf(yaw / 57.29578f), 0.0f, cosf(yaw / 57.29578f) }, w = flBgDist(e, d, 1500.0f);
+                if (w >= 1499.0f || flChrNear(yaw, 0, w)) continue;
+                if (w > fb) { fb = w; fy = yaw; }
+            }
+            if (fb > 250.0f) { K.flView[4][0] = b[0]; K.flView[4][1] = b[2]; K.flView[4][2] = e[0] + sinf(fy / 57.29578f) * fb; K.flView[4][3] = e[1] - 12.0f; K.flView[4][4] = e[2] + cosf(fy / 57.29578f) * fb; K.flView[4][5] = 1;
+                lg("finlaser: far view heading %.1f, wall %.1f auth ahead", fy, fb); }
+        }
+        for (k = 0; k < 5; k++) K.flView[k][6] = b[1];
+        K.flN = 5; K.flV = 0; K.flT = 0; K.flBad = 0; K.flSub = 2; K.t = 0; return; }
+    case 2: {   /* one view */
+        f32 *v; s32 w;
+        if (K.flV >= K.flN) { g_PortTrainFire = 0; K.flSub = 3; K.flT = 0; K.t = 0; return; }
+        { static const s32 kOrd[5] = { 3, 2, 0, 1, 4 }; K.flCur = kOrd[K.flV]; }   /* the door first, before the finale's guards walk through it */
+        v = K.flView[K.flCur];
+        if (v[5] == 0) { issue("finlaser: view %s not found", kV[K.flCur]); K.flV++; return; }
+        K.flT++;
+        if (K.flT == 1) {
+            if (!placeAt(v[0], v[6] + 40.0f, v[1], &fl)) { issue("finlaser: no floor for view %s", kV[K.flCur]); K.flV++; K.flT = 0; return; }
+            currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_PITONGUN);
+            { f32 p[3]; bondAuth(p); lg("finlaser: view %s: Bond %.1f %.1f %.1f room %d, target %.1f %.1f %.1f", kV[K.flCur], p[0], p[1], p[2], bondRoom(), v[2], v[3], v[4]); }
+        }
+        face(v[2], v[3], v[4]);
+        w = K.flT - 1;
+        if (w < 40) { if (w == 30 && !flLoaded(ITEM_PITONGUN)) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_PITONGUN); return; }
+        if (w == 40 && K.flCur == 3 && K.flDoor && K.flDoor->door) lg("finlaser: view metal: the door is %s", doorIsClosed(K.flDoor->door) ? "shut" : "OPEN");
+        if (w == 40) {
+            if (!flLoaded(ITEM_PITONGUN)) { issue("finlaser: view %s: the Piton Gun is not in hand (item %d)", kV[K.flCur], getCurrentPlayerWeaponId(GUNRIGHT)); }
+            K.flB0 = blk; K.flM0 = made; K.flE0 = g_NumImpactEntries; K.flGap = 0; K.flOn = -1; K.flShots = 0; K.flAmmo0 = rnd; K.flBad = -1;
+            g_PortTrainFire = 1; return;
+        }
+        if (w < 160) {   /* held 2 s */
+            g_PortTrainFire = 1;
+            if (K.flBad < 0 && rnd != K.flAmmo0) K.flBad = w;   /* the first round */
+            if (flBeamOn()) { if (K.flOn < 0) K.flOn = w; } else if (K.flOn >= 0) K.flGap++;
+            if (w == 100) {
+                BeamRecord *bm = &g_CurrentPlayer->hands[GUNRIGHT].weapon_beam;
+                f32 ex = g_CurrentPlayer->prop->pos.x / s, ey = g_CurrentPlayer->prop->pos.y / s, ez = g_CurrentPlayer->prop->pos.z / s;
+                f32 td = sqrtf((v[2] - ex) * (v[2] - ex) + (v[3] - ey) * (v[3] - ey) + (v[4] - ez) * (v[4] - ez));
+                f32 mx = bm->pos.x / s - ex, my = bm->pos.y / s - ey, mz = bm->pos.z / s - ez, md = sqrtf(mx * mx + my * my + mz * mz);
+                lg("finlaser: view %s: beam from %.1f %.1f %.1f (%.1f off the eye), %.1f auth long, eye to the target %.1f", kV[K.flCur], bm->pos.x / s, bm->pos.y / s, bm->pos.z / s, md, bm->unk1c / s, td);
+                if (bm->unk00 < 0) issue("finlaser: view %s: no beam at the still", kV[K.flCur]);
+                else if (bm->unk1c / s + md < 0.6f * td || bm->unk1c / s + md > td + 25.0f) issue("finlaser: view %s: the beam (%.1f + %.1f) does not end on the target (%.1f)", kV[K.flCur], bm->unk1c / s, md, td);
+                snprintf(nm, sizeof nm, "finlaser_%s_beam", kV[K.flCur]); shot(nm); }
+            return;
+        }
+        if (w == 160) {
+            g_PortTrainFire = 0;
+            lg("finlaser: view %s: held 120 ticks: %d rounds (first at tick %d), first beam at tick %d, gap ticks %d, holes blocked %d, Piton holes made %d (ring head %d -> %d)",
+               kV[K.flCur], rnd - K.flAmmo0, K.flBad - 40, K.flOn - 40, K.flGap, blk - K.flB0, made - K.flM0, K.flE0, g_NumImpactEntries);
+            if (K.flOn < 0) issue("finlaser: view %s: no beam while the trigger was held", kV[K.flCur]);
+            if (rnd == K.flAmmo0) issue("finlaser: view %s: no Piton Gun round fired", kV[K.flCur]);
+            if (K.flOn >= 0 && K.flBad >= 0 && K.flOn - K.flBad > 1) issue("finlaser: view %s: the beam came %d ticks after the first round", kV[K.flCur], K.flOn - K.flBad);
+            if (K.flGap) issue("finlaser: view %s: the beam was out %d tick(s) while the trigger was held", kV[K.flCur], K.flGap);
+            if (made != K.flM0) issue("finlaser: view %s: %d bullet hole(s) from the Piton Gun", kV[K.flCur], made - K.flM0);
+            if (blk == K.flB0 && K.flCur < 2) issue("finlaser: view %s: the Piton Gun rounds hit no background (blocked 0)", kV[K.flCur]);
+            K.flShots = 0; return;
+        }
+        if (w <= 166) {   /* released: out within 1 tick */
+            if (w >= 162 && flBeamOn() && !K.flShots) { K.flShots = 1; issue("finlaser: view %s: the beam still on %d ticks after the release", kV[K.flCur], w - 160); }
+            if (w == 166) lg("finlaser: view %s: beam after release: %s", kV[K.flCur], flBeamOn() ? "ON" : "out");
+            return;
+        }
+        if (w == 190) { snprintf(nm, sizeof nm, "finlaser_%s_after", kV[K.flCur]); shot(nm); currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WPPK); return; }
+        if (w < 260) { if (w == 230 && !flLoaded(ITEM_WPPK)) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WPPK); return; }
+        if (w == 260) { K.flM0 = made; K.flB0 = blk; if (!flLoaded(ITEM_WPPK)) issue("finlaser: view %s: the PP7 is not in hand (item %d)", kV[K.flCur], getCurrentPlayerWeaponId(GUNRIGHT)); }
+        if (w < 360) { g_PortTrainFire = ((w - 260) % 12) < 3; return; }   /* 8 taps */
+        if (w == 360) {
+            g_PortTrainFire = 0;
+            lg("finlaser: view %s: PP7 8 taps: holes made %d, blocked %d", kV[K.flCur], made - K.flM0, blk - K.flB0);
+            if (made == K.flM0) issue("finlaser: view %s: the PP7 made no bullet hole", kV[K.flCur]);
+            if (blk != K.flB0) issue("finlaser: view %s: PP7 holes were blocked (%d)", kV[K.flCur], blk - K.flB0);
+            return;
+        }
+        if (w == 375) { snprintf(nm, sizeof nm, "finlaser_%s_pp7", kV[K.flCur]); shot(nm); return; }
+        if (w > 380 && !shotBusy()) { K.flV++; K.flT = 0; }
+        return; }
+    case 3:   /* release + weapon switch on the same tick; then an empty charge with the trigger held */
+        K.flT++;
+        if (K.flT == 1) { f32 *v = K.flView[0]; if (v[5]) placeAt(v[0], v[6] + 40.0f, v[1], &fl); currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_PITONGUN); }
+        if (K.flView[0][5]) face(K.flView[0][2], K.flView[0][3], K.flView[0][4]);
+        if (K.flT < 60) return;
+        if (K.flT < 120) { g_PortTrainFire = 1; return; }
+        if (K.flT == 120) { K.flOn = flBeamOn(); g_PortTrainFire = 0; currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_WPPK); K.flGap = 0;
+            lg("finlaser: switch: beam %s before the release + switch", K.flOn ? "on" : "OUT"); if (!K.flOn) issue("finlaser: switch: no beam before the switch"); return; }
+        if (K.flT < 200) {   /* never back on while the gun goes down and the PP7 comes up */
+            if (K.flT >= 122 && flBeamOn()) K.flGap++;
+            if (K.flT == 199) { lg("finlaser: switch: beam on %d tick(s) after the release + switch, item now %d", K.flGap, getCurrentPlayerWeaponId(GUNRIGHT));
+                if (K.flGap) issue("finlaser: switch: the beam was on %d tick(s) after the release + switch", K.flGap);
+                if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_WPPK) issue("finlaser: switch: the PP7 is not in hand (item %d)", getCurrentPlayerWeaponId(GUNRIGHT)); }
+            return; }
+        if (K.flT == 200) { currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_PITONGUN); return; }
+        if (K.flT < 280) return;
+        if (K.flT == 280) {   /* 6 rounds left, nothing held back: hold until it runs dry */
+            g_CurrentPlayer->hands[GUNRIGHT].weapon_ammo_in_magazine = 6; g_CurrentPlayer->ammoheldarr[AMMO_PITON] = 0;
+            K.flAmmo0 = rnd; K.flBad = -1; K.flGap = 0; K.flOn = -1; g_PortTrainFire = 1; return; }
+        if (K.flT < 460) {
+            static s32 lastR;
+            g_PortTrainFire = 1;
+            if (rnd != lastR) { lastR = rnd; K.flBad = K.flT; }   /* the last round's tick */
+            if (flBeamOn()) K.flOn = K.flT;
+            return; }
+        if (K.flT == 460) { g_PortTrainFire = 0;
+            lg("finlaser: empty: %d rounds from 6, last round tick %d, beam last on tick %d (%d after), item now %d", rnd - K.flAmmo0, K.flBad - 280, K.flOn - 280, K.flOn - K.flBad, getCurrentPlayerWeaponId(GUNRIGHT));
+            if (K.flOn - K.flBad > 9) issue("finlaser: empty: the beam stayed %d ticks after the last round", K.flOn - K.flBad);
+            give_cur_player_ammo(AMMO_PITON, 1000); return; }
+        if (K.flT < 480) return;
+        {   s32 gp, gc, vp, vc, ag, av, ov, nf, pct;
+            portDynPeak(&gp, &gc, &vp, &vc, &ag, &av, &ov, &nf, &pct);
+            lg("finlaser: dyn peak this stage gfx %d of %d (%.1f%%) vtx %d of %d (%.1f%%), overflows %d, near-full %d; Piton rounds %d, holes blocked %d, made by other rounds %d, beams ended %d",
+               gp, gc, gc ? 100.0f * gp / gc : 0.0f, vp, vc, vc ? 100.0f * vp / vc : 0.0f, ov, nf, rnd, blk, made, ends);
+            if (ov || nf) issue("finlaser: dyn pool overflow %d / near-full %d frame(s)", ov, nf); }
+        finish("finlaser ok");
+        return;
+    }
+}
 static void finp2Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -3857,6 +4102,7 @@ void portArkCheckTick(void)
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
         if (K.fincart) { g_PlayerInvincible = 1; lg("fincart: start"); next(P_FINCART); return; }
+        if (K.finlaser) { g_PlayerInvincible = 1; lg("finlaser: start"); next(P_FINLASER); return; }
         if (K.finbelt) { g_PlayerInvincible = 1; lg("finbelt: start"); next(P_FINBELT); return; }
         if (K.finp1) { g_PlayerInvincible = 0; lg("finp1: leg %d start", K.p1Leg + 1); next(P_FINP1); return; }
         if (K.finp2) { g_PlayerInvincible = 0; lg("finp2: leg %d start", K.p2Leg + 1); next(P_FINP2); return; }
@@ -3902,6 +4148,7 @@ void portArkCheckTick(void)
     case P_FINP2: finp2Spec(); return;
     case P_FINBELT: finbeltSpec(); return;
     case P_FINCART: fincartSpec(); return;
+    case P_FINLASER: finlaserSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

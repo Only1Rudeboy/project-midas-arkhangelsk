@@ -1344,7 +1344,11 @@ void chraiDefaultWeaponFireHandler(s32 hand)
                  * see the impact_sounds lookup above) gates this the
                  * same way. */
                 if ((besttexture >= 0) &&
-                    ((0xf & ((u8 *) g_Textures)[besttexture * 8]) != 5) && ((((u8 *) g_Textures)[besttexture * 8] & 0xf) != 6))
+                    ((0xf & ((u8 *) g_Textures)[besttexture * 8]) != 5) && ((((u8 *) g_Textures)[besttexture * 8] & 0xf) != 6)
+#ifndef TARGET_N64
+                    && !portPitonLaser(shotdata.weapon) /* GM-22: no debris chunks from the Grapple Laser (the beam's glow + sparks stay) */
+#endif
+                    )
                 {
                     rooms[0] = bestroom;
                     rooms[1] = 255;
@@ -1702,7 +1706,17 @@ void chraiCheckUseHeldItem(s32 hand)
         else
         {
             inc_curplayer_hitcount_with_weapon(item_id, SHOT_REGISTER_TOTAL);
+#ifndef TARGET_N64
+            {   /* GM-22: mark the player's shot (port_pitongun.c): a Piton Gun round leaves no bullet hole */
+                extern void portPitonShotBegin(s32 item);
+                extern void portPitonShotEnd(void);
+                portPitonShotBegin(item_id);
+                chraiDefaultWeaponFireHandler(hand);
+                portPitonShotEnd();
+            }
+#else
             chraiDefaultWeaponFireHandler(hand);
+#endif
         }
     }
 }
