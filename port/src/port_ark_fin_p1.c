@@ -90,7 +90,7 @@ static struct {
     s32 sciByAlec, sciDeadLogged, sciByOther, beatLine, labAssist, labForced, doorOpened, pendingSkip;
     s32 waitReached, waitTicks, handedBack, firedCalls, firedOther;
     s32 kneelTicks, standShots, reactTicks, runOffTicks, shotAt, ranOff, shootT;   /* GM-21: lab shot from the stand */
-    s32 engN, engT, engAt[2], beatPending, engShown[2];                     /* GM-21: "For England" */
+    s32 engN, engT, engAt[2], beatPending, engShown[2], bLineWait;                     /* GM-21: "For England" */
     DoorRecord *door6162;
     /* GM-25 (Rudi t914u): Alec as Bond's companion while he waits for him (like Natalya in Jungle) */
     ChrRecord *bT; s16 bNum; s32 bState, bEngT, bScanT, bLineT, bLines, bLineIdx, bEngages, bKills, bForced, bRounds, bHits, bFollowT, bFollows, bRepath, bLastKillT, bTgtHits;
@@ -232,11 +232,20 @@ static void standFire(ChrRecord *a, ChrRecord *sci)
 {
     struct weapon_firing_animation_table *row = &pistol_firing_animation_group1[0];
     if (!a || !sci || !a->model) return;
-    if (a->actiontype != ACT_ATTACK || a->act_attack.unk54 == 0 || (s32)(u16)a->act_attack.entityid != (s32)(u16)sci->chrnum) {
+    static s32 clipOn;   /* GM-25: our standing clip is on this attack */
+    if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)sci->chrnum) {
         chrStopFiring(a);
         actor_aim_at_actor(a, TARGET_CHR, (s32)sci->chrnum);
+        clipOn = 0;
     }
-    if (a->actiontype == ACT_ATTACK && a->act_attack.animfloats != row) {   /* the gun comes up from the run: in just before the shot frame */
+    /* GM-25: the stock attack picks the kneeling variant at random (unk54 0); re-issuing it every tick restarted the
+     * clip before its shot frame (no round in ~1 of 3 legs, forced fallback) - he fires from his feet: the standing
+     * variant, once */
+    if (a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0) a->act_attack.unk54 = 1;
+    /* GM-25: the stock attack may pick this very row itself - then it plays the clip from its start (the aim-in, the
+     * shot frame ~50 ticks away: no round in time, forced fallback in ~1 of 4 lab legs); our clip goes on either way */
+    if (a->actiontype == ACT_ATTACK && (a->act_attack.animfloats != row || !clipOn)) {
+        clipOn = 1;   /* the gun comes up from the run: in just before the shot frame */
         f32 st = row->shoot_start_frame - FACEND_P1_FIRE_LEAD;
         if (st < row->start_frame) st = row->start_frame;
         a->act_attack.animfloats = row;
@@ -565,7 +574,7 @@ void facend_p1_tick_lab(s32 dt)
         if (Q.stT > FACEND_P1_SHOT_WAIT) {   /* GM-21: no round from the stand in time: the shot is forced (logged) */
             sci = facend_role_chr(FACEND_ROLE_SCIENTIST);
             Q.labForced++;
-            printf(P1 ": Alec had no round on the scientist in %d ticks - forced shot (fallback)\n", Q.shootT);
+            printf(P1 ": Alec had no round on the scientist in %d ticks - forced shot (fallback; fired %d, other %d, act %d, door 61/62 %.2f)\n", Q.shootT, Q.firedCalls, Q.firedOther, a->actiontype, Q.door6162 ? Q.door6162->openPosition : -1.0f);
             if (sci) {
                 coord3d dir; dir.x = sci->prop->pos.x - a->prop->pos.x; dir.y = 0; dir.z = sci->prop->pos.z - a->prop->pos.z;
                 Q.sciByAlec = 1;
@@ -647,10 +656,20 @@ PropRecord *facend_p1_buddy_round(ChrRecord *self, f32 *from, f32 *dir)
     }
     return Q.bT->prop;
 }
+/* GM-25: the England exchange (and the What-If line after it) is not cut by a companion line - that one waits */
+static s32 buddyLineHeld(void)
+{
+    extern s32 g_GlobalTimer;
+    if (Q.engN == 1 || Q.engN == 2 || Q.beatPending) return 1;
+    if (Q.engN >= 3 && Q.beatLine && g_GlobalTimer - Q.engAt[1] < FACEND_P1_ENG_HOLD + 110) return 1;
+    return 0;
+}
 static void buddyLine(void)
 {
     extern s32 g_GlobalTimer;
     if (Q.bLines && g_GlobalTimer - Q.bLineT < FACEND_BUDDY_LINE_GAP) return;
+    if (buddyLineHeld()) { if (!Q.bLineWait++) printf(P1 ": buddy line waits for the England exchange\n"); return; }
+    Q.bLineWait = 0;
     topLine(kBuddyLine[Q.bLineIdx % FACEND_BUDDY_NLINES]);
     printf(P1 ": buddy line %d (t %d): %s", Q.bLines + 1, g_GlobalTimer, kBuddyLine[Q.bLineIdx % FACEND_BUDDY_NLINES]);
     Q.bLineIdx++; Q.bLines++; Q.bLineT = g_GlobalTimer;
@@ -658,6 +677,7 @@ static void buddyLine(void)
 /* 1 = the companion drives Alec this tick (the wait logic stands aside) */
 static s32 buddyTick(ChrRecord *a, s32 dt)
 {
+    if (Q.bLineWait && Q.bState == 1 && !buddyLineHeld()) buddyLine();
     extern s32 g_GlobalTimer;
     f32 s = sc(), bx, bz, by, ax, ay, az, bw;
     if (!a || !a->prop || !g_CurrentPlayer || !g_CurrentPlayer->prop) return 0;
