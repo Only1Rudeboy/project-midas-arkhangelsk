@@ -2984,7 +2984,9 @@ static void finp4Cases(void)
         if (e.dropped && layerNow() == 3) {
             g_PortTrainFire = 0;
             lg("finesc: on the runway %.2f s after the hop: room %d at %.1f %.1f %.1f, ride %d ticks (z %.1f -> %.1f), runway by %d", es / 60.0f, bondRoom(), p[0], p[1], p[2], e.rideTicks, e.rideZ0, e.rideZ1, e.runwayBy);
-            if (fabsf(p[1] - ((f32)ARK_DY - 46.7f)) > 6.0f) issue("finesc: Bond is not on the runway ground after the drop (feet %.1f)", p[1]);
+            /* GM-23: no shutter - if Bond got onto the belt early (a soldier's bump during the window) he is out before
+             * this check; judge the landing itself, not where he stands now */
+            if (fabsf(e.landFeet - ((f32)ARK_DY - 46.7f)) > 6.0f) issue("finesc: Bond did not land on the runway ground after the drop (landing feet %.1f, now %.1f)", e.landFeet, p[1]);
             K.sub = 43; K.t = 0; K.esStep = 0; K.esStepT = 0; K.esF[4] = (f32)e.shadow; return;
         }
         if (es > 14 * TPS) { g_PortTrainFire = 0; issue("finesc: the belt did not bring Bond onto the runway in 14 s (z %.1f, room %d, dropped %d)", p[2], bondRoom(), e.dropped); K.sub = 34; K.t = 0; }

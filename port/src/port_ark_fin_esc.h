@@ -60,7 +60,7 @@ typedef struct FacendEscInfo {
     s32 coverChecks, coverBlocks, coverPass, coverFx;
     s32 btnDraws, btnPressed, btnPressT, btnLocked, tunnelLocked, beltOn, beltOnT, tunnelDoor, tunnelDoorOpen;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
-    s32 onBelt, hops, rideTicks, dropped, dropT; f32 rideZ0, rideZ1;
+    s32 onBelt, hops, rideTicks, dropped, dropT; f32 rideZ0, rideZ1, landFeet;   /* landFeet: auth feet where the drop ended */
     s32 runway, runwayT, runwayBy, pursuitOn, spawned, live, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased;
     s32 clockOn, clockShown, remain, shadow, stalls, zero, zeroT, exploded, exitBlasts, surround, bondDead, bondDeadT;
 } FacendEscInfo;

@@ -116,7 +116,7 @@ static struct {
     DoorRecord *tunnelDoor; s32 tunnelDoorOpen, tunnelKey0, tunnelKeySaved, tunnelLocked;
     s32 distractOn, distractT, distractN, distractEnd, orderLine;
     s32 qLog, qFullLog, forced, hopWalkT, haveMv; f32 mpx, mdx;
-    s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1; StandTile *dropTile;
+    s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1, landF; StandTile *dropTile;
     /* the runway */
     s32 runway, runwayT, runwayBy, pursuitOn, pursuitT, lastSpawnT, nextNum, spawned, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased, srcRot;
     EsPur p[ES_MAXP]; s32 nP; s32 hutOpened;
@@ -510,7 +510,7 @@ static void beltTick(s32 dt, s32 bPress)
         E.dropT += dt; u = E.dropT / 16.0f; if (u > 1.0f) u = 1.0f;
         f = E.dropF0 + (E.dropF1 - E.dropF0) * u * u;
         putBond(E.dropX, f * sc(), E.dropZ0 + (E.dropZ1 - E.dropZ0) * u, E.dropTile);
-        if (u >= 1.0f) { E.drop = 0; E.dropped = 1; printf(FE ": Bond lands on the runway (%.1f %.1f, room %d) after a ride of %d ticks\n", E.dropX, E.dropZ1, bondRoom(), E.rideTicks); }
+        if (u >= 1.0f) { E.drop = 0; E.dropped = 1; E.landF = f; printf(FE ": Bond lands on the runway (%.1f %.1f, room %d) after a ride of %d ticks\n", E.dropX, E.dropZ1, bondRoom(), E.rideTicks); }
         return;
     }
     if (!E.beltOn) return;
@@ -814,7 +814,7 @@ void facend_esc_info(FacendEscInfo *o)
     o->btnDraws = E.btnDraws; o->btnPressed = E.btnPressed; o->btnPressT = E.btnPressT; o->btnLocked = E.btnLocked; o->tunnelLocked = E.tunnelDoor && (E.tunnelDoor->keyflags & 0x80u) != 0;
     o->beltOn = E.beltOn; o->beltOnT = E.beltOnT; o->tunnelDoor = E.tunnelDoor != NULL; o->tunnelDoorOpen = E.tunnelDoor ? E.tunnelDoor->openPosition > 0.3f : 0;
     o->distractOn = E.distractOn; o->distractT = E.distractT; o->distractN = E.distractN; o->distractEnd = E.distractEnd; o->orderLine = E.orderLine;
-    o->onBelt = E.onBelt; o->hops = E.hops; o->rideTicks = E.rideTicks; o->dropped = E.dropped; o->dropT = E.dropT; o->rideZ0 = E.rideZ0; o->rideZ1 = E.rideZ1;
+    o->onBelt = E.onBelt; o->hops = E.hops; o->rideTicks = E.rideTicks; o->dropped = E.dropped; o->dropT = E.dropT; o->rideZ0 = E.rideZ0; o->rideZ1 = E.rideZ1; o->landFeet = E.landF;
     o->runway = E.runway; o->runwayT = E.runwayT; o->runwayBy = E.runwayBy; o->pursuitOn = E.pursuitOn; o->spawned = E.spawned; o->live = pLive(); o->liveMax = E.liveMax;
     o->emerged = E.emerged; o->approached = E.approached; o->engaged = E.engaged; o->slotsMin = E.slotsMin; o->spawnFails = E.spawnFails; o->chased = E.chased;
     o->clockOn = E.clockOn; o->clockShown = E.clockShown && (clock_drawn_flag & ~(4 | 8)) == 0;   /* the stock damage flash (8) and the pause watch (4) hide it for a moment */ o->remain = E.lastRemain; o->shadow = E.shadow; o->stalls = E.stalls;
