@@ -2877,11 +2877,15 @@ static void finp4Cases(void)
             if (P4X(es, 10)) K.p4UseT = 3;
             if (es > 30 && es < 100) { g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = -60; }
             else { g_PortGotoActive = 0; g_PortGotoStickY = 0; }
-            if (P4X(es, 28)) { lg("finesc: B on the cart: grabbed %d (grabs %d)", e.grabbed, e.grabs); if (!e.grabbed) issue("finesc: B did not grab the cart"); }
+            if (P4X(es, 28)) { f32 q[3]; bondAuth(q); K.esF[3] = q[0]; K.esF[4] = q[2]; K.esF[5] = e.cartX; K.esF[6] = e.cartZ;
+                               lg("finesc: B on the cart: grabbed %d (grabs %d)", e.grabbed, e.grabs); if (!e.grabbed) issue("finesc: B did not grab the cart"); }
+            if (P4X(es, 108)) { f32 q[3]; bondAuth(q); K.esF[3] = q[0] - K.esF[3]; K.esF[4] = q[2] - K.esF[4]; K.esF[5] = e.cartX - K.esF[5]; K.esF[6] = e.cartZ - K.esF[6]; }   /* the moves while held */
             if (P4X(es, 110)) K.p4UseT = 3;
             if (P4X(es, 130)) {
-                lg("finesc: pulled with the grab: cart %.1f -> %.1f, grabbed now %d", K.esF[2], e.cartX, e.grabbed);
-                if (e.cartX - K.esF[2] < 4.0f) issue("finesc: the grabbed cart did not follow Bond back (%.1f -> %.1f)", K.esF[2], e.cartX);
+                f32 bdx = K.esF[3], bdz = K.esF[4], cdx = K.esF[5], cdz = K.esF[6];
+                lg("finesc: pulled with the grab: Bond moved %.1f %.1f, the cart %.1f %.1f (now at x %.1f), grabbed now %d", bdx, bdz, cdx, cdz, e.cartX, e.grabbed);
+                if (bdx * bdx + bdz * bdz < 16.0f) issue("finesc: Bond did not move while holding the cart (%.1f %.1f)", bdx, bdz);
+                else if ((bdx - cdx) * (bdx - cdx) + (bdz - cdz) * (bdz - cdz) > 12.0f * 12.0f) issue("finesc: the grabbed cart did not follow Bond (Bond %.1f %.1f, cart %.1f %.1f)", bdx, bdz, cdx, cdz);
                 if (e.grabbed) issue("finesc: the second B did not let go of the cart");
                 K.sub = 41; K.t = 0; K.esStep = 0; K.esStepT = 0; (void)dt;
             }
