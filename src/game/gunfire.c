@@ -1,6 +1,7 @@
 #include <ultra64.h>
 #ifndef TARGET_N64
 extern s32 portPitonLaser(s32 item); /* v-piton: port_pitongun.c */
+extern s32 portPitonRefire(s32 hand, s32 item, s32 c88c, f32 t890, s32 held); /* GM-22 4x rate: port_pitongun.c */
 #endif
 #include "include/limits.h"
 #include <bondconstants.h>
@@ -3841,7 +3842,15 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
             case ITEM_TANKSHELLS:
             case ITEM_FLAREPISTOL:
             case ITEM_PITONGUN:
+#ifndef TARGET_N64
+            {
+                /* GM-22 (Rudi t944u): the Piton Gun refires inside the FIRE state while the trigger is
+                 * held, every PITON_REFIRE fields (4x the stock held cycle); 2 = wait in FIRE, 0 = stock */
+                s32 pitonRe = portPitonRefire(hand, var_s1, (s32) handptr->field_88C, handptr->field_890, handptr->weapon_hold_time);
+                if ((handptr->field_88C == 0) || (pitonRe == 1))
+#else
                 if (handptr->field_88C == 0)
+#endif
                 {
                     if ((getPlayerCount() == 1) || ((checkGamePaused() == 0) && (g_CurrentPlayer->mpmenuon == 0)))
                     {
@@ -3852,12 +3861,21 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
 
                     sub_GAME_7F05E808(hand);
                 }
+#ifndef TARGET_N64
+                else if (pitonRe == 2)
+                {
+                    /* held, the next round not due yet: stay in FIRE */
+                }
+#endif
                 else
                 {
                     handptr->weapon_action_state = GUN_ANIM_STATE_RECOIL1;
                     handptr->field_890 = 0;
                     handptr->field_88C = 0;
                 }
+#ifndef TARGET_N64
+            }
+#endif
                 break;
             case ITEM_SKORPION:
             case ITEM_AK47:

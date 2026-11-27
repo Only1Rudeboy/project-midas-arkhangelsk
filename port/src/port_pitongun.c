@@ -3,7 +3,8 @@
  * "Grapple Laser", made to feel like a stock weapon.
  *
  *  - stats: the watch laser's (damage, held fire, energy use) with the PP7's
- *    hand position and play; one-handed, no dual wield.
+ *    hand position and play; one-handed, no dual wield. Held fire 4x the
+ *    watch laser's rate (GM-22 t944u: 2400 instead of 600 RPM, portPitonRefire).
  *  - ammo: its own ammo type AMMO_PITON (the watch laser's charge stays
  *    separate), max 1000 = one full charge like the watch laser's 1000; a
  *    piton gun pickup or drop fills the charge to max. The HUD uses the
@@ -410,6 +411,32 @@ s32 portPitonImpactBlock(void)
 }
 
 /** arkcheck: bullet holes dropped from Piton Gun rounds / made by the player's other rounds; beams ended; Piton rounds */
+/*
+ * GM-22 (Rudi t944u): 4x the Piton Gun's fire rate (RPM).
+ * Stock held cycle (the watch laser's): FIRE (the round) -> RECOIL1 next field -> the held refire
+ * wait GUN_LASER_HELD_WAIT = 4 fields -> IDLE -> FIRE: one round every 6 fields at 60 Hz
+ * = 10 rounds/s = 600 RPM. That state machine cannot go below 2 fields, so the Piton Gun stays in
+ * FIRE while the trigger is held and refires every PITON_REFIRE fields of hand time (field_890,
+ * g_ClockTimer, so tick-rate independent): 1.5 fields = 40 rounds/s = 2400 RPM (rounds alternate
+ * 1 / 2 fields). Each round is a stock round (ammo, sound, hit, damage, beam); only the Piton Gun.
+ * Returns 1 = fire a round now, 2 = held but not due yet (stay in FIRE), 0 = stock (RECOIL1).
+ */
+#define PITON_STOCK_CYCLE 6.0f                       /* fields per round, stock held fire */
+#define PITON_RATE_X      4.0f                       /* Rudi: 4x RPM */
+#define PITON_REFIRE      (PITON_STOCK_CYCLE / PITON_RATE_X)
+s32 portPitonRefire(s32 hand, s32 item, s32 c88c, f32 t890, s32 held)
+{
+    static f32 next[2];
+    s32 h = hand & 1;
+    if (!portPitonLaser(item)) return 0;
+    if (c88c == 0) { next[h] = PITON_REFIRE; return 1; }   /* the stock first round of the press */
+    if (!held || g_CurrentPlayer == NULL || g_CurrentPlayer->hands[h].weapon_ammo_in_magazine <= 0) return 0;
+    if (t890 + 0.001f < next[h]) return 2;
+    next[h] += PITON_REFIRE;   /* a 2-field frame (below 60 fps) leaves a round owed: the next frame fires it (1 round per frame max) */
+    if (next[h] < t890 - 2.0f * PITON_REFIRE) next[h] = t890 + PITON_REFIRE;   /* a real hitch: no long catch-up run */
+    return 1;
+}
+
 void portPitonImpactStats(s32 *blocked, s32 *made, s32 *beamEnds, s32 *rounds, s32 *noHit)
 {
     if (rounds) *rounds = s_Rounds;

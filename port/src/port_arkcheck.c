@@ -123,7 +123,7 @@ static struct {
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T, p4RollB, p4RollBT, fpChecked, fpShot, p4HitHT;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
-    s32 finlaser, flV, flN, flT, flSub, flGap, flOn, flShots, flB0, flM0, flE0, flAmmo0, flBad, flCur, flWait, flSettle; f32 flView[6][7]; PropRecord *flDoor;   /* GM-22 GE_ARK_FINLASER: the Piton Gun's green beam, no bullet holes */
+    s32 finlaser, flV, flN, flT, flSub, flGap, flOn, flShots, flB0, flM0, flE0, flAmmo0, flBad, flCur, flWait, flSettle, flFld; f32 flView[6][7]; PropRecord *flDoor;   /* GM-22 GE_ARK_FINLASER: the Piton Gun's green beam, no bullet holes */
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
     s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
@@ -3767,11 +3767,12 @@ static void finlaserSpec(void)
         if (w == 40 && K.flCur == 3 && K.flDoor && K.flDoor->door) lg("finlaser: view metal: the door is %s", doorIsClosed(K.flDoor->door) ? "shut" : "OPEN");
         if (w == 40) {
             if (!flLoaded(ITEM_PITONGUN)) { issue("finlaser: view %s: the Piton Gun is not in hand (item %d)", kV[K.flCur], getCurrentPlayerWeaponId(GUNRIGHT)); }
-            K.flB0 = blk; K.flM0 = made; K.flE0 = g_NumImpactEntries; K.flGap = 0; K.flOn = -1; K.flShots = 0; K.flAmmo0 = rnd; K.flBad = -1;
+            K.flB0 = blk; K.flM0 = made; K.flE0 = g_NumImpactEntries; K.flGap = 0; K.flOn = -1; K.flShots = 0; K.flAmmo0 = rnd; K.flBad = -1; K.flFld = 0;
             g_PortTrainFire = 1; return;
         }
         if (w < 160) {   /* held 2 s */
             g_PortTrainFire = 1;
+            if (K.flBad >= 0 && g_ClockTimer > 0) K.flFld += g_ClockTimer;   /* fields since the first round (the rate) */
             if (K.flBad < 0 && rnd != K.flAmmo0) K.flBad = w;   /* the first round */
             if (flBeamOn()) { if (K.flOn < 0) K.flOn = w; } else if (K.flOn >= 0) K.flGap++;
             if (w == 100) {
@@ -3789,6 +3790,11 @@ static void finlaserSpec(void)
             g_PortTrainFire = 0;
             lg("finlaser: view %s: held 120 ticks: %d rounds (first at tick %d), first beam at tick %d, gap ticks %d, holes blocked %d, Piton holes made %d (ring head %d -> %d)",
                kV[K.flCur], rnd - K.flAmmo0, K.flBad - 40, K.flOn - 40, K.flGap, blk - K.flB0, made - K.flM0, K.flE0, g_NumImpactEntries);
+            {   /* GM-22 t944u: 4x RPM = a round every 1.5 fields = 40 rounds/s (stock 6 fields, 10/s) */
+                f32 rps = K.flFld > 0 ? (rnd - K.flAmmo0 - 1) * 60.0f / K.flFld : 0.0f;
+                lg("finlaser: view %s: rate %.1f rounds/s (%.0f RPM) over %d fields, expected 40 (2400 RPM, 4x stock 600)", kV[K.flCur], rps, rps * 60.0f, K.flFld);
+                if (rps < 36.0f || rps > 44.0f) issue("finlaser: view %s: Piton fire rate %.1f rounds/s, not 4x (40)", kV[K.flCur], rps);
+            }
             if (K.flOn < 0) issue("finlaser: view %s: no beam while the trigger was held", kV[K.flCur]);
             if (rnd == K.flAmmo0) issue("finlaser: view %s: no Piton Gun round fired", kV[K.flCur]);
             if (K.flOn >= 0 && K.flBad >= 0 && K.flOn - K.flBad > 1) issue("finlaser: view %s: the beam came %d ticks after the first round", kV[K.flCur], K.flOn - K.flBad);
