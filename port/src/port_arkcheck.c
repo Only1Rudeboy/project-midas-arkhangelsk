@@ -740,6 +740,16 @@ static void finish(const char *why)
         lg("bomb 5.8 (legacy path): armed %d active %d marker %d draws %d, gate %d, bomb case %d ammo %d", bi.armed, bi.active, bi.markerOn, bi.markerDraws, facend_bomb_place_gate(), bi.haveBomb, bi.ammo);
         if (bi.armed || bi.active || bi.markerOn || bi.markerDraws) issue("legacy finale: the 5.8 bomb event leaked in (armed %d active %d marker %d draws %d)", bi.armed, bi.active, bi.markerOn, bi.markerDraws);
     }
+    {   /* GM-21: the dyn gfx / vtx pools (dyn.c) - this stage's peak, the highest peak of any stage, no overflow */
+        extern void portDynPeak(s32 *gfxPeak, s32 *gfxCap, s32 *vtxPeak, s32 *vtxCap, s32 *allGfx, s32 *allVtx, s32 *overflows, s32 *nearFull, s32 *maxPct10);
+        s32 gp = 0, gc = 0, vp = 0, vc = 0, ag = 0, av = 0, ov = 0, nf = 0, mp = 0;
+        portDynPeak(&gp, &gc, &vp, &vc, &ag, &av, &ov, &nf, &mp);
+        lg("dyn pools: stage peak gfx %d / %d bytes (%.1f%%), vtx %d / %d bytes (%.1f%%); all stages peak gfx %d vtx %d bytes, max share %.1f%%, overflow frames %d, near-full frames %d",
+           gp, gc, gc > 0 ? gp * 100.0f / gc : 0.0f, vp, vc, vc > 0 ? vp * 100.0f / vc : 0.0f, ag, av, mp / 10.0f, ov, nf);
+        if (ov) issue("dyn pools: %d frame(s) overflowed the gfx / vtx pool", ov);
+        if (nf) issue("dyn pools: %d frame(s) above 87.5%% of the gfx / vtx pool", nf);
+        if (mp > 500) issue("dyn pools: a stage used %.1f%% of a dyn pool, want < 50%% (headroom)", mp / 10.0f);
+    }
     lg("done: %s - %d issue(s)", why, K.issues);
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
@@ -2183,9 +2193,14 @@ static void finp1Spec(void)
                 if (!q.sciByAlec) issue("finp1: the scientist was not shot by Alec");
                 if (facend_role_chrnum(FACEND_ROLE_SCIENTIST) >= 0) issue("finp1: the scientist role is still live");
                 if (q.beatLine) issue("finp1: the What-If line was shown in the normal leg");
-                if (q.labForced) lg("finp1: note: the lab shot needed the forced fallback");
+                if (q.labForced) issue("finp1: the lab shot needed the forced fallback (no round from the stand)");
+                /* GM-21 (t902u): the lab shot from the stand, quick, never a kneel */
+                lg("finp1: GM-21 lab shot: doorway -> scientist down %d ticks (%.2f s), standing rounds %d, forced %d, kneel ticks %d", q.reactTicks, q.reactTicks / (f32)TPS, q.standShots, q.labForced, q.kneelTicks);
+                if (q.kneelTicks) issue("finp1: Alec knelt for %d tick(s) in the lab beat, want the shot from the stand", q.kneelTicks);
+                if (q.reactTicks < 0 || q.reactTicks > FACEND_P1_SHOT_WAIT + 12) issue("finp1: the lab shot took %d ticks from the doorway, want <= %d", q.reactTicks, FACEND_P1_SHOT_WAIT + 12);
+                if (K.p1Mark[5] - K.p1Mark[4] > 5 * TPS) issue("finp1: ALEC_LAB_SCIENTIST took %.2f s, want <= 5 s (quick reaction)", (K.p1Mark[5] - K.p1Mark[4]) / (f32)TPS);
             } else {
-                if (!q.beatLine) issue("finp1: What-If: Alec's line was not shown");
+                if (!q.beatLine && !q.beatPending) issue("finp1: What-If: Alec's line was neither shown nor queued");
                 if (q.sciByAlec) issue("finp1: What-If: the scientist counted as Alec's");
                 if (K.p1Mark[5] - K.p1Mark[4] > 2 * TPS) issue("finp1: What-If: ALEC_LAB_SCIENTIST held %.1f s, want straight on", (K.p1Mark[5] - K.p1Mark[4]) / (f32)TPS);
             }
@@ -2201,6 +2216,11 @@ static void finp1Spec(void)
             if (q.alecWaitDist > 10.0f) issue("finp1: Alec %.1f auth from the wait spot", q.alecWaitDist);
             if (q.alecRoom != FACEND_ROOM(61)) issue("finp1: Alec waits in room %d, want room 61 (%d)", q.alecRoom, FACEND_ROOM(61));
             if (facend_role_chrnum(FACEND_ROLE_ALEC) < 0) issue("finp1: Alec role lost");
+            if (K.p1Leg == 0) {   /* GM-21: off straight from the stand after the shot */
+                lg("finp1: GM-21 run-off: %d ticks from the shot to the run, kneel ticks %d", q.runOffTicks, q.kneelTicks);
+                if (q.runOffTicks < 0 || q.runOffTicks > 10) issue("finp1: Alec took %d ticks to run off after the lab shot, want <= 10 (straight from the stand)", q.runOffTicks);
+                if (q.kneelTicks) issue("finp1: Alec knelt for %d tick(s) around the lab shot", q.kneelTicks);
+            }
             frPlan(1928.0f, -6612.0f, -512.0f);
             K.sub = 6; K.t = 0; return;
         }
@@ -2237,6 +2257,19 @@ static void finp1Spec(void)
             issue("finp1: Alec left the wait spot (%.1f auth)", q.alecWaitDist);
         }
         if (facend_phase() != FACEND_PHASE_WAIT_DECODER) issue("finp1: machine %s at the end, want WAIT_DECODER", facend_phase_name(facend_phase()));
+        {   /* GM-21 (t903u): "For England, James." then "For England, Alec." as Alec comes out of the shaft */
+            s32 gap = q.engAt[1] - q.engAt[0];
+            lg("finp1: GM-21 England: lines %d, Alec's at t %d, Bond's at t %d (gap %d ticks), on screen %d / %d ticks, What-If line shown %d queued %d",
+               q.engN, q.engAt[0], q.engAt[1], gap, q.engShown[0], q.engShown[1], q.beatLine, q.beatPending);
+            if (q.engN != 3) issue("finp1: the England exchange did not finish (%d of 2 lines + hold)", q.engN);
+            else {
+                if (q.engAt[0] <= 0 || gap < FACEND_P1_ENG_GAP - 5 || gap > FACEND_P1_ENG_GAP + 15) issue("finp1: England lines out of order / timing (Alec t %d, Bond t %d, gap %d, want %d)", q.engAt[0], q.engAt[1], gap, FACEND_P1_ENG_GAP);
+                if (q.engShown[0] < FACEND_P1_ENG_GAP - 10) issue("finp1: \"For England, James.\" was on screen only %d ticks (cut by another line?)", q.engShown[0]);
+                if (q.engShown[1] < 90) issue("finp1: \"For England, Alec.\" was on screen only %d ticks (cut by another line?)", q.engShown[1]);
+            }
+            if (K.p1Leg == 1 && (!q.beatLine || q.beatPending)) issue("finp1: What-If: \"You beat me to it\" not shown after the England exchange (shown %d, still queued %d)", q.beatLine, q.beatPending);
+            if (K.p1Leg == 0 && (q.beatLine || q.beatPending)) issue("finp1: the What-If line came up in the normal leg");
+        }
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
         if (K.p1Leg >= 1) { finish("finp1 ok"); return; }
         lg("finp1: leg 1 done (machine %s, roles %d, hatch %d), abort to the title", facend_phase_name(facend_phase()), facend_roles_held(), facend_hatch_state());
@@ -3340,6 +3373,15 @@ static void finp2Spec(void)
             lg("finp2: guards: g1 0x%x killer %d hits %d forced %d fall %d y %.1f -> %.1f at %.1f %.1f room %d | g2 0x%x killer %d hits %d forced %d fall %d y %.1f -> %.1f at %.1f %.1f room %d | line %d",
                (u32)r.g1Num, r.killer[0], r.hits[0], r.forced[0], r.fall[0], r.fallY0[0], r.fallY1[0], r.fallX1[0], r.fallZ1[0], r.fallRoom[0],
                (u32)r.g2Num, r.killer[1], r.hits[1], r.forced[1], r.fall[1], r.fallY0[1], r.fallY1[1], r.fallX1[1], r.fallZ1[1], r.fallRoom[1], r.line);
+            /* GM-21 (t904u): both room-65 guards fight Alec alone - never aim at / fire at / hit Bond (both legs) */
+            lg("finp2: GM-21 targets: g1 aim Alec %d / Bond %d ticks, fire ticks Alec %d / Bond %d, Bond hit rolls %d | g2 aim Alec %d / Bond %d ticks, fire ticks Alec %d / Bond %d, Bond hit rolls %d",
+               r.aimAlec[0], r.aimBond[0], r.firedAlec[0], r.firedBond[0], r.bondHitsBlocked[0], r.aimAlec[1], r.aimBond[1], r.firedAlec[1], r.firedBond[1], r.bondHitsBlocked[1]);
+            for (i = 0; i < 2; i++) {
+                if (r.aimBond[i]) issue("finp2: room-65 guard %d aimed at Bond for %d tick(s), want Alec only", i + 1, r.aimBond[i]);
+                if (r.firedBond[i]) issue("finp2: room-65 guard %d fired %d tick(s) not at Alec (Bond)", i + 1, r.firedBond[i]);
+                if (r.bondHitsBlocked[i]) issue("finp2: room-65 guard %d rolled %d hit(s) on Bond", i + 1, r.bondHitsBlocked[i]);
+            }
+            if (K.p2Leg != 1 && r.aimAlec[0] + r.aimAlec[1] == 0) issue("finp2: neither room-65 guard ever aimed at Alec");
             if (K.p2Leg != 1) {
                 if (r.killer[0] != 1 || r.killer[1] != 1) issue("finp2: killers %d %d, want Alec (1) for both", r.killer[0], r.killer[1]);
                 if (r.hits[0] != FACEND_R65_HITS_G1 || r.hits[1] != FACEND_R65_HITS_G2) issue("finp2: Alec hits %d / %d, want %d / %d", r.hits[0], r.hits[1], FACEND_R65_HITS_G1, FACEND_R65_HITS_G2);

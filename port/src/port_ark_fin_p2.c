@@ -109,20 +109,13 @@ extern s32 portArkFacendIsDecoderDoor(ObjectRecord *o);
 
 #define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
 static const u8 kP2Sleep[] = { label(0x00) ai_sleep goto_first(0x00) ai_list_end };
-/* kneel fire: Bond, then Alec (port_ark_facend.c kAiFight; kneel fire is the command that really fires) */
+/* kneel fire at Alec only (port_ark_facend.c kAiFight; kneel fire is the command that really fires). GM-21 (Rudi
+ * t904u): the two room-65 guards fight Alec alone - never Bond, not even when Bond walks up to them or shoots them. */
 static const u8 kP2Fight[] = {
     label(0x00)
-    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_BOND), 0, 0x02)
-    label(0x01)
     guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_CHR), FE_T(P2_ALEC_CHR), 0x03)
     ai_sleep
     goto_first(0x00)
-    label(0x02)
-    ai_sleep
-    if_guard_is_firing(0x12)
-    goto_first(0x01)
-    label(0x12)
-    goto_first(0x02)
     label(0x03)
     ai_sleep
     if_guard_is_firing(0x13)
@@ -141,6 +134,7 @@ typedef struct P2Guard {
     s32 blind, woke, out, arrived, outT, assist;
     s32 hits, forced, lastHitT, lastBy, killer, dead, boosted; f32 realMax;
     s32 rounds, spare;   /* GM-18: Alec's real rounds at him; 1 = his one round killed him, the stock hit is skipped */
+    s32 aimBond, aimAlec, firedBond, firedAlec, bondHitsBlocked, retarget;   /* GM-21: ticks aiming at / rounds at Bond vs Alec */
     s32 fall, fallT, animSet; f32 x0, y0, z0, x1, y1, z1, yPeak;
     FacendClip clip; s32 gunDrop;   /* GM-9: the box-authored fall clip drives him (port_ark_fin_clip.c) */
 } P2Guard;
@@ -362,10 +356,10 @@ static void wake(s32 i, const char *why)
     if (!g->blind) return;
     restoreSight(i, why);
     g->woke = 1;
-    if (c && !gDying(c) && g->ai0) {
-        c->ailist = g->ai0; c->aioffset = 0; c->sleep = 0;
-        c->chrflags &= ~CHRFLAG_00040000; c->chrflags |= (g->flags0 & CHRFLAG_00040000);
+    if (c && !gDying(c)) {   /* GM-21: not the stock list (it hunts Bond) - the Alec-only fight list, on his spot */
+        setAi(c, kP2Fight);
         c->alertness = 255;
+        printf(P2 ": room-65 guard %d (chr 0x%x) awake (%s): fights Alec only, never Bond\n", i + 1, (u32)(u16)g->num, why);
     }
 }
 static void boost(s32 i)
@@ -641,6 +635,22 @@ void facend_p2_tick_any(s32 dt)
         if (!c && !g->dead) { g->dead = 1; g->killer = g->lastBy ? g->lastBy : 3; printf(P2 ": room-65 guard %d gone (slot reused / removed)\n", i + 1); }
         if (g->fall == 1) g->fallT += dt;
         if (c && !g->dead && g->boosted) unboost(i, 1);
+        if (c && !g->dead && !gDying(c)) {   /* GM-21: who he aims at, every tick; a Bond target is taken off him at once */
+            s32 atBond = 0, atAlec = 0;
+            if (c->actiontype == ACT_ATTACK) {
+                if (c->act_attack.attacktype & TARGET_BOND) atBond = 1;
+                else if ((c->act_attack.attacktype & TARGET_CHR) && (s32)(u16)c->act_attack.entityid == P2_ALEC_CHR) atAlec = 1;
+            } else if (c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL) atBond = 1;   /* the stock walk / roll attacks only go at Bond */
+            if (atAlec) g->aimAlec += dt;
+            if (atBond) {
+                ChrRecord *al = alecC();
+                if (!g->aimBond) printf(P2 ": WARNING: room-65 guard %d (chr 0x%x) turned on Bond (act %d, phase %s) - back onto Alec\n", i + 1, (u32)(u16)g->num, c->actiontype, facend_phase_name(ph));
+                g->aimBond += dt; g->retarget++;
+                chrStopFiring(c);
+                if (ph >= FACEND_PHASE_BALCONY_AMBUSH && g->arrived && facend_chr_live(al)) { setAi(c, kP2Fight); actor_kneel_aim_at_actor(c, TARGET_CHR, (s32)al->chrnum); }
+                else standStill(c);
+            }
+        }
         if (g->blind && c && !g->dead && ph < FACEND_PHASE_BALCONY_AMBUSH) {   /* the nearsighted watch */
             f32 gx, gy, gz, bx, by, bz, d;
             authOf(c, &gx, &gy, &gz); bondAuthP(&bx, &by, &bz);
@@ -1118,6 +1128,27 @@ void facend_p2_tick_ambush(s32 dt)
     }
 }
 
+/* GM-21: chrlvFireWeaponRelated (via portArkFacendNoteFired) - a round of a room-65 guard, at whom */
+void facend_p2_guard_fired(ChrRecord *c)
+{
+    s32 i;
+    if (!P.armed || (i = guardIdx(c)) < 0) return;
+    if (c->actiontype == ACT_ATTACK && (c->act_attack.attacktype & TARGET_CHR) && (s32)(u16)c->act_attack.entityid == P2_ALEC_CHR) P.g[i].firedAlec++;
+    else {
+        if (!P.g[i].firedBond) printf(P2 ": WARNING: room-65 guard %d fired at Bond / not at Alec (act %d type 0x%x id 0x%x)\n", i + 1, c->actiontype,
+                                       c->actiontype == ACT_ATTACK ? (u32)c->act_attack.attacktype : 0u, c->actiontype == ACT_ATTACK ? (u32)c->act_attack.entityid : 0u);
+        P.g[i].firedBond++;
+    }
+}
+/* GM-21: chraction.c, the hit roll of a guard's round on Bond - a room-65 guard never hits Bond */
+s32 facend_p2_spares_bond(ChrRecord *shooter)
+{
+    s32 i;
+    if (!P.armed || (i = guardIdx(shooter)) < 0) return 0;
+    if (!P.g[i].bondHitsBlocked++) printf(P2 ": room-65 guard %d: a hit roll on Bond blocked (he fights Alec only)\n", i + 1);
+    return 1;
+}
+
 /* ------------------------------------------------------------------ info */
 void facend_p2_info(FacendP2Info *o)
 {
@@ -1142,6 +1173,7 @@ void facend_p2_info(FacendP2Info *o)
     o->decApplied = P.decApplied; o->decAppliedT = P.decAppliedT; o->talkN = P.talkN;
     for (i = 0; i < FACEND_P2_TALK_N; i++) o->talkAt[i] = P.talkAt[i];
     for (i = 0; i < 2; i++) { o->rounds[i] = P.g[i].rounds; o->killOrder[i] = P.killOrder[i]; o->killT[i] = P.killT[i]; }
+    for (i = 0; i < 2; i++) { o->aimBond[i] = P.g[i].aimBond; o->aimAlec[i] = P.g[i].aimAlec; o->firedBond[i] = P.g[i].firedBond; o->firedAlec[i] = P.g[i].firedAlec; o->bondHitsBlocked[i] = P.g[i].bondHitsBlocked; }
     o->alecRounds = P.alecRounds; o->extraRounds = P.extraRounds; o->strayRounds = P.strayRounds; o->killN = P.killN;
     o->coverT = P.coverT; o->prestaged = P.prestaged; o->kill2GT = P.kill2GT; o->coverGT = P.coverGT;
     o->fateTick = P.fateTick; o->plugTick = P.plugTick; o->settle = P.settle; o->talkWaitShut = P.doorShutT; o->spotErr = P.spotErr; o->faceErr = P.faceErr;

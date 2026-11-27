@@ -17,6 +17,13 @@ struct ChrRecord;
 
 /* Alec's English lines (runtime subtitles, not a text bank) */
 #define FACEND_LINE_BEAT_ME   "Trevelyan: You beat me to it, James.\n"
+#define FACEND_LINE_ENGLAND_A "Trevelyan: For England, James.\n"   /* GM-21 (t903u): out of the shaft */
+#define FACEND_LINE_ENGLAND_B "Bond: For England, Alec.\n"
+#define FACEND_P1_ENG_GAP     110   /* ticks: Alec's line -> Bond's answer */
+#define FACEND_P1_ENG_HOLD    150   /* ticks Bond's answer stays before a waiting What-If line */
+#define FACEND_P1_SHOT_WAIT   48    /* ticks in the doorway before an unfired lab shot is forced (was 5 s) */
+#define FACEND_P1_FIRE_SPEED  0.75f /* the standing one-handed fire clip (stock 0.5): he is quick on the trigger */
+#define FACEND_P1_FIRE_LEAD   8.0f  /* clip frames before its shoot frame he comes in at (gun already up from the run) */
 
 void facend_p1_reset(void);
 void facend_p1_arm(void);                 /* ark_finale (HATCH_APPROACH entered) */
@@ -34,6 +41,8 @@ typedef struct FacendP1Info {
     s32 armed, guardsCleared, alecStage, climbing, climbDone, climbTicks;
     s32 sciBound, sciDead, sciByAlec, sciByOther, beatLine, labAssist, labForced, doorOpened;
     s32 waitReached, waitTicks, handedBack, alecRoom;
+    s32 kneelTicks, standShots, reactTicks, runOffTicks;   /* GM-21: the lab shot from the stand */
+    s32 engN, engAt[2], beatPending, engShown[2];          /* GM-21: "For England" (global timer of each line, ticks each was on screen) */
     f32 alecX, alecY, alecZ, waitX, waitZ, alecWaitDist;
 } FacendP1Info;
 void facend_p1_info(FacendP1Info *o);

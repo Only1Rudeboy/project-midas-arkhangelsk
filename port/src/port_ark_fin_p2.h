@@ -106,8 +106,12 @@ typedef struct FacendP2Info {
     s32 killOrder[2], killN, killT[2];          /* guard index of the 1st / 2nd kill, ambush tick of each guard's death */
     s32 coverT, prestaged;                      /* ambush tick Alec first reached cover; glass squad pre-staged at the plug */
     s32 kill2GT, coverGT;                       /* g_GlobalTimer of the second kill / the first cover (the P3 timing) */
+    /* GM-21 (t904u): the room-65 guards fight Alec only */
+    s32 aimBond[2], aimAlec[2], firedBond[2], firedAlec[2], bondHitsBlocked[2];   /* ticks aiming at Bond / Alec, rounds at each, hit rolls on Bond blocked */
 } FacendP2Info;
 void facend_p2_info(FacendP2Info *o);
+void facend_p2_guard_fired(struct ChrRecord *c);      /* GM-21: a room-65 guard's round (chrlvFireWeaponRelated) */
+s32  facend_p2_spares_bond(struct ChrRecord *shooter); /* GM-21: 1 = a room-65 guard - his hit roll on Bond never lands */
 const char *facend_p2_stage_name(s32 st);
 s32  facend_p2_test_bond_kills(s32 i);            /* What-If test: guard i dies to a player-attributed hit */
 struct ChrRecord *facend_p2_guard(s32 i);

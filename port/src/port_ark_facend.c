@@ -881,6 +881,7 @@ void portArkFacendNoteFired(ChrRecord *c)
 {
     s32 i;
     if (!c) return;
+    { extern void facend_p2_guard_fired(ChrRecord *g); facend_p2_guard_fired(c); }   /* GM-21: the room-65 guards' rounds, at whom */
     for (i = 0; i < 2; i++) {
         if (S.gal[i] != c || S.galFired[i]) continue;
         S.galFired[i] = 1;

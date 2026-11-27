@@ -111,20 +111,54 @@ s32 facend_decals_oldest_age(void)
     return 0;
 }
 
+/* GM-21: the stock renderer re-selects the texture whenever impact_type changes from one hole to the next and the
+ * matrix whenever the model node changes - with hundreds of mixed holes on a pane that was ~6 extra GBI commands per
+ * hole (the 015f378 crash frame: 750 stored holes = ~70 KB of the 140 KB gfx pool). The holes are drawn grouped by
+ * (impact_type, model node) instead: the other groups are hidden (room -1) for the call and restored after, so the
+ * stored vertices never move or change (the display list points into s_store). Chunks without a hole of the group
+ * on this pane are skipped. Same holes, same order inside a group, same pass split. */
+static s16 s_roomSave[FACEND_DECAL_MAX];
+static s32 s_draws, s_groupsMax;
 Gfx *portArkFinDecalsDraw(Gfx *gdl, PropRecord *prop, s32 pass)
 {
     struct BulletImpact *saved;
     u8 state;
-    s32 c, chunks;
+    s32 c, i, g, chunks, nKey = 0;
+    s32 key[16];
     if (!D.n || !prop || !prop->obj || watched(prop) < 0 || paneGone(prop)) return gdl;
+    for (i = 0; i < D.n; i++) {   /* the groups present on this pane */
+        s32 k, kk;
+        if (s_store[i].prop != prop || s_store[i].room < 0) continue;
+        kk = ((s32)(u16)s_store[i].impact_type << 8) | (u8)s_store[i].model_render_pos_index;
+        for (k = 0; k < nKey && key[k] != kk; k++) {}
+        if (k == nKey) { if (nKey < 16) key[nKey++] = kk; else { nKey = 0; break; } }   /* > 16 groups: plain stock order */
+    }
     saved = g_BulletImpactBuffer;
     state = prop->obj->state;   /* the renderer clears the pass bit when a chunk has nothing: keep the stock state */
     chunks = (D.n + CHUNK - 1) / CHUNK;
-    for (c = 0; c < chunks; c++) {
-        g_BulletImpactBuffer = &s_store[c * CHUNK];
-        gdl = explosionRenderBulletImpactOnProp(gdl, prop, pass);
+    if (nKey == 0) {
+        for (c = 0; c < chunks; c++) { g_BulletImpactBuffer = &s_store[c * CHUNK]; gdl = explosionRenderBulletImpactOnProp(gdl, prop, pass); }
+    } else {
+        if (nKey > s_groupsMax) s_groupsMax = nKey;
+        for (i = 0; i < D.n; i++) s_roomSave[i] = s_store[i].room;
+        for (g = 0; g < nKey; g++) {
+            for (c = 0; c < chunks; c++) {
+                s32 any = 0, e = (c + 1) * CHUNK < D.n ? (c + 1) * CHUNK : D.n;
+                for (i = c * CHUNK; i < e; i++) {
+                    s32 kk = ((s32)(u16)s_store[i].impact_type << 8) | (u8)s_store[i].model_render_pos_index;
+                    s32 on = s_roomSave[i] >= 0 && s_store[i].prop == prop && kk == key[g];
+                    s_store[i].room = on ? s_roomSave[i] : -1;
+                    any |= on;
+                }
+                if (!any) continue;
+                g_BulletImpactBuffer = &s_store[c * CHUNK];
+                gdl = explosionRenderBulletImpactOnProp(gdl, prop, pass);
+            }
+        }
+        for (i = 0; i < D.n; i++) s_store[i].room = s_roomSave[i];
     }
     g_BulletImpactBuffer = saved;
     prop->obj->state = state;
+    if ((s_draws++ % 600) == 0 && D.n >= CHUNK) printf(DC ": draw: %d stored hole(s), %d group(s) on pane %p (pass %d)\n", facend_decals_count(prop), nKey, (void *)prop, pass);
     return gdl;
 }

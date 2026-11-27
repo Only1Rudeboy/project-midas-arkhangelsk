@@ -41,6 +41,15 @@ s32 D_800482E0 = 0;
 s32 g_GfxSizesByPlayerCount[] = {0x10000, 0x18000, 0x20000, 0x28000};
 s32 g_VtxSizesByPlayerCount[] = {0x10000, 0x18000, 0x20000, 0x28000};
 
+#ifndef TARGET_N64
+#define PORT_DYN_MUL      8
+#define PORT_DYN_MIN_GFX  (1024 * 1024)   /* bytes per frame half */
+#define PORT_DYN_MIN_VTX  (1024 * 1024)
+static s32 s_dynPeakGfx, s_dynPeakVtx, s_dynOverflows, s_dynNearFull, s_dynLogGfx;   /* this stage */
+static s32 s_dynMaxPct10;   /* the highest gfx / vtx use of any stage so far, in 0.1 % of its pool */
+static s32 s_dynAllGfx, s_dynAllVtx, s_dynAllOverflows, s_dynAllNearFull;   /* every stage since start-up */
+#endif
+
 char membars_string1[] = ">>>>>>>>>>>>>>>>>>>>>>>>>";
 char membars_string2[] = "=========================";
 char membars_string3[] = "-------------------------";
@@ -50,6 +59,14 @@ void dynInit(void) {
 }
 
 void dynInitMemory(void) {
+#ifndef TARGET_N64
+    {   /* GM-21: start from the stock sizes on every stage - the PC scale-up below must not compound when a stage
+         * has no -mgfx / -mvtx token (the old in-place *2 doubled again on each such load) */
+        static const s32 kGfx0[4] = {0x10000, 0x18000, 0x20000, 0x28000}, kVtx0[4] = {0x10000, 0x18000, 0x20000, 0x28000};
+        s32 i;
+        for (i = 0; i < 4; i++) { g_GfxSizesByPlayerCount[i] = kGfx0[i]; g_VtxSizesByPlayerCount[i] = kVtx0[i]; }
+    }
+#endif
     if (tokenFind(1, "-mgfx")) {
         g_GfxSizesByPlayerCount[getPlayerCount() - 1] = strtol(tokenFind(1, "-mgfx"), NULL, 0) * 1024;
     }
@@ -58,9 +75,25 @@ void dynInitMemory(void) {
     }
 
 #ifndef TARGET_N64
-    // Double graphics buffers size on PC to avoid graphics corruption bugs
-    g_GfxSizesByPlayerCount[getPlayerCount() - 1] *= 2;
-    g_VtxSizesByPlayerCount[getPlayerCount() - 1] *= 2;
+    /* PC: the N64 sizes (-mgfx / -mvtx in KB, Facility 70 / 50) were the console's RAM budget. The port draws far
+     * more per frame (runtime finale geometry, decals, the glass volley, the console), and both pools are unchecked
+     * bump allocators - GM-21: the bottling-room glass volley ran a 1P Facility frame 32 bytes past the old 140 KB
+     * gfx pool (crash 27.11.2026 06:39, "Unknown GBI opcode 0x30" = vertex data parsed as GBI). The memp arena is
+     * 64 MB on PC, so each pool gets 8x its stage size, at least PORT_DYN_MIN_GFX / PORT_DYN_MIN_VTX per frame. */
+    {
+        s32 *g = &g_GfxSizesByPlayerCount[getPlayerCount() - 1], *v = &g_VtxSizesByPlayerCount[getPlayerCount() - 1];
+        *g = ALIGN16_a(*g * PORT_DYN_MUL); if (*g < PORT_DYN_MIN_GFX) *g = PORT_DYN_MIN_GFX;
+        *v = ALIGN16_a(*v * PORT_DYN_MUL); if (*v < PORT_DYN_MIN_VTX) *v = PORT_DYN_MIN_VTX;
+        if (s_dynPeakGfx || s_dynPeakVtx) {
+            fprintf(stderr, "ge: dyn: last stage peak gfx %d vtx %d bytes, %d overflow / %d near-full frame(s)\n",
+                    s_dynPeakGfx, s_dynPeakVtx, s_dynOverflows, s_dynNearFull);
+        }
+        s_dynPeakGfx = s_dynPeakVtx = 0; s_dynOverflows = s_dynNearFull = 0; s_dynLogGfx = 0;   /* per stage */
+        fprintf(stderr, "ge: dyn: pools gfx %d KB vtx %d KB per frame half (players %d, stage tokens mgfx %ld mvtx %ld KB)\n",
+                *g / 1024, *v / 1024, getPlayerCount(), tokenFind(1, "-mgfx") ? strtol(tokenFind(1, "-mgfx"), NULL, 0) : -1L,
+                tokenFind(1, "-mvtx") ? strtol(tokenFind(1, "-mvtx"), NULL, 0) : -1L);
+        fflush(stderr);
+    }
 #endif
 
     g_GfxBuffers[0] = mempAllocBytesInBank(g_GfxSizesByPlayerCount[getPlayerCount() - 1] * 2, MEMPOOL_STAGE);
@@ -184,18 +217,17 @@ void dynCalculateMembarLength(const char* arg0, f32 arg1, f32 arg2)
 }
 
 #ifndef TARGET_N64
-/* GE_ROOM_AUDIT: frame-end check of gfx/vtx pool usage, called from boss.c
- * with the master display list's end pointer BEFORE dynSwapBuffers. Both pools
- * are unchecked bump allocators that grow with the visible-room set, so an
- * overflow silently corrupts whatever memp allocated next. */
+/* Frame-end check of gfx/vtx pool usage, called from boss.c with the master display list's end pointer BEFORE
+ * dynSwapBuffers. Both pools are unchecked bump allocators, so an overflow silently corrupts whatever memp
+ * allocated next. GM-21: the peak is tracked on every frame (cheap) and an overflow / near-full frame is always
+ * logged (rate-limited); the 60-frame usage line stays GE_ROOM_AUDIT only. portDynPeak() feeds the arkcheck. */
 void portDynAuditFrameEnd(Gfx *gdlEnd)
 {
     extern s32 portRoomAuditEnabled(void);
-    static s32 gfxHigh, vtxHigh;
     static u32 frames;
-    s32 cap, used, vcap, vused;
+    s32 cap, used, vcap, vused, pct;
 
-    if (!portRoomAuditEnabled() || g_GfxBuffers[0] == NULL) {
+    if (g_GfxBuffers[0] == NULL) {
         return;
     }
 
@@ -205,29 +237,70 @@ void portDynAuditFrameEnd(Gfx *gdlEnd)
     vused = g_GfxMemPos - g_VtxBuffers[g_GfxActiveBufferIndex];
 
     frames++;
-    if (used > gfxHigh) {
-        gfxHigh = used;
+    if (used > s_dynPeakGfx) {
+        if (used >= 0x10000 && used >= s_dynLogGfx + 0x2000) {   /* GM-21: where a stage's big frames come from (each new 8 KB step of the peak) */
+            s_dynLogGfx = used;
+            fprintf(stderr, "ge: dyn: new gfx peak %d bytes (vtx %d) at frame %u\n", used, vused, frames);
+            fflush(stderr);
+        }
+        s_dynPeakGfx = used;
     }
-    if (vused > vtxHigh) {
-        vtxHigh = vused;
+    if (vused > s_dynPeakVtx) {
+        s_dynPeakVtx = vused;
     }
+    if (used > s_dynAllGfx) s_dynAllGfx = used;
+    if (vused > s_dynAllVtx) s_dynAllVtx = vused;
+    pct = (s32)(((s64)used * 1000) / (cap > 0 ? cap : 1));
+    if (pct > s_dynMaxPct10) s_dynMaxPct10 = pct;
+    pct = (s32)(((s64)vused * 1000) / (vcap > 0 ? vcap : 1));
+    if (pct > s_dynMaxPct10) s_dynMaxPct10 = pct;
 
     if (used > cap || vused > vcap) {
-        fprintf(stderr,
-                "roomaudit: *** DYN POOL OVERFLOW gfx=%d/%d vtx=%d/%d f=%u - frame data spilled into the neighbouring allocation\n",
-                used, cap, vused, vcap, frames);
-        fflush(stderr);
-    } else if (used > cap - 0x400 || vused > vcap - 0x400) {
-        fprintf(stderr, "roomaudit: *** DYN POOL NEAR-FULL gfx=%d/%d vtx=%d/%d f=%u\n",
-                used, cap, vused, vcap, frames);
-        fflush(stderr);
+        s_dynAllOverflows++;
+        if (s_dynOverflows++ < 20) {
+            fprintf(stderr,
+                    "ge: dyn: *** DYN POOL OVERFLOW gfx=%d/%d vtx=%d/%d f=%u - frame data spilled into the neighbouring allocation\n",
+                    used, cap, vused, vcap, frames);
+            fflush(stderr);
+        }
+    } else if (used > cap - cap / 8 || vused > vcap - vcap / 8) {
+        s_dynAllNearFull++;
+        if (s_dynNearFull++ < 20) {
+            fprintf(stderr, "ge: dyn: *** DYN POOL NEAR-FULL (> 87.5%%) gfx=%d/%d vtx=%d/%d f=%u\n",
+                    used, cap, vused, vcap, frames);
+            fflush(stderr);
+        }
     }
 
-    if ((frames % 60u) == 0u) {
+    if (portRoomAuditEnabled() && (frames % 60u) == 0u) {
         fprintf(stderr, "roomaudit: dyn usage gfx=%d/%d (hi %d) vtx=%d/%d (hi %d)\n",
-                used, cap, gfxHigh, vused, vcap, vtxHigh);
+                used, cap, s_dynPeakGfx, vused, vcap, s_dynPeakVtx);
         fflush(stderr);
     }
+}
+
+/* GM-21: this stage's peak use and pool sizes (bytes per frame half); since start-up: the highest peaks of any
+ * stage, the overflow / near-full frame counts, and the highest use of any stage in 0.1 % of its pool */
+void portDynPeak(s32 *gfxPeak, s32 *gfxCap, s32 *vtxPeak, s32 *vtxCap, s32 *allGfx, s32 *allVtx, s32 *overflows, s32 *nearFull, s32 *maxPct10)
+{
+    s32 pc = getPlayerCount();
+    if (pc < 1 || pc > 4) pc = 1;
+    if (gfxPeak) *gfxPeak = s_dynPeakGfx;
+    if (vtxPeak) *vtxPeak = s_dynPeakVtx;
+    if (gfxCap) *gfxCap = g_GfxSizesByPlayerCount[pc - 1];
+    if (vtxCap) *vtxCap = g_VtxSizesByPlayerCount[pc - 1];
+    if (allGfx) *allGfx = s_dynAllGfx;
+    if (allVtx) *allVtx = s_dynAllVtx;
+    if (overflows) *overflows = s_dynAllOverflows;
+    if (nearFull) *nearFull = s_dynAllNearFull;
+    if (maxPct10) *maxPct10 = s_dynMaxPct10;
+}
+
+/* GM-21: free bytes left in this frame's gfx / vtx halves - the runtime finale draws skip themselves below a margin */
+s32 portDynFreeBytes(Gfx *gdl, s32 *vtxFree)
+{
+    if (vtxFree) *vtxFree = (s32)(g_VtxBuffers[g_GfxActiveBufferIndex + 1] - g_GfxMemPos);
+    return (s32)((u8 *)g_GfxBuffers[g_GfxActiveBufferIndex + 1] - (u8 *)gdl);
 }
 #endif /* !TARGET_N64 */
 

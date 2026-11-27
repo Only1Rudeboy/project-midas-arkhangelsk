@@ -1446,7 +1446,10 @@ s32 g_PortArkQuads;
 Gfx *portArkWorldDraw(Gfx *gdl)
 {   /* v0.2: no ropes / cage any more (plain fall, plain drop) */
     extern Gfx *facend_bomb_draw(Gfx *gdl);
+    extern s32 portDynFreeBytes(Gfx *gdl, s32 *vtxFree);
+    s32 vf = 0;
     g_PortArkQuads = 0;
+    if (portDynFreeBytes(gdl, &vf) < 64 * 1024 || vf < 128 * 1024) return gdl;   /* GM-21: never into the last margin of the dyn pools */
     return facend_bomb_draw(gdl);   /* GM-19: the green bomb ghost on the rear-right tank */
 }
 

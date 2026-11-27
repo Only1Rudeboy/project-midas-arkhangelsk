@@ -242,6 +242,16 @@ Gfx *portArkRoomPreDraw(Gfx *gdl, s32 room)
     f32 o[3], k, mf[4][4];
     s32 i, j, mat;
     Mtx *m;
+    {   /* GM-21: the runtime finale geometry never draws into the last 64 KB gfx / 128 KB vtx of a frame (the dyn
+         * pools are unchecked bump allocators - an overrun put vertex data into the display list, crash 015f378) */
+        extern s32 portDynFreeBytes(Gfx *gdl, s32 *vtxFree);
+        static s32 skipLog;
+        s32 vf = 0, gf = portDynFreeBytes(gdl, &vf);
+        if (gf < 64 * 1024 || vf < 128 * 1024) {
+            if (skipLog++ < 10) printf(FH ": WARNING: room %d pre-draw skipped, dyn pool low (gfx %d / vtx %d bytes free)\n", room, gf, vf);
+            return gdl;
+        }
+    }
     gdl = facend_p4geo_draw(gdl, room);   /* package 4: the belt connection, the shutter, the door slab (rooms 66 / 67 / 68) */
     { extern Gfx *facend_esc_draw(Gfx *gdl, s32 room); gdl = facend_esc_draw(gdl, room); }   /* GM-20: the gas-tank cart, the conveyor panel */
     if (!H.armed || room != FACEND_ROOM_HATCH || !findFloor()) return gdl;

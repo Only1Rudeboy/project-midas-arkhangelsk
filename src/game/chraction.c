@@ -6757,7 +6757,9 @@ void chrlvUpdateShotbondsum(ChrRecord *self, s32 *arg1, s32 *arg2, ITEM_IDS item
 #ifndef TARGET_N64
             {   /* GM-20 Facility finale: the gas-tank cart between this guard and Bond stops the round (port_ark_fin_esc.c) */
                 extern s32 facend_esc_cover_blocks(ChrRecord *shooter);
+                extern s32 facend_p2_spares_bond(ChrRecord *shooter);
                 if (getPlayerCount() == 1 && facend_esc_cover_blocks(self)) t2 = -1.0f;
+                if (getPlayerCount() == 1 && facend_p2_spares_bond(self)) t2 = -1.0f;   /* GM-21: the room-65 guards fight Alec only */
             }
             if (t2 >= 0.0f)
 #endif

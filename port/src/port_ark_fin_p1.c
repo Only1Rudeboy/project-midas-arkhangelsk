@@ -6,10 +6,13 @@
  *     pads 283 / 292) are cleared - the film corridor is empty. The hatch is drawn closed.
  *   Alec waits in the shaft from ark_finale on (clip frame 0 held). Bond reaches room 60: the lid lifts and slides aside onto the next tile (stays open); Alec climbs out
  *     with FACEND_ALEC_CLIMB_ANIM (his ground held at the clip's origin under the floor), then gets his PP7.
- *   ALEC_LAB_SCIENTIST: Alec runs to door 61/62, opens it, steps into the doorway and fires at the scientist
- *     (kneel fire at TARGET_CHR; his first round there is lethal). What-If: the scientist already dead (Bond) ->
+ *   ALEC_LAB_SCIENTIST: Alec runs to door 61/62 (it opens ahead of him), runs into the doorway and fires at the
+ *     scientist from his feet (GM-21, Rudi t902u: standing fire, never a kneel; his first round is lethal, no round in
+ *     FACEND_P1_SHOT_WAIT ticks = forced), then runs on straight from the stand. What-If: the scientist already dead (Bond) ->
  *     "You beat me to it, James." and straight on. Every step has a timeout with a logged assist, so he never
  *     stalls on a door or corner.
+ *   GM-21 (Rudi t903u): out of the shaft, the film exchange "For England, James." / "For England, Alec." on the top
+ *     HUD line; the What-If line "You beat me to it" waits for it.
  *   WAIT_DECODER: Alec runs back to the decoder door 61/68 and waits beside it facing Bond. When the decoder door
  *     opens, package 2 (port_ark_fin_p2.c) takes him in (FINALE_SPEC 2.1). */
 #include <stdio.h>
@@ -33,6 +36,7 @@ extern float fabsf(float);
 #include "game/stan.h"
 #include "game/loadobjectmodel.h"
 #include "game/model.h"
+#include "game/initanitable.h"
 #include "port_animext.h"
 #include "port_animloop.h"
 #include "port_ark_facend.h"
@@ -70,26 +74,10 @@ extern f32 portArkFacendDoorOpenPos(void);
 #define P1_WAIT_X         1888.0f              /* beside the decoder door 61/68 (centre 1910.2 -569.6), off Bond's spot */
 #define P1_WAIT_Z         (-551.0f)
 
-/* Kneel fire at the scientist (chrnum patched in at bytes 3-4). Kneel fire is the command that actually calls
- * chrlvFireWeaponRelated (see port_ark_facend.c kAiFight). */
 #define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
 static const u8 kP1Sleep[] = { label(0x00) ai_sleep goto_first(0x00) ai_list_end };
-static const u8 kP1FireSciT[] = {
-    label(0x00)
-    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_CHR), FE_T(0x0000), 0x02)
-    label(0x01)
-    ai_sleep
-    goto_first(0x00)
-    label(0x02)
-    ai_sleep
-    if_guard_is_firing(0x12)
-    goto_first(0x01)
-    label(0x12)
-    goto_first(0x02)
-    ai_list_end
-};
-static u8 s_aiFire[sizeof kP1FireSciT];
-typedef char p1_fire_layout_check[(sizeof kP1FireSciT > 8) ? 1 : -1];
+extern bool actor_aim_at_actor(ChrRecord *self, s32 attack_type, s32 b);   /* chraction.c: the standing attack */
+extern struct weapon_firing_animation_table pistol_firing_animation_group1[];
 
 enum { AL_NONE, AL_PARKED, AL_CLIMB, AL_OUT, AL_RUN_DOOR, AL_OPEN_DOOR, AL_STEP_IN, AL_SHOOT, AL_RUN_WAIT, AL_WAIT, AL_HANDED };
 static const char *const kStage[] = { "none", "parked", "climb", "out", "run_door", "open_door", "step_in", "shoot", "run_wait", "wait", "handed_back" };
@@ -100,6 +88,8 @@ static struct {
     s32 climbing, climbDone, climbTicks, climbDur, climbPlaced, climbRepins, held, heldTicks, heldRepins; f32 climbGround, climbFloor;   /* world */
     s32 sciByAlec, sciDeadLogged, sciByOther, beatLine, labAssist, labForced, doorOpened, pendingSkip;
     s32 waitReached, waitTicks, handedBack, firedCalls, firedOther;
+    s32 kneelTicks, standShots, reactTicks, runOffTicks, shotAt, ranOff, shootT;   /* GM-21: lab shot from the stand */
+    s32 engN, engT, engAt[2], beatPending, engShown[2];                     /* GM-21: "For England" */
     DoorRecord *door6162;
 } Q;
 
@@ -164,6 +154,81 @@ static void standStill(ChrRecord *c)
     if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 12.0f);
 }
 static s32 sciLive(void) { return facend_role_chr(FACEND_ROLE_SCIENTIST) != NULL; }
+
+/* ------------------------------------------------------------------ GM-21: "For England" (Rudi t903u) */
+/* the moment Alec is out of the shaft: his line, Bond's answer FACEND_P1_ENG_GAP ticks later. Each replaces whatever
+ * is on the top line at once (like the package-2 talk). The What-If line waits until the exchange is done. */
+static void topLine(const char *l)
+{
+    display_upper_text_window = 0;
+    upper_text_window_timer = -1;
+    hudmsgTopShow((char *)l);
+}
+/* is this line on the top HUD line right now (what the stock renderer draws: buffer upper_text_buffer_index) */
+static s32 topShows(const char *l)
+{
+    extern char stringbuffer_top[2][0x97];   /* bondview2.c (LEFTOVERDEBUG build), BONDVIEW_HUD_MSG_TOP_BUFFER_LENGTH 0x97 */
+    const char *cur = stringbuffer_top[upper_text_buffer_index & 1];
+    s32 i;
+    if (display_upper_text_window <= 0) return 0;
+    for (i = 0; i < 0x96 && l[i]; i++) if (cur[i] != l[i]) return 0;
+    return i >= 0x96 || cur[i] == l[i];
+}
+static void englandTick(s32 dt)
+{
+    if (Q.engN == 1 && topShows(FACEND_LINE_ENGLAND_A)) Q.engShown[0] += dt;
+    if (Q.engN == 2 && topShows(FACEND_LINE_ENGLAND_B)) Q.engShown[1] += dt;
+    if (Q.engN == 0 || Q.engN >= 3) return;
+    Q.engT += dt;
+    if (Q.engN == 1 && Q.engT >= FACEND_P1_ENG_GAP) {
+        extern s32 g_GlobalTimer;
+        topLine(FACEND_LINE_ENGLAND_B);
+        Q.engAt[1] = g_GlobalTimer; Q.engN = 2; Q.engT = 0;
+        printf(P1 ": england 2/2 (Bond answers, t %d): %s", g_GlobalTimer, FACEND_LINE_ENGLAND_B);
+        return;
+    }
+    if (Q.engN == 2 && Q.engT >= FACEND_P1_ENG_HOLD) {
+        Q.engN = 3;
+        if (Q.beatPending) {
+            Q.beatPending = 0; Q.beatLine = 1;
+            topLine(FACEND_LINE_BEAT_ME);
+            printf(P1 ": What-If line after the England exchange: %s", FACEND_LINE_BEAT_ME);
+        }
+    }
+}
+static void englandStart(const char *why)
+{
+    extern s32 g_GlobalTimer;
+    if (Q.engN) return;
+    topLine(FACEND_LINE_ENGLAND_A);
+    Q.engAt[0] = g_GlobalTimer; Q.engN = 1; Q.engT = 0;
+    printf(P1 ": england 1/2 (%s, t %d): %s", why, g_GlobalTimer, FACEND_LINE_ENGLAND_A);
+}
+/* GM-21 (Rudi t902u): a kneel anywhere in the lab beat counts (the kneel action, a kneeling attack) */
+static s32 alecKneels(ChrRecord *a)
+{
+    if (!a) return 0;
+    if (a->actiontype == ACT_KNEEL) return 1;
+    return a->actiontype == ACT_ATTACK && a->act_attack.unk54 == 0;
+}
+/* the standing attack at the scientist; weaponIsOneHanded() does not see the PP7 given at runtime, so the stock
+ * picks the rifle clip - swap in the one-handed standing fire while the pose is at its start */
+static void standFire(ChrRecord *a, ChrRecord *sci)
+{
+    struct weapon_firing_animation_table *row = &pistol_firing_animation_group1[0];
+    if (!a || !sci || !a->model) return;
+    if (a->actiontype != ACT_ATTACK || a->act_attack.unk54 == 0 || (s32)(u16)a->act_attack.entityid != (s32)(u16)sci->chrnum) {
+        chrStopFiring(a);
+        actor_aim_at_actor(a, TARGET_CHR, (s32)sci->chrnum);
+    }
+    if (a->actiontype == ACT_ATTACK && a->act_attack.animfloats != row) {   /* the gun comes up from the run: in just before the shot frame */
+        f32 st = row->shoot_start_frame - FACEND_P1_FIRE_LEAD;
+        if (st < row->start_frame) st = row->start_frame;
+        a->act_attack.animfloats = row;
+        modelSetAnimation(a->model, (ModelAnimation *)&ptr_animation_table->data[PTR_ANIM_fire_standing_one_handed_weapon], 0, st, FACEND_P1_FIRE_SPEED, 6.0f);
+        if (row->end_frame >= 0.0f) modelSetAnimEndFrame(a->model, row->end_frame);
+    }
+}
 
 /* ------------------------------------------------------------------ reset / arm */
 void facend_p1_reset(void)
@@ -289,6 +354,7 @@ static void endClimb(ChrRecord *a, const char *why)
         a->accuracyrating = 100;
     }
     printf(P1 ": Alec out of the vent (%s, %d ticks)\n", why, Q.climbTicks);
+    englandStart("Alec out of the shaft");
     stage(AL_OUT, why);
 }
 
@@ -303,6 +369,7 @@ void facend_p1_tick_hatch(s32 dt)
     ChrRecord *a;
     if (!Q.armed) return;
     facend_hatch_tick(dt);
+    englandTick(dt);
     Q.stT += dt;
     a = alecC();
     switch (Q.stage) {
@@ -351,7 +418,7 @@ void facend_p1_tick_hatch(s32 dt)
         else if (Q.climbTicks > Q.climbDur * 2 + 60) endClimb(a, "TIMEOUT assist");
         break; }
     case AL_OUT:
-        if (Q.stT >= 6) facend_set_phase(FACEND_PHASE_ALEC_LAB_SCIENTIST, "Alec out of the vent");
+        if (Q.stT >= 1) facend_set_phase(FACEND_PHASE_ALEC_LAB_SCIENTIST, "Alec out of the vent");   /* GM-21: no beat, he runs */
         break;
     default: break;
     }
@@ -394,6 +461,7 @@ void facend_p1_alec_fired(ChrRecord *shooter)
         return;
     }
     Q.sciByAlec = 1;
+    if (shooter->actiontype == ACT_ATTACK && shooter->act_attack.unk54 != 0) Q.standShots++;
     if (sci->maxdamage < 1.0f) sci->maxdamage = 8.0f;
     sci->damage = sci->maxdamage;
     dir.x = sci->prop->pos.x - shooter->prop->pos.x; dir.y = 0.0f; dir.z = sci->prop->pos.z - shooter->prop->pos.z;
@@ -402,9 +470,14 @@ void facend_p1_alec_fired(ChrRecord *shooter)
 }
 static void beatMe(const char *why)
 {
-    if (!Q.beatLine) {
+    if (!Q.beatLine && !Q.beatPending) {
+        if (Q.engN == 1 || Q.engN == 2) {   /* GM-21: after "For England, Alec." */
+            Q.beatPending = 1;
+            printf(P1 ": What-If (%s): the line waits for the England exchange\n", why);
+            return;
+        }
         Q.beatLine = 1;
-        hudmsgTopShow((char *)FACEND_LINE_BEAT_ME);
+        topLine(FACEND_LINE_BEAT_ME);
         printf(P1 ": What-If (%s): %s", why, FACEND_LINE_BEAT_ME);
     }
 }
@@ -417,6 +490,8 @@ void facend_p1_tick_lab(s32 dt)
 {
     ChrRecord *a = alecC(), *sci;
     Q.stT += dt;
+    englandTick(dt);
+    if (alecKneels(a)) { if (!Q.kneelTicks) printf(P1 ": WARNING: Alec kneels in the lab beat (act %d, stage %s)\n", a->actiontype, kStage[Q.stage]); Q.kneelTicks += dt; }
     if (!sciLive() && !Q.sciDeadLogged) noteSciDeath();
     if (Q.pendingSkip || (Q.sciDeadLogged && !Q.sciByAlec && Q.stage < AL_SHOOT)) {   /* What-If 1: Bond was first */
         beatMe("the scientist was already dead");
@@ -436,41 +511,46 @@ void facend_p1_tick_lab(s32 dt)
         runTo(a, P1_DOOR61_X, P1_DOOR61_Z, SPEED_RUN);
         stage(AL_RUN_DOOR, "to door 61/62");
         break;
-    case AL_RUN_DOOR:
-        if (distTo(a, P1_DOOR61_X, P1_DOOR61_Z) < 9.0f) { standStill(a); faceXZ(a, P1_DOOR6162_X, P1_DOOR6162_Z); stage(AL_OPEN_DOOR, "at door 61/62"); break; }
+    case AL_RUN_DOOR: {
+        DoorRecord *d = distTo(a, P1_DOOR61_X, P1_DOOR61_Z) < 60.0f ? door6162() : NULL;
+        if (d && !Q.doorOpened && d->openstate != DOORSTATE_OPENING && d->openPosition < 0.99f) { doorActivate(d, DOORSTATE_OPENING); Q.doorOpened = 1; printf(P1 ": door 61/62 opens ahead of Alec (%.0f auth)\n", distTo(a, P1_DOOR61_X, P1_DOOR61_Z)); }
+        if (distTo(a, P1_DOOR61_X, P1_DOOR61_Z) < 9.0f) {   /* GM-21: on through the open door at a run, no stop */
+            if (d && d->openPosition < 0.6f) { standStill(a); faceXZ(a, P1_DOOR6162_X, P1_DOOR6162_Z); stage(AL_OPEN_DOOR, "at door 61/62"); break; }
+            runTo(a, P1_DOOR62_X, P1_DOOR62_Z, SPEED_RUN); stage(AL_STEP_IN, "door open: on into the doorway"); break;
+        }
         if (a->actiontype != ACT_GOPOS && (Q.repath += dt) > 45) { Q.repath = 0; runTo(a, P1_DOOR61_X, P1_DOOR61_Z, SPEED_RUN); }
         if (Q.stT > 15 * TPS) { Q.labAssist++; printf(P1 ": Alec did not reach door 61/62 in 15 s - placed there (assist)\n"); placeChr(a, P1_DOOR61_X, -6612.0f, P1_DOOR61_Z); standStill(a); stage(AL_OPEN_DOOR, "assist"); }
-        break;
+        break; }
     case AL_OPEN_DOOR: {
         DoorRecord *d = door6162();
         if (d && Q.stT < 3 && d->openstate != DOORSTATE_OPENING && d->openPosition < 0.99f) { doorActivate(d, DOORSTATE_OPENING); Q.doorOpened = 1; printf(P1 ": Alec opens door 61/62\n"); }
-        if (!d || d->openPosition > 0.9f || Q.stT > 2 * TPS) { runTo(a, P1_DOOR62_X, P1_DOOR62_Z, SPEED_WALK); stage(AL_STEP_IN, d ? "door open" : "no door record"); }
+        if (!d || d->openPosition > 0.6f || Q.stT > 2 * TPS) { runTo(a, P1_DOOR62_X, P1_DOOR62_Z, SPEED_RUN); stage(AL_STEP_IN, d ? "door open" : "no door record"); }
         break; }
     case AL_STEP_IN:
-        if (distTo(a, P1_DOOR62_X, P1_DOOR62_Z) < 6.0f || Q.stT > 3 * TPS) {
+        if (distTo(a, P1_DOOR62_X, P1_DOOR62_Z) < 8.0f || Q.stT > 3 * TPS) {
             if (Q.stT > 3 * TPS) { Q.labAssist++; printf(P1 ": Alec step into the doorway took > 3 s - placed (assist)\n"); placeChr(a, P1_DOOR62_X, -6612.0f, P1_DOOR62_Z); }
-            standStill(a);
-            if ((sci = facend_role_chr(FACEND_ROLE_SCIENTIST))) {
+            if ((sci = facend_role_chr(FACEND_ROLE_SCIENTIST))) {   /* GM-21: fire from his feet at once, no kneel */
                 f32 sx, sy, sz; authOf(sci, &sx, &sy, &sz); faceXZ(a, sx, sz);
-                memcpy(s_aiFire, kP1FireSciT, sizeof s_aiFire);
-                {   u16 v = (u16)sci->chrnum;   /* the chr id word (big-endian in the list): label 2 bytes + command 1 + target type 2 */
-                    s_aiFire[5] = (u8)(v >> 8); s_aiFire[6] = (u8)v; }
-                setAi(a, s_aiFire);
-                printf(P1 ": Alec aims at the scientist (chr 0x%x, %.0f auth)\n", (u32)(u16)sci->chrnum, distTo(a, sx, sz));
-            }
+                setAi(a, kP1Sleep);
+                standFire(a, sci);
+                printf(P1 ": Alec fires at the scientist from the stand (chr 0x%x, %.0f auth, act %d)\n", (u32)(u16)sci->chrnum, distTo(a, sx, sz), a->actiontype);
+            } else standStill(a);
             stage(AL_SHOOT, "in the doorway");
         }
         break;
     case AL_SHOOT:
         if (!sciLive()) {
-            setAi(a, kP1Sleep); standStill(a);
+            setAi(a, kP1Sleep);
+            if (!Q.shotAt) { Q.shotAt = 1; Q.reactTicks = Q.shootT; printf(P1 ": the scientist is down %d ticks after Alec reached the doorway (%s)\n", Q.shootT, Q.labForced ? "forced" : "a round from the stand"); }
             facend_set_phase(FACEND_PHASE_WAIT_DECODER, Q.sciByAlec ? "Alec shot the scientist" : "scientist down");
             return;
         }
-        if (Q.stT > 5 * TPS) {   /* no clear line / no round in 5 s: the shot is forced (logged) */
+        Q.shootT += dt;
+        if ((sci = facend_role_chr(FACEND_ROLE_SCIENTIST))) { f32 sx, sy, sz; authOf(sci, &sx, &sy, &sz); if (a->actiontype != ACT_ATTACK) faceXZ(a, sx, sz); standFire(a, sci); }
+        if (Q.stT > FACEND_P1_SHOT_WAIT) {   /* GM-21: no round from the stand in time: the shot is forced (logged) */
             sci = facend_role_chr(FACEND_ROLE_SCIENTIST);
             Q.labForced++;
-            printf(P1 ": Alec had no round on the scientist in 5 s - forced shot (fallback)\n");
+            printf(P1 ": Alec had no round on the scientist in %d ticks - forced shot (fallback)\n", Q.shootT);
             if (sci) {
                 coord3d dir; dir.x = sci->prop->pos.x - a->prop->pos.x; dir.y = 0; dir.z = sci->prop->pos.z - a->prop->pos.z;
                 Q.sciByAlec = 1;
@@ -478,7 +558,7 @@ void facend_p1_tick_lab(s32 dt)
                 sci->damage = sci->maxdamage;
                 handles_shot_actors(sci, HIT_CHEST, &dir, ITEM_WPPK, 0);
             }
-            Q.stT = 4 * TPS;   /* re-check next tick */
+            Q.stT = FACEND_P1_SHOT_WAIT - 30;   /* re-check */
         }
         break;
     default: break;
@@ -491,15 +571,22 @@ void facend_p1_enter_wait(void)
     ChrRecord *a = alecC();
     if (!a) return;
     setAi(a, kP1Sleep);
-    standStill(a);
-    runTo(a, P1_WAIT_X, P1_WAIT_Z, SPEED_RUN);
+    chrStopFiring(a);   /* GM-21: straight from the stand into the run - no kneel-to-stand merge */
+    if (!runTo(a, P1_WAIT_X, P1_WAIT_Z, SPEED_RUN)) standStill(a);
+    Q.ranOff = 0; Q.runOffTicks = 0;
     stage(AL_RUN_WAIT, "back to the decoder door 61/68");
 }
 void facend_p1_tick_wait(s32 dt)
 {
     ChrRecord *a = alecC();
     Q.stT += dt;
+    englandTick(dt);
     if (!a) return;
+    if (Q.stage == AL_RUN_WAIT && !Q.ranOff) {   /* GM-21: how fast he is off after the shot, never via a kneel */
+        if (alecKneels(a)) { if (!Q.kneelTicks) printf(P1 ": WARNING: Alec kneels after the lab shot (act %d)\n", a->actiontype); Q.kneelTicks += dt; }
+        if (a->actiontype == ACT_GOPOS || a->actiontype == ACT_RUNPOS) { Q.ranOff = 1; printf(P1 ": Alec runs off %d ticks after the lab shot (act %d)\n", Q.runOffTicks, a->actiontype); }
+        else Q.runOffTicks += dt;
+    }
     if (Q.stage == AL_HANDED) { facend_p2_wait_tick(a, dt); return; }
     if (facend_p2_wait_tick(a, dt)) {   /* Bond opened the decoder door: package 2 takes Alec in (FINALE_SPEC 2.1) */
         if (Q.stage != AL_HANDED) { Q.handedBack = 1; stage(AL_HANDED, "decoder door open: package 2 drives Alec"); }
@@ -549,6 +636,9 @@ void facend_p1_info(FacendP1Info *o)
     o->sciBound = facend_role_chr(FACEND_ROLE_SCIENTIST) != NULL; o->sciDead = Q.sciDeadLogged; o->sciByAlec = Q.sciByAlec; o->sciByOther = Q.sciByOther;
     o->beatLine = Q.beatLine; o->labAssist = Q.labAssist; o->labForced = Q.labForced; o->doorOpened = Q.doorOpened;
     o->waitReached = Q.waitReached; o->waitTicks = Q.waitTicks; o->handedBack = Q.handedBack;
+    o->kneelTicks = Q.kneelTicks; o->standShots = Q.standShots; o->reactTicks = Q.shotAt ? Q.reactTicks : -1; o->runOffTicks = Q.ranOff ? Q.runOffTicks : -1;
+    o->engN = Q.engN; o->engAt[0] = Q.engAt[0]; o->engAt[1] = Q.engAt[1]; o->beatPending = Q.beatPending;
+    o->engShown[0] = Q.engShown[0]; o->engShown[1] = Q.engShown[1];
     o->waitX = P1_WAIT_X; o->waitZ = P1_WAIT_Z; o->alecRoom = -1;
     if (a) { authOf(a, &o->alecX, &o->alecY, &o->alecZ); o->alecRoom = a->prop->stan ? (s32)a->prop->stan->room : -1; o->alecWaitDist = distTo(a, P1_WAIT_X, P1_WAIT_Z); }
 }
