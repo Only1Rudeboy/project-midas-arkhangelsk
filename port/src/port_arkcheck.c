@@ -73,6 +73,7 @@ extern f32 bgGetLevelVisibilityScale(void);
 extern s32 portArkLive(void);
 #include "port_ark_scene.h"
 #include "port_ark_facend.h"
+#include "port_ark_fin_bomb.h"
 extern s32 portArkPart(s32 room);
 extern s32 portArkRtState(s32 *layer, s32 *done);
 extern s32 g_PortArkQuads;
@@ -117,6 +118,7 @@ static struct {
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
+    s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
 extern s32 get_is_ramrom_flag(void);
@@ -727,6 +729,11 @@ static void finish(const char *why)
     g_PortGotoActive = 0; g_PortTrainFire = 0;
     if (K.full) { objLog("end"); }
     musSummary();
+    if (K.finReal || K.finMode == 1) {   /* GM-19: the legacy v0.3.3 finale path - the 5.8 bomb event stays out of it */
+        FacendBombInfo bi; facend_bomb_info(&bi);
+        lg("bomb 5.8 (legacy path): armed %d active %d marker %d draws %d, gate %d, bomb case %d ammo %d", bi.armed, bi.active, bi.markerOn, bi.markerDraws, facend_bomb_place_gate(), bi.haveBomb, bi.ammo);
+        if (bi.armed || bi.active || bi.markerOn || bi.markerDraws) issue("legacy finale: the 5.8 bomb event leaked in (armed %d active %d marker %d draws %d)", bi.armed, bi.active, bi.markerOn, bi.markerDraws);
+    }
     lg("done: %s - %d issue(s)", why, K.issues);
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
@@ -2281,6 +2288,95 @@ static void p2Mark(s32 k, const char *what) { K.p2Mark[k] = K.total - K.p2T0; lg
  * break). Every leg ends at the package-4 handoff, held 3 s (no soft-lock), then the abort / restart. */
 #define P3_VIEW_X  2000.0f   /* Bond's view: behind Alec in the tank hall, toward glass room 62 */
 #define P3_VIEW_Z  (-1125.0f)
+/* ---- GM-19 (5.8): the 6-minute bomb on the rear-right tank. A real fire press with the bomb case in hand (the
+ * gunfire.c gate), Bond teleported to the stand spot for the plant (facend_bomb_test_stand). */
+static s32 bkHand(void)
+{
+    struct player *p = g_CurrentPlayer;
+    return getCurrentPlayerWeaponId(GUNRIGHT) == ITEM_BOMBCASE && p->hand_item[GUNRIGHT] == ITEM_BOMBCASE
+        && p->field_2A44[GUNRIGHT] == -1 && p->hand_invisible[GUNRIGHT] >= 0;
+}
+static s32 bkFire(void)   /* 1 when one press is over */
+{
+    if (K.bkS == 0) { if (getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_BOMBCASE) currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_BOMBCASE); K.bkS = 1; K.bkT = 0; return 0; }
+    K.bkT++;
+    if (K.bkS == 1) { if (!bkHand() && K.bkT < 300) return 0; if (!bkHand()) issue("bomb: the bomb case never came up in Bond's hand (weapon %d)", getCurrentPlayerWeaponId(GUNRIGHT)); K.bkS = 2; K.bkT = 0; return 0; }
+    g_PortTrainFire = K.bkT >= 6 && K.bkT < 16;
+    if (K.bkT < 45) return 0;
+    g_PortTrainFire = 0; K.bkS = 0;
+    return 1;
+}
+static void bkFaceMark(void) { FacendBombInfo b; facend_bomb_info(&b); if (b.tankOk) face(b.markX, b.markY, b.markZ); }
+/* the plant: 1 a press at the wrong spot (Bond where he is), 2 the stand spot, 3 the press there, 4 wait for it to sit */
+static void bkPlantTick(void)
+{
+    FacendBombInfo b; facend_bomb_info(&b);
+    switch (K.bkStep) {
+    case 1:
+        if (!bkFire()) return;
+        lg("bomb: press away from the marker (%.0f from the tank): refused %d, thrown %d, ammo %d", sqrtf((g_CurrentPlayer->prop->pos.x / SC() - b.tankX) * (g_CurrentPlayer->prop->pos.x / SC() - b.tankX) + (g_CurrentPlayer->prop->pos.z / SC() - b.tankZ) * (g_CurrentPlayer->prop->pos.z / SC() - b.tankZ)),
+           b.gateBlockedSpot, b.thrown, b.ammo);
+        if (b.gateBlockedSpot <= K.bkSpot || b.thrown || b.ammo < 1) issue("bomb: placement away from the green marker was not refused (refused %d, thrown %d, ammo %d)", b.gateBlockedSpot, b.thrown, b.ammo);
+        K.bkSpot = b.gateBlockedSpot;
+        if (!facend_bomb_test_stand()) { issue("bomb: no stand spot at the target tank"); K.bkStep = 9; return; }
+        K.bkStep = 2; K.bkStepT = K.t; return;
+    case 2:
+        bkFaceMark(); if (g_CurrentPlayer) g_CurrentPlayer->vv_verta = -6.0f;
+        if (K.t - K.bkStepT < 20) return;
+        { f32 a[3]; bondAuth(a); lg("bomb: Bond at the stand spot %.1f %.1f %.1f (tank %.1f %.1f, marker %.1f %.1f %.1f, face n %.2f %.2f)", a[0], g_CurrentPlayer->prop->pos.y / SC(), a[2], b.tankX, b.tankZ, b.markX, b.markY, b.markZ, b.nx, b.nz); }
+        if (K.p2Leg == 0 && !shotBusy()) shot("bomb_marker");
+        K.bkStep = 3; K.bkStepT = K.t; return;
+    case 3:
+        bkFaceMark(); g_CurrentPlayer->vv_verta = -6.0f;
+        if (shotBusy() && K.bkS == 0) return;
+        if (!bkFire()) return;
+        K.bkStep = 4; K.bkStepT = K.t; return;
+    case 4:
+        if (!b.planted && K.t - K.bkStepT < 3 * TPS) return;
+        lg("bomb: plant: planted %d on the tank %d (parent %d, %.1f from the marker), allowed %d, ammo %d, remain %d", b.planted, b.plantOnTank, b.plantParentTank, b.plantDist, b.gateAllowed, b.ammo, b.remain);
+        if (!b.planted) issue("bomb: the bomb was not set at the green marker (allowed %d, thrown %d)", b.gateAllowed, b.thrown);
+        else if (!b.plantOnTank || !b.plantParentTank) issue("bomb: the bomb did not sit on the target tank (on %d parent %d)", b.plantOnTank, b.plantParentTank);
+        K.bkStep = 9; return;
+    }
+}
+/* every finp3/finp4 tick: the marker / plant / blast milestones */
+static void bkWatch(void)
+{
+    FacendBombInfo b; FacendP4Info i4;
+    facend_bomb_info(&b); facend_p4_info(&i4);
+    if (b.markerOn && !K.bkMarkK) K.bkMarkK = K.total;
+    if (b.planted && !K.bkPlantK) { K.bkPlantK = K.total; lg("bomb: PLANTED (machine %s, p3 stage %d)", facend_phase_name(facend_phase()), K.sub); }
+    if (i4.blasted && !K.bkBlastK) { K.bkBlastK = K.total; lg("bomb: the decoder door blows %d tick(s) after the plant (by bomb %d, fallback %d)", K.bkPlantK ? K.total - K.bkPlantK : -1, i4.blastByBomb, i4.blastFallback); }
+    if (b.markerOn && !K.bkGlassK) { static s32 once; if (!once++) issue("bomb: the green marker is on before the glass is down"); }
+    if (K.bkStep > 0 && K.bkStep < 9) bkPlantTick();
+}
+static s32 bkLineOk(const FacendBombInfo *b, s32 a, s32 c) { return b->lineT[a] > 0 && b->lineT[c] > 0 && b->lineT[a] < b->lineT[c]; }
+/* after the plant: the blast at once, Bond's line, the beat, "Alec?", the storm. 1 = checked */
+static s32 bkAfterPlant(void)
+{
+    FacendBombInfo b; FacendP4Info i4;
+    facend_bomb_info(&b); facend_p4_info(&i4);
+    if (!K.bkPlantK) return K.t > 5 * TPS ? -1 : 0;
+    if ((!i4.stormOn || !b.lineT[FBL_ALECQ]) && K.total - K.bkPlantK < 15 * TPS) return 0;
+    lg("bomb: after the plant: blast +%d ticks (by bomb %d), DRAFT %d ALECQ %d (beat %d ticks), storm on %d at +%d, marker %d (draws %d, before glass %d, on %d ticks after the break)",
+       K.bkBlastK ? K.bkBlastK - K.bkPlantK : -1, i4.blastByBomb, b.lineT[FBL_DRAFT], b.lineT[FBL_ALECQ], b.lineT[FBL_ALECQ] - b.lineT[FBL_DRAFT], i4.stormOn, i4.stormOnT,
+       b.markerOn, b.markerDraws, b.markerBeforeGlass, K.bkMarkK && K.bkGlassK ? K.bkMarkK - K.bkGlassK : -1);
+    lg("bomb: lines CLOSING %d PINT %d COMEOUT %d ORIGINAL %d DRAFT %d ALECQ %d | tanks %d/%d (hits blocked %d) | shield hits %d | gate early %d spot %d allowed %d",
+       b.lineT[FBL_CLOSING], b.lineT[FBL_PINT], b.lineT[FBL_COMEOUT], b.lineT[FBL_ORIGINAL], b.lineT[FBL_DRAFT], b.lineT[FBL_ALECQ], b.tanksLive, b.tanksStart, b.tanksBlocked, b.shieldHits, b.gateBlockedEarly, b.gateBlockedSpot, b.gateAllowed);
+    if (!K.bkBlastK || K.bkBlastK - K.bkPlantK > 20) issue("bomb: the decoder door did not blow at once on the plant (+%d ticks)", K.bkBlastK ? K.bkBlastK - K.bkPlantK : -1);
+    if (!i4.blastByBomb || i4.blastFallback) issue("bomb: the blast was not the bomb's (by bomb %d, fallback %d)", i4.blastByBomb, i4.blastFallback);
+    if (b.markerOn) issue("bomb: the green marker is still on after the plant");
+    if (b.markerBeforeGlass || b.markerDraws < 1) issue("bomb: the green marker draws wrong (%d before the glass, %d in all)", b.markerBeforeGlass, b.markerDraws);
+    if (!K.bkMarkK || !K.bkGlassK || K.bkMarkK - K.bkGlassK > 10) issue("bomb: the green marker did not come on with the glass break (marker %d, glass %d)", K.bkMarkK, K.bkGlassK);
+    if (!bkLineOk(&b, FBL_CLOSING, FBL_PINT)) issue("bomb: Alec's line / Bond's reply missing or out of order (%d %d)", b.lineT[FBL_CLOSING], b.lineT[FBL_PINT]);
+    if (!bkLineOk(&b, FBL_COMEOUT, FBL_ORIGINAL) || !bkLineOk(&b, FBL_PINT, FBL_COMEOUT)) issue("bomb: Ourumov's demand / Bond's retort missing or out of order (%d %d)", b.lineT[FBL_COMEOUT], b.lineT[FBL_ORIGINAL]);
+    if (!bkLineOk(&b, FBL_DRAFT, FBL_ALECQ) || b.lineT[FBL_ALECQ] - b.lineT[FBL_DRAFT] < FACEND_P4_ALEC_BEAT - 10) issue("bomb: \"draft\" -> beat -> \"Alec?\" wrong (%d %d)", b.lineT[FBL_DRAFT], b.lineT[FBL_ALECQ]);
+    if (!i4.stormOn) issue("bomb: the storm did not come in after \"Alec?\"");
+    if (b.tanksLive != b.tanksStart) issue("bomb: gas tanks lost before the escape (%d of %d)", b.tanksLive, b.tanksStart);
+    if (K.bkEarly == 2 && b.gateBlockedEarly < 1) issue("bomb: no refused placement before the glass was seen");
+    if (K.bkEarly != 2) lg("bomb: note: the glass broke before a placement try (What-If leg)");
+    return 1;
+}
 static void finp3Cases(FacendP2Info *r)
 {
     extern void set_missionstate(s32 state);
@@ -2296,8 +2392,18 @@ static void finp3Cases(FacendP2Info *r)
            K.t, K.sub, facend_p3_stage_name(o.stage), o.fireOn, o.broken, o.breakWhy, o.squadLive, o.squadSpawned, facend_gun_name(o.alecGun), o.alecBursts, o.alecRounds, o.alecRoundsPreCross, o.alecShots, o.alecHits, o.crossed,
            o.holes[0], o.holes[1], o.holes[2], o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge, o.jumpers, o.jumpStarted, o.jumpLanded, o.jumpStuck, o.jumpAssist, o.alecKills, o.alecHitN, o.killedByBond, o.handoff);
     if (o.entered && o.alecGun != FACEND_GUN_KF7) { static s32 once; if (!once++) issue("finp3: Alec holds %s in package 3, want the KF7 Soviet", facend_gun_name(o.alecGun)); }
+    if (o.stage >= P3S_BROKEN && !K.bkGlassK) K.bkGlassK = K.total;
+    bkWatch();
     switch (K.sub) {
     case 20:   /* package 2 hands over: GLASS_VOLLEY */
+        if (K.t == 1) {   /* GM-19: a fresh leg; the bomb may not go anywhere before the glass */
+            FacendBombInfo b;
+            K.bkS = K.bkT = K.bkStep = K.bkStepT = K.bkEarly = K.bkSpot = K.bkPlantK = K.bkBlastK = K.bkDone = K.bkPath = K.bkLines = K.bkGlassK = K.bkMarkK = K.bkPress = K.bkPressT = K.p4Done = K.p4DoneT = 0;
+            facend_bomb_info(&b);
+            lg("bomb: leg %d: armed %d active %d, bomb case %d ammo %d (given %d), tanks %d, gate now %d, marker %d", K.p2Leg + 1, b.armed, b.active, b.haveBomb, b.ammo, b.gaveBomb, b.tanksStart, facend_bomb_place_gate(), b.markerOn);
+            if (!b.armed || !b.active || !b.haveBomb || b.ammo < 1) issue("bomb: the finale bomb is not ready (armed %d active %d case %d ammo %d)", b.armed, b.active, b.haveBomb, b.ammo);
+            if (b.markerOn && o.stage < P3S_BROKEN) issue("bomb: the green marker is on before the glass");
+        }
         if (K.finp4 && K.t == 1) {   /* 4.1: shut and locked since ark_finale */
             FacendP4Info i4; DoorRecord *d0 = (DoorRecord *)facend_p4_exit(0), *d1 = (DoorRecord *)facend_p4_exit(1);
             facend_p4_info(&i4);
@@ -2326,6 +2432,13 @@ static void finp3Cases(FacendP2Info *r)
         if (K.p2Leg == 1 && !K.p3WhatIf && o.stage == P3S_SQUAD && K.t > 2 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond shoots pane 311 before Fire!"); if (!facend_p3_test_bond_breaks(1)) issue("finp3: What-If: pane 311 could not be broken"); }
         if (K.p2Leg == 2 && !K.p3WhatIf && o.stage <= P3S_VOLLEY && o.squadSpawned && K.t > 3 * TPS) { K.p3WhatIf = 1; lg("finp3: What-If: Bond kills the whole squad before the break"); facend_p3_test_bond_kills_squad(); }
         if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && !K.p3Shot && holes >= 6 && !shotBusy()) { K.p3Shot = 1; shot("finp3_volley"); }
+        if (K.p2Leg == 0 && K.bkEarly == 0 && o.stage >= P3S_SQUAD && o.stage < P3S_BROKEN && K.t > 2 * TPS) K.bkEarly = 1;   /* GM-19: Bond tries the bomb before the glass */
+        if (K.bkEarly == 1 && o.stage < P3S_BROKEN && bkFire()) {
+            FacendBombInfo b; facend_bomb_info(&b);
+            K.bkEarly = 2;
+            lg("bomb: press before the glass: refused %d, thrown %d, ammo %d", b.gateBlockedEarly, b.thrown, b.ammo);
+            if (b.gateBlockedEarly < 1 || b.thrown || b.ammo < 1) issue("bomb: the bomb went down before the glass (refused %d thrown %d ammo %d)", b.gateBlockedEarly, b.thrown, b.ammo);
+        }
         if (K.p2Leg == 0 && o.stage == P3S_VOLLEY && K.p3Shot == 1 && holes >= 40 && !shotBusy()) { K.p3Shot = 2; shot("finp3_holes"); }
         if (o.fireOn && !K.p3Fire) { K.p3Fire = 1; lg("finp3: Fire! - squad %d spawned, %d live", o.squadSpawned, o.squadLive);
             if (r->kill2GT > 0 && K.p2Leg == 0) {   /* GM-18 (5.7): the second room-65 kill -> "Fire!" */
@@ -2335,7 +2448,9 @@ static void finp3Cases(FacendP2Info *r)
                 if (k2 > 12 * TPS) issue("finp3: %.2f s from the second room-65 kill to Fire!, want <= 12 s", k2 / 60.0f);
                 if (cf > 4 * TPS) issue("finp3: %.2f s from Alec's cover to Fire!, want <= 4 s", cf / 60.0f);
             } if (K.p2Leg != 2 && o.squadSpawned < 12) issue("finp3: only %d glass squad chr(s) spawned", o.squadSpawned); }
+        if (K.p2Leg != 0 && !K.bkEarly && o.stage < P3S_BROKEN) { K.bkEarly = 2; if (facend_bomb_place_gate()) issue("bomb: the gate allows the bomb before the glass"); }
         if (o.stage >= P3S_BROKEN) {
+            if (K.bkEarly == 1) { K.bkEarly = 3; K.bkS = 0; g_PortTrainFire = 0; lg("bomb: the glass broke during the early press"); }
             lg("finp3: leg %d: glass down (why %d) after %.2f s: Alec aim sweeps %d shots %d hits %d, holes max %d (captured %d, capped %d, cleared %d, oldest %.1f s), squad live %d",
                K.p2Leg + 1, o.breakWhy, K.t / 60.0f, o.alecBursts, o.alecShots, o.alecHits, K.p3HoleMax, o.holesCaptured, o.holesCapped, o.holesCleared, o.holeAge / 60.0f, o.squadLive);
             if (K.p2Leg == 0) {
@@ -2352,7 +2467,12 @@ static void finp3Cases(FacendP2Info *r)
         if (K.t > 95 * TPS) { issue("finp3: the glass did not break in 95 s (stage %s, fire %d)", facend_p3_stage_name(o.stage), o.fireOn); finish("finp3 glass"); }
         return;
     case 22:   /* the jump, Alec's kills, the handoff */
-        if (o.jumpers > 0 && K.t > 3 * TPS) face(0.5f * (1755.0f + o.landX[0]), -6625.0f, 0.5f * (-571.0f + o.landZ[0])); else face(1665.0f, -6650.0f, -558.0f);   /* pane 311 -> the first landing */
+        /* leg 1: Bond sets the bomb while Alec fights the jumpers - finp3: right after the first one lands (the plant ends
+         * package 3 early: "the bomb is set"); finp4: once all are down on the floor and Alec has one */
+        if (K.p2Leg == 0 && !K.bkStep && o.jumpers > 0 && o.stage < P3S_HANDOFF && (K.finp4 ? (o.jumpLanded == o.jumpers && o.alecKills >= 1) : o.jumpLanded >= 1)) {
+            K.bkStep = 1; K.bkPath = 1; lg("finp3: leg 1: Bond goes for the tank during the fight (landed %d, Alec kills %d)", o.jumpLanded, o.alecKills); }
+        if (K.bkStep > 0 && K.bkStep < 9) { /* Bond is busy with the bomb */ }
+        else if (o.jumpers > 0 && K.t > 3 * TPS) face(0.5f * (1755.0f + o.landX[0]), -6625.0f, 0.5f * (-571.0f + o.landZ[0])); else face(1665.0f, -6650.0f, -558.0f);   /* pane 311 -> the first landing */
         if (o.holes[1] + o.holes[2] > 0 && o.broken) {
             ObjectRecord *p1 = portArkFacendPaneObj(1), *p2 = portArkFacendPaneObj(2);
             if ((p1 && (p1->state & PROPSTATE_DESTROYED) && o.holes[1]) || (p2 && (p2->state & PROPSTATE_DESTROYED) && o.holes[2])) { static s32 once; if (!once++ && K.t > 30) issue("finp3: holes left floating on a shattered pane (%d %d)", o.holes[1], o.holes[2]); }
@@ -2367,7 +2487,14 @@ static void finp3Cases(FacendP2Info *r)
             lg("finp3: leg %d: aim / fire rule: crossed %d (jumper %d at %.2f s) | Alec rounds before %d, after %d | aim ticks %d | clip jumps %d ended %d",
                K.p2Leg + 1, o.crossed, o.crossJumper, o.crossT / 60.0f, o.alecRoundsPreCross, o.alecRoundsPostCross, o.alecAimTicks, o.clipJumps, o.clipEnded);
             if (o.alecRoundsPreCross) issue("finp3: Alec fired %d round(s) before the first jumper was across the glass", o.alecRoundsPreCross);
-            if (K.p2Leg == 0) {
+            if (K.p2Leg == 0 && K.bkPlantK) {   /* GM-19: the plant cut the fight short - the door blows, Alec's kills so far */
+                lg("finp3: leg 1: the plant ended package 3: jumpers %d landed %d, Alec kills %d (hits %d), stuck %d", o.jumpers, o.jumpLanded, o.alecKills, o.alecHitN, o.jumpStuck);
+                if (o.jumpers != FACEND_P3_JUMPERS) issue("finp3: %d jumpers, want %d", o.jumpers, FACEND_P3_JUMPERS);
+                if (o.jumpStuck) issue("finp3: %d stuck / recovered jump(s)", o.jumpStuck);
+                if (o.alecKills > FACEND_P3_ALEC_KILLS) issue("finp3: Alec killed %d jumpers, want at most %d", o.alecKills, FACEND_P3_ALEC_KILLS);
+                if (o.alecRoundsPreCross) issue("finp3: Alec fired before a jumper was across (plant path)");
+                if (!o.line) issue("finp3: Alec's glass line was not shown");
+            } else if (K.p2Leg == 0) {
                 if (o.jumpers != FACEND_P3_JUMPERS) issue("finp3: %d jumpers, want %d", o.jumpers, FACEND_P3_JUMPERS);
                 if (o.jumpLanded != o.jumpers) issue("finp3: %d of %d jumpers landed", o.jumpLanded, o.jumpers);
                 if (o.jumpStuck) issue("finp3: %d stuck / recovered jump(s)", o.jumpStuck);
@@ -2375,7 +2502,8 @@ static void finp3Cases(FacendP2Info *r)
                 if (!o.crossed) issue("finp3: no jumper crossed the glass");
                 if (o.alecRoundsPostCross <= 0) issue("finp3: Alec never opened fire after the first jumper was across");
                 for (k = 0; k < o.jumpers; k++) if (o.landY[k] > -6600.0f || o.landY[k] < -6720.0f) issue("finp3: jumper %d landed at y %.1f, off the floors", k, o.landY[k]);
-                if (o.alecKills != FACEND_P3_ALEC_KILLS) issue("finp3: Alec killed %d jumpers, want %d", o.alecKills, FACEND_P3_ALEC_KILLS);
+                if (K.bkPlantK ? (o.alecKills < 1 || o.alecKills > FACEND_P3_ALEC_KILLS) : o.alecKills != FACEND_P3_ALEC_KILLS) issue("finp3: Alec killed %d jumpers, want %s%d", o.alecKills, K.bkPlantK ? "1.." : "", FACEND_P3_ALEC_KILLS);
+                lg("finp3: handoff by %s (Alec kills %d)", K.bkPlantK ? "the bomb plant" : "Alec's kills", o.alecKills);
                 if (o.alecHitN < FACEND_P3_ALEC_KILLS * 2) issue("finp3: a one-shot kill (%d hits for %d kills)", o.alecHitN, o.alecKills);
                 if (o.squadLive < 1) issue("finp3: Alec / the flow killed every soldier (want some left)");
                 if (!o.line) issue("finp3: Alec's glass line was not shown");
@@ -2393,6 +2521,16 @@ static void finp3Cases(FacendP2Info *r)
         if (K.t < 3 * TPS || shotBusy()) return;
         if (o.stage != P3S_HANDOFF) issue("finp3: stage %s after the hold, want handoff", facend_p3_stage_name(o.stage));
         if (facend_state_text(st, (s32)sizeof st)) lg("%s", st);
+        K.sub = 24; K.t = 0; return;
+    case 24:   /* GM-19: the plant (if it has not happened in the fight), the blast, "draft", the beat, "Alec?", the storm */
+        if (!K.bkStep) {
+            FacendP4Info i4; facend_p4_info(&i4);
+            if (i4.blasted) issue("bomb: the decoder door blew without the bomb (stage %s)", facend_p4_stage_name(i4.stage));
+            K.bkStep = 1; K.bkPath = 2; lg("finp3: leg %d: after the handoff, Bond goes for the tank (package 4 waits for the bomb)", K.p2Leg + 1);
+        }
+        if (K.bkStep < 9) { if (K.t > 30 * TPS) { issue("bomb: the plant routine hung (step %d)", K.bkStep); K.bkStep = 9; } return; }
+        if (!K.bkDone) { s32 r2 = bkAfterPlant(); if (!r2) return; if (r2 < 0) issue("bomb: never planted"); K.bkDone = 1; if (K.p2Leg == 0 && !shotBusy()) shot("bomb_storm"); }
+        if (shotBusy()) return;
         if (K.finp4) { K.sub = 30; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4UseT = 0; K.p4MusOk = 0; K.p4WhatIf = 0; K.p4Kills = 0; K.p4LockBad = 0; K.p4UnlT = 0; K.p4OpenOk = 0; K.p4ShutOk = 0; K.p4T = 0; lg("finp4: leg %d: package 4", K.p2Leg + 1); return; }
         if (K.p2Leg >= 2) { finish("finp3 ok"); return; }
         lg("finp3: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
@@ -2564,7 +2702,30 @@ static void finp4Cases(void)
         return;
     case 32: {   /* the countdown */
         ChrRecord *o = facend_p4_ourumov();
-        if (K.p2Leg == 0 && o && o->prop) face(o->prop->pos.f[0] / SC(), ARK_DY + 25.0f, o->prop->pos.f[2] / SC());
+        FacendBombInfo b; facend_bomb_info(&b);
+        /* GM-19: leg 1 - Bond at the bomb: the plunger before "ten seconds" does nothing, during the count it sets 03.00 */
+        if (K.p2Leg == 0 && K.bkPress == 0 && K.t >= 30) {
+            if (!facend_bomb_test_stand()) { issue("bomb: no stand spot for the 3:00 switch"); K.bkPress = 9; }
+            else { K.bkPress = 1; K.bkPressT = K.t; lg("bomb: Bond back at the bomb in the countdown (hostage t %d, countdown %d)", i.hostageT, b.countdownOn); }
+        }
+        if (K.bkPress >= 1 && K.bkPress < 4) { bkFaceMark(); g_CurrentPlayer->vv_verta = -10.0f; }
+        if (K.bkPress == 1 && P4X(K.t - K.bkPressT, 20)) {
+            if (b.countdownOn) lg("bomb: note: the countdown is already on at the early press (hostage t %d)", i.hostageT);
+            K.p4UseT = 3; }
+        if (K.bkPress == 1 && P4X(K.t - K.bkPressT, 70)) {
+            lg("bomb: plunger before the countdown: blocked %d, switched %d, remain %d", b.pressBlocked, b.switched, b.remain);
+            if (!b.countdownOn && (b.pressBlocked < 1 || b.switched)) issue("bomb: the 3:00 plunger worked before Ourumov's countdown (blocked %d switched %d)", b.pressBlocked, b.switched);
+            K.bkPress = 2; }
+        if (K.bkPress == 2 && b.countdownOn && i.hostageT >= 400) { K.p4UseT = 3; K.bkPress = 3; K.bkPressT = K.t; }
+        if (K.bkPress == 3 && P4X(K.t - K.bkPressT, 60)) {
+            s32 rem = -1, sw = 0, on = facend_bomb_timer(&rem, &sw);
+            lg("bomb: plunger in the countdown (hostage t %d): switched %d (during %d), remain %d (%d:%02d), shared timer %d remain %d switched %d", i.hostageT, b.switched, b.switchDuringCountdown, b.remain, b.remain / 3600, (b.remain / 60) % 60, on, rem, sw);
+            if (!b.switched || !b.switchDuringCountdown) issue("bomb: the 3:00 switch did not take in the countdown (switched %d during %d)", b.switched, b.switchDuringCountdown);
+            if (!on || !sw || rem > 3 * 60 * TPS || rem < 3 * 60 * TPS - 3 * TPS) issue("bomb: the shared timer is wrong after 3:00 (on %d remain %d switched %d)", on, rem, sw);
+            if (!b.lineT[FBL_TIMER3]) issue("bomb: no \"Timer set to 3:00.\" record");
+            if (!shotBusy()) shot("bomb_0300");
+            K.bkPress = 4; }
+        if (K.p2Leg == 0 && K.bkPress >= 4 && o && o->prop) face(o->prop->pos.f[0] / SC(), ARK_DY + 25.0f, o->prop->pos.f[2] / SC());
         if (!K.p4MusOk && portArkMusicPhase() == 2) { K.p4MusOk = 1; lg("finp4: Facility X plays %.2f s into the hostage moment", K.t / 60.0f); }
         if (K.p2Leg != 0 && P4X(K.t, 3 * TPS)) {
             lg("finp4: What-If: Bond (room %d) hits Ourumov during the countdown", bondRoom());
@@ -2577,12 +2738,13 @@ static void finp4Cases(void)
                 if (i.execEarly) issue("finp4: the execution came early without a hit");
                 if (i.lines < 12) issue("finp4: only %d hostage lines, want the full countdown (12)", i.lines);
                 if (i.hostageT < 1400) issue("finp4: the countdown ran only %d ticks", i.hostageT);
+                if (K.bkPress < 4) issue("bomb: the 3:00 switch test did not finish (step %d)", K.bkPress);
                 if (!K.p4MusOk) issue("finp4: no Facility X during the countdown (music phase %d, was %d)", portArkMusicPhase(), K.p4Mus0);
             } else {
                 if (!i.execEarly || i.ouruHitsHostage < 1) issue("finp4: What-If: Bond's countdown hit did not bring the execution (early %d, hits %d)", i.execEarly, i.ouruHitsHostage);
                 if (i.hostageT > 3 * TPS + 30) issue("finp4: What-If: the execution came %d ticks after Bond's hit", i.hostageT - 3 * TPS);
             }
-            K.sub = 33; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4UnlT = -1; return;
+            K.sub = 33; K.t = 0; K.p4Step = 0; K.p4StepT = 0; K.p4UnlT = -1; K.p4Done = 0; return;
         }
         if (K.t > 40 * TPS) { issue("finp4: no shot 40 s into the hostage moment (t %d, lines %d)", i.hostageT, i.lines); finish("finp4 countdown"); }
         return; }
@@ -2593,6 +2755,7 @@ static void finp4Cases(void)
             if (K.p2Leg == 0 && !shotBusy()) shot("finp4_shot");
         }
         if (K.p4UnlT < 0) { if (K.t > 4 * TPS) { issue("finp4: the exits were not unlocked 4 s after the shot"); K.p4UnlT = K.t; } return; }
+        if (K.p2Leg == 0 && P4X(i.seqT, FACEND_P4_SQ_TANKHIT + 20) && !shotBusy()) shot("bomb_nervous");
         if (K.t - K.p4UnlT <= 5 * TPS) {   /* Rudi: unlocked - they do not open by themselves */
             if (i.exitMode != 2 || i.exitLocked[0] != 0 || i.exitLocked[1] != 0 || i.exitClosed[0] != 1 || i.exitClosed[1] != 1 || i.shutState != 1) {
                 if (!K.p4LockBad++) issue("finp4: after the shot the exits must be unlocked AND still shut (mode %d, locked %d/%d, closed %d/%d open %.2f/%.2f, shutter %d)",
@@ -2603,10 +2766,31 @@ static void finp4Cases(void)
                 lg("finp4: 5 s after the unlock: doors open %.2f / %.2f (shut), shutter %d, machine %s, Alec dead %d, Ourumov %s (invincible %d)",
                    i.exitOpen[0], i.exitOpen[1], i.shutState, facend_phase_name(facend_phase()), i.alecDead, o ? "up" : "down", i.ouruInvincible);
                 if (!i.alecDead) issue("finp4: Alec is not down after the shot");
-                if (facend_phase() != FACEND_PHASE_DONE) issue("finp4: machine %s 5 s after the shot, want DONE", facend_phase_name(facend_phase()));
-                if (o && i.ouruInvincible) issue("finp4: Ourumov is still immortal after the shot");
                 K.p4Step = 0; K.p4StepT = K.t;
             }
+            return;
+        }
+        if (!K.p4Done) {   /* GM-19: the film beat after the shot, then DONE */
+            FacendBombInfo b; ChrRecord *o = facend_p4_ourumov();
+            if (facend_phase() != FACEND_PHASE_DONE) { if (K.t > 16 * TPS) { issue("finp4: machine %s 16 s after the shot, want DONE", facend_phase_name(facend_phase())); K.p4Done = 1; } return; }
+            K.p4Done = 1; K.p4DoneT = K.t;
+            facend_bomb_info(&b);
+            lg("finp4: DONE %.2f s after the shot: seq %d, volley %d, nervous chr 0x%x fired %d tank hit %d dead %d (by Ourumov %d, turned %d), Ourumov %s (invincible %d)",
+               K.t / 60.0f, i.seq, i.volley, (u32)i.nervNum, i.nervFired, i.nervHitTank, i.nervDead, i.nervShotBy, i.ouruTurned, o ? "up" : "down", i.ouruInvincible);
+            lg("bomb: post-shot lines ENGLAND %d HOLD %d LASTCHANCE %d WAIT %d CANTWIN %d | tank damaged %d (idx %d, fx %d, hits %d) | tanks %d/%d (blocked %d) | shield hits %d | timer remain %d switched %d",
+               b.lineT[FBL_ENGLAND], b.lineT[FBL_HOLD], b.lineT[FBL_LASTCHANCE], b.lineT[FBL_WAIT], b.lineT[FBL_CANTWIN], b.tankDamaged, b.tankDamagedIdx, b.tankFx, b.tankHits, b.tanksLive, b.tanksStart, b.tanksBlocked, b.shieldHits, b.remain, b.switched);
+            if (o && i.ouruInvincible) issue("finp4: Ourumov is still immortal after the film beat");
+            if (!bkLineOk(&b, FBL_ENGLAND, FBL_HOLD) || !bkLineOk(&b, FBL_HOLD, FBL_LASTCHANCE) || !bkLineOk(&b, FBL_LASTCHANCE, FBL_WAIT) || !bkLineOk(&b, FBL_WAIT, FBL_CANTWIN))
+                issue("bomb: the post-shot lines are missing or out of order (%d %d %d %d %d)", b.lineT[FBL_ENGLAND], b.lineT[FBL_HOLD], b.lineT[FBL_LASTCHANCE], b.lineT[FBL_WAIT], b.lineT[FBL_CANTWIN]);
+            if (i.volley < 1) issue("bomb: no brief volley after the shot");
+            if (!i.nervFired || !i.nervHitTank) issue("bomb: the nervous soldier did not fire / hit a tank (fired %d hit %d)", i.nervFired, i.nervHitTank);
+            if (!b.tankDamaged || b.tankFx < 1) issue("bomb: the clipped tank shows no damage (damaged %d fx %d)", b.tankDamaged, b.tankFx);
+            if (b.tanksLive != b.tanksStart) issue("bomb: a gas tank blew in the finale (%d of %d left)", b.tanksLive, b.tanksStart);
+            if (!i.ouruTurned || i.nervShotBy != 1 || !i.nervDead) issue("bomb: Ourumov did not shoot the nervous soldier (turned %d by %d dead %d)", i.ouruTurned, i.nervShotBy, i.nervDead);
+            if (g_CurrentPlayer->bonddead) issue("bomb: Bond died in the film beat");
+            if (K.p2Leg == 0 ? (!b.switched) : (b.switched || b.remain <= 3 * 60 * TPS)) issue("bomb: timer for the runway wrong (switched %d remain %d)", b.switched, b.remain);
+            K.p4Step = 0; K.p4StepT = K.t;
+            if (K.p2Leg == 0 && !shotBusy()) shot("bomb_tank_hit");
             return;
         }
         if (K.p2Leg != 0) { K.sub = 34; K.t = 0; return; }
@@ -3039,7 +3223,7 @@ static void finp2Spec(void)
         K.p2Leg++; K.rstLeg++; K.rstCalls = 0;
         next(P_RSTWAIT);
         return;
-    case 20: case 21: case 22: case 23:
+    case 20: case 21: case 22: case 23: case 24:
         finp3Cases(&r);
         return;
     case 30: case 31: case 32: case 33: case 34:

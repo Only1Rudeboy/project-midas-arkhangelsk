@@ -1445,8 +1445,9 @@ void portArkDoorsLog(void) { if (portArkFull()) { printf(ARK ": doors: all stock
 s32 g_PortArkQuads;
 Gfx *portArkWorldDraw(Gfx *gdl)
 {   /* v0.2: no ropes / cage any more (plain fall, plain drop) */
+    extern Gfx *facend_bomb_draw(Gfx *gdl);
     g_PortArkQuads = 0;
-    return gdl;
+    return facend_bomb_draw(gdl);   /* GM-19: the green bomb ghost on the rear-right tank */
 }
 
 /* --ark-spawn-bungee: place Bond on the walkway a few steps behind stock pad 330, on the floor, facing the jump. */
@@ -1736,7 +1737,9 @@ void portArkPlateProbe(s32 on)
  * other weapons leave them whole. propobj.c objApplyDamage; 1 = the damage goes through. Not a bolt: always. */
 s32 portArkBoltDamageAllowed(struct ObjectRecord *obj, s32 item)
 {
+    extern s32 facend_bomb_tank_damage_allowed(struct ObjectRecord *o, s32 item);
     if (!obj || !portArkLive()) return 1;
+    if (!facend_bomb_tank_damage_allowed(obj, item)) return 0;   /* GM-19: the gas tanks stay whole during the finale */
     for (s32 b = 0; b < 20; b++)
         if (obj == setupGetPtrToCommandByIndex(ARKS_HATCH_PD + 1 + 2 * b))
             return item == ITEM_PITONGUN || item == ITEM_WATCHLASER;

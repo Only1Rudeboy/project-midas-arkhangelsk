@@ -45,6 +45,12 @@ Gfx *portBomb6mDraw(struct PropRecord *prop, Gfx *gdl, s32 opaque);
  * (GE_BOMB6M_CHECK=1, MIDAS_DEV_HARNESS builds only). */
 void portBomb6mTick(void);
 
+/* gunfire.c, the fire button on a held bomb case: 1 = it may be placed (the Facility finale's gate, GM-19) */
+s32 portBomb6mPlaceAllowed(void);
+/* the finale (GM-19): a placed bomb's countdown; 1 if w is a live 6-minute bomb */
+s32 portBomb6mInfo(const struct WeaponObjRecord *w, s32 *remain, s32 *state, s32 *presses);
+s32 portBomb6mDetonating(void);   /* 1 while the 00.00 chain runs */
+
 /* lv.c stage load: the slots hold the old stage's objects */
 void portBomb6mReset(void);
 

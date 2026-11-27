@@ -33,6 +33,7 @@ extern float cosf(float);
 #include "port_ark_fin_p4.h"
 #include "port_ark_fin_p4geo.h"
 #include "port_ark_fin_dec.h"
+#include "port_ark_fin_bomb.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -130,6 +131,8 @@ static struct {
     s32 hostage, hT, lineIdx, lines, executed, execEarly, execT, alecHitDone, alecDead, alecDeadT, music;
     /* What-Ifs / clamps */
     s32 bondRoom61, bondRoom65, clampsBelt, clampsShutter, lastRoom;
+    /* GM-19 (5.8): the bomb-triggered blast, the storm on Bond's "Alec?", the post-shot film beat */
+    s32 draftT, blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervIdx, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
 } R;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
@@ -215,7 +218,7 @@ const char *facend_p4_stage_name(s32 st) { return (st >= 0 && st <= P4S_DONE) ? 
 void facend_p4_reset(void)
 {
     memset(&R, 0, sizeof R);
-    R.ouruIdx = -1; R.lastRoom = -1;
+    R.ouruIdx = -1; R.lastRoom = -1; R.nervIdx = -1; R.nervNum = -1;
     facend_p4geo_reset();
 }
 
@@ -727,14 +730,35 @@ void facend_p4_tick_blast(s32 dt)
     facend_p3_tail(dt);
     alecHold(a);
     if (R.stage == P4S_BLAST_WAIT) {
-        if (R.stT < FACEND_P4_BLAST_DELAY) return;
+        /* GM-19 (5.8): the 6-minute bomb set on the rear-right tank blows the decoder door - at once. Without a bomb
+         * to set (the module off / none left) the old timed blast keeps the finale from holding. */
+        if (facend_bomb_planted()) R.blastByBomb = 1;
+        else if (!facend_bomb_available() && R.stT >= FACEND_P4_BLAST_DELAY) { R.blastFallback = 1; printf(P4 ": no 6-minute bomb to set - the timed blast\n"); }
+        else {
+            if (R.stT % (20 * TPS) < dt && R.stT > 0) { HUDMESSAGEBOTTOM("Set the bomb on the green marker."); printf(P4 ": waiting for the bomb on the rear-right tank (%d s)\n", R.stT / TPS); }
+            return;
+        }
         blast();
-        stormStart();
-        jumpersToBond();
-        stage(P4S_STORM, "the door is down: the storm");
+        facend_bomb_say(FBL_DRAFT, NULL, 0, "the door blast");
+        stage(P4S_STORM, R.blastByBomb ? "the bomb is set: the door is down" : "the door is down (timed)");
         return;
     }
     if (R.stage != P4S_STORM) return;
+    if (!R.stormOn) {   /* a beat of silence, then "Alec?" - and Ourumov's men come in */
+        if (!R.draftT) {   /* Bond's line first (it may wait behind a line still in the queue), then the beat */
+            if (facend_bomb_said(FBL_DRAFT)) R.draftT = R.stT + 1;
+            else if (R.stT < 8 * TPS) return;
+            else R.draftT = R.stT + 1 - FACEND_P4_ALEC_BEAT;
+        }
+        if (R.stT + 1 - R.draftT < FACEND_P4_ALEC_BEAT) return;
+        R.stormOn = 1; R.stormOnT = R.stT;
+        facend_bomb_say(FBL_ALECQ, NULL, 0, "the storm comes in");
+        facend_bomb_shield(0, "the storm comes in");
+        stormStart();
+        jumpersToBond();
+        printf(P4 ": the storm comes in %d ticks after the blast\n", R.stT);
+        return;
+    }
     portArkFacendDoorBlown(0);
     reinforce();
     for (i = 0; i < R.nS; i++) tickMember(&R.s[i], i, dt);
@@ -760,6 +784,7 @@ void facend_p4_enter_hostage(void)
     s32 i;
     if (!R.entered) { R.entered = 1; captureFrame(); }
     if (!R.blasted) { blast(); stormStart(); }
+    if (!R.stormOn) { R.stormOn = 1; R.stormOnT = R.stT; }
     R.hostage = 1; R.music = 1; R.hT = 0; R.lineIdx = 0;
     stage(P4S_HOSTAGE, "Ourumov takes Alec hostage");
     if (o) {
@@ -802,6 +827,108 @@ static void shootAlec(void)
     handles_shot_actors(a, HIT_CHEST, &dir, ITEM_WPPK, 0);
     printf(P4 ": the shot: Ourumov shoots Alec (stock death)\n");
 }
+/* GM-19 (5.8): after the execution order - Alec's last line, the shot, the brief volley, "cease fire" (the tanks),
+ * the last warning, "Wait!", one nervous soldier fires anyway (his round clips a tank: damaged, never blown), Ourumov
+ * turns and shoots him, his last line, then everyone fights. Bond is shielded from the shot to the last line. */
+static s32 pickNervous(void)
+{
+    s32 i, best = -1; f32 bd = 1e30f, bx, by, bz;
+    bondAuth(&bx, &by, &bz);
+    for (i = 0; i < R.nS; i++) {
+        ChrRecord *c = R.s[i].c; f32 d;
+        if (i == R.ouruIdx || R.s[i].st == SS_DEAD || !liveChr(c) || c->chrnum != R.s[i].num) continue;
+        d = distTo(c, bx, bz) + (R.s[i].arrived ? 0.0f : 500.0f);   /* an arrived one, the one nearest Bond */
+        if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+}
+static ChrRecord *nervC(void) { return (R.nervIdx >= 0 && R.nervIdx < R.nS && R.s[R.nervIdx].c && R.s[R.nervIdx].c->chrnum == R.s[R.nervIdx].num) ? R.s[R.nervIdx].c : NULL; }
+static s32 crossed(s32 at, s32 dt) { return R.seqT >= at && R.seqT - dt < at; }
+static void shotBeat(s32 dt)
+{
+    ChrRecord *a = alecC(), *o = ouruC(), *n;
+    s32 i;
+    R.seqT = R.stT;
+    if (crossed(FACEND_P4_SQ_ENGLAND, dt) || (R.seqT >= FACEND_P4_SQ_ENGLAND && !facend_bomb_said(FBL_ENGLAND) && R.seq < 1)) { R.seq = 1; facend_bomb_say(FBL_ENGLAND, NULL, 0, "Alec, right before the shot"); }
+    if (R.seqT >= FACEND_P4_SQ_SHOT && !R.alecHitDone) { shootAlec(); R.shotT = R.stT; facend_bomb_shield(1, "the shot on Alec: the volley / the nervous soldier never hit Bond"); facend_bomb_countdown(0); }
+    if (R.alecHitDone && !R.alecDead && (!a || dying(a))) { R.alecDead = 1; R.alecDeadT = R.stT; printf(P4 ": Alec is down (%d ticks after the shot)\n", R.stT - R.shotT); }
+    if (R.seqT >= FACEND_P4_SQ_UNLOCK && !R.unlocked) unlockExits("the shot on Alec");
+    if (R.alecHitDone && R.stT - R.shotT >= 60 && a && !dying(a) && R.stT % 60 < dt) { printf(P4 ": WARNING: Alec still up %d ticks after the shot - lethal hit again\n", R.stT - R.shotT); R.alecHitDone = 0; shootAlec(); }
+    if (o) o->chrflags |= CHRFLAG_INVINCIBLE;
+    /* the brief volley: the storm opens up on Bond (he is shielded, the tanks are protected) */
+    if (R.seq < 2 && R.seqT >= FACEND_P4_SQ_UNLOCK) {
+        R.seq = 2; R.volley = 0;
+        for (i = 0; i < R.nS; i++) {
+            ChrRecord *c = R.s[i].c;
+            if (i == R.ouruIdx || R.s[i].st == SS_DEAD || !liveChr(c) || c->chrnum != R.s[i].num) continue;
+            chrStopFiring(c); setAi(c, kP4Sleep); actor_aim_at_actor(c, TARGET_BOND, 0); R.volley++;
+        }
+        printf(P4 ": the storm fires at Bond (%d soldier(s)) - a brief volley\n", R.volley);
+    }
+    if (R.seq < 3 && R.seqT >= FACEND_P4_SQ_HOLD) {
+        R.seq = 3;
+        facend_bomb_say(FBL_HOLD, NULL, 0, "Ourumov stops the volley (the gas tanks)");
+        for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) holdAim(R.s[i].c);
+        for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+        if (o) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_BOND | TARGET_AIM_ONLY, 0); }
+        printf(P4 ": cease fire - everyone holds his aim on Bond\n");
+    }
+    if (R.seq >= 3 && R.seq < 6 && R.seqT % 20 < dt) {   /* keep them holding */
+        for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && i != (R.seq >= 5 ? R.nervIdx : -1) && R.s[i].st != SS_DEAD) holdAim(R.s[i].c);
+        for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+    }
+    if (R.seq < 4 && R.seqT >= FACEND_P4_SQ_LAST) { R.seq = 4; facend_bomb_say(FBL_LASTCHANCE, NULL, 0, "the last warning - guns up"); R.nervIdx = pickNervous(); R.nervNum = (n = nervC()) ? n->chrnum : -1; }
+    if (R.seq < 5 && R.seqT >= FACEND_P4_SQ_WAIT) { R.seq = 5; facend_bomb_say(FBL_WAIT, NULL, 0, "Ourumov"); }
+    n = nervC();
+    if (R.seq < 6 && R.seqT >= FACEND_P4_SQ_NERVOUS) {
+        R.seq = 6;
+        if (n && liveChr(n)) {
+            f32 bx, by, bz;
+            chrStopFiring(n); setAi(n, kP4Sleep); actor_aim_at_actor(n, TARGET_BOND, 0); R.nervFired = 1;
+            bondAuth(&bx, &by, &bz);
+            printf(P4 ": the nervous soldier %d (chr 0x%x) fires at Bond anyway (%.1f away)\n", R.nervIdx, (u32)(u16)n->chrnum, distTo(n, bx, bz));
+        } else printf(P4 ": WARNING: no soldier left for the nervous shot\n");
+    }
+    if (R.seq < 7 && R.seqT >= FACEND_P4_SQ_TANKHIT) {
+        f32 bx, by, bz;
+        R.seq = 7;
+        bondAuth(&bx, &by, &bz);
+        if (R.nervFired) { facend_bomb_tank_hit(n, bx, bz, "his round goes wide"); R.nervHitTank = 1; }
+    }
+    if (R.seq < 8 && R.seqT >= FACEND_P4_SQ_EXECUTE) {   /* Ourumov turns on him */
+        R.seq = 8;
+        if (n) { chrStopFiring(n); actor_aim_at_actor(n, TARGET_BOND | TARGET_AIM_ONLY, 0); }
+        if (o && n && liveChr(n)) {
+            chrStopFiring(o); faceXZ(o, n->prop->pos.x / sc(), n->prop->pos.z / sc());
+            o->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
+            actor_aim_at_actor(o, TARGET_CHR, n->chrnum); R.ouruTurned = 1;
+            printf(P4 ": Ourumov turns on the nervous soldier (chr 0x%x) and shoots him\n", (u32)(u16)n->chrnum);
+        }
+    }
+    if (R.seq < 9 && R.seqT >= FACEND_P4_SQ_EXEC_HIT) {   /* his round: lethal (the stock death) */
+        R.seq = 9;
+        if (n && liveChr(n)) {
+            coord3d dir;
+            dir.x = o ? n->prop->pos.x - o->prop->pos.x : 0.0f; dir.y = 0.0f; dir.z = o ? n->prop->pos.z - o->prop->pos.z : 1.0f;
+            n->chrflags &= ~CHRFLAG_INVINCIBLE;
+            if (n->maxdamage < 1.0f) n->maxdamage = 4.0f;
+            n->damage = n->maxdamage;
+            handles_shot_actors(n, HIT_CHEST, &dir, ITEM_WPPK, 0);
+            R.nervShotBy = 1;
+            printf(P4 ": Ourumov's round drops the nervous soldier\n");
+        } else if (!n || dying(n)) R.nervShotBy = R.nervShotBy ? R.nervShotBy : 2;
+    }
+    if (R.seq >= 9 && !R.nervDead && (!n || dying(n))) { R.nervDead = 1; printf(P4 ": the nervous soldier is down (%d ticks after Ourumov turned)\n", R.seqT - FACEND_P4_SQ_EXECUTE); }
+    if (R.seq >= 8 && R.seq < 10 && o && R.seqT >= FACEND_P4_SQ_EXEC_HIT + 20) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_BOND | TARGET_AIM_ONLY, 0); o->chrflags &= ~CHRFLAG_CAN_SHOOT_CHRS; }
+    if (R.seq < 10 && R.seqT >= FACEND_P4_SQ_CANTWIN) { R.seq = 10; facend_bomb_say(FBL_CANTWIN, NULL, 0, "Ourumov to Bond"); }
+    if (R.seq < 11 && R.seqT >= FACEND_P4_SQ_FIGHT) {
+        R.seq = 11;
+        facend_bomb_shield(0, "the film beat is over: the escape");
+        if (o) { o->chrflags &= ~CHRFLAG_INVINCIBLE; printf(P4 ": Ourumov is mortal now\n"); }
+        allFight();
+        facend_set_phase(FACEND_PHASE_DONE, "the hostage moment is over");
+    }
+}
 void facend_p4_tick_hostage(s32 dt)
 {
     s32 i;
@@ -812,6 +939,7 @@ void facend_p4_tick_hostage(s32 dt)
     if (R.stage == P4S_HOSTAGE) {
         R.hT += dt;
         while (R.lineIdx < P4_NLINES && R.hT >= kLines[R.lineIdx].t) { line(kLines[R.lineIdx].txt, "the hostage countdown"); R.lineIdx++; }
+        if (R.lineIdx >= 3) facend_bomb_countdown(1);   /* "ten seconds": Bond may switch the bomb to 3:00 now */
         alecHold(a);
         if (o) {
             o->chrflags |= CHRFLAG_INVINCIBLE;
@@ -827,15 +955,7 @@ void facend_p4_tick_hostage(s32 dt)
         return;
     }
     if (R.stage == P4S_SHOT) {
-        if (R.stT >= 10 && !R.alecHitDone) shootAlec();
-        if (R.alecHitDone && !R.alecDead && (!a || dying(a))) { R.alecDead = 1; R.alecDeadT = R.stT; printf(P4 ": Alec is down (%d ticks after the shot)\n", R.stT); }
-        if (R.stT == 30 || (R.stT >= 30 && !R.unlocked)) {
-            unlockExits("the shot on Alec");
-            if (o) { o->chrflags &= ~CHRFLAG_INVINCIBLE; printf(P4 ": Ourumov is mortal now\n"); }
-            allFight();
-        }
-        if (R.stT >= 60 && a && !dying(a) && R.stT % 60 < dt) { printf(P4 ": WARNING: Alec still up %d ticks after the shot - lethal hit again\n", R.stT); R.alecHitDone = 0; shootAlec(); }
-        if (R.stT >= FACEND_P4_SHOT_TO_DONE) facend_set_phase(FACEND_PHASE_DONE, "the hostage moment is over");
+        shotBeat(dt);
     }
 }
 void facend_p4_enter_done(void)
@@ -898,4 +1018,7 @@ void facend_p4_info(FacendP4Info *o)
     o->shutState = R.shutState; o->shutFrac = R.shutFrac; o->shutUsesLocked = R.shutUsesLocked; o->shutUses = R.shutUses;
     o->bondRoom61 = R.bondRoom61; o->bondRoom65 = R.bondRoom65; o->clampsBelt = R.clampsBelt; o->clampsShutter = R.clampsShutter;
     o->jumpersFight = R.jumpersFight;
+    o->blastByBomb = R.blastByBomb; o->blastFallback = R.blastFallback; o->stormOn = R.stormOn; o->stormOnT = R.stormOnT; o->shotT = R.shotT;
+    o->seq = R.seq; o->seqT = R.seqT; o->nervNum = R.nervNum; o->nervFired = R.nervFired; o->nervHitTank = R.nervHitTank; o->nervDead = R.nervDead;
+    o->nervShotBy = R.nervShotBy; o->ouruTurned = R.ouruTurned; o->volley = R.volley;
 }

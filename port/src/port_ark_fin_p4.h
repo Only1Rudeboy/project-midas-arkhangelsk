@@ -30,7 +30,21 @@ struct DoorRecord;
 #define FACEND_P4_REINF_GAP        75         /* ticks between two reinforcements */
 #define FACEND_P4_STORM_READY      3          /* soldiers in place (with Ourumov) for the hostage moment */
 #define FACEND_P4_STORM_TIMEOUT    (60 * 60)  /* fallback: the hostage moment comes anyway */
-#define FACEND_P4_SHOT_TO_DONE     150        /* after the shot: phase DONE */
+#define FACEND_P4_SHOT_TO_DONE     150        /* (legacy) after the shot: phase DONE - GM-19: the film beat below ends it */
+/* GM-19 (5.8): the bomb blast, the storm on "Alec?", the post-shot beat (ticks from the execution) */
+#define FACEND_P4_ALEC_BEAT        120        /* blast -> "Alec?" + the storm comes in */
+#define FACEND_P4_SQ_ENGLAND       10         /* Alec's last line */
+#define FACEND_P4_SQ_SHOT          70         /* Ourumov shoots Alec */
+#define FACEND_P4_SQ_UNLOCK        90         /* exits unlocked (still shut); the brief volley at Bond */
+#define FACEND_P4_SQ_HOLD          140        /* Ourumov: cease fire (the tanks) */
+#define FACEND_P4_SQ_LAST          290        /* Ourumov: last warning - guns up */
+#define FACEND_P4_SQ_WAIT          440        /* Ourumov: Wait! */
+#define FACEND_P4_SQ_NERVOUS       480        /* one soldier fires at Bond anyway (his round clips a tank) */
+#define FACEND_P4_SQ_TANKHIT       492
+#define FACEND_P4_SQ_EXECUTE       520        /* Ourumov turns and shoots him */
+#define FACEND_P4_SQ_EXEC_HIT      536
+#define FACEND_P4_SQ_CANTWIN       600
+#define FACEND_P4_SQ_FIGHT         660        /* everyone fights, Ourumov mortal, phase DONE */
 #define FACEND_P4_SHUTTER_TICKS    70         /* roll-up time */
 #define FACEND_P4_USE_REACH        42.0f      /* auth: use/B reach for the shutter */
 
@@ -60,6 +74,8 @@ typedef struct FacendP4Info {
     s32 shutState, shutUsesLocked, shutUses; f32 shutFrac;
     s32 bondRoom61, bondRoom65, clampsBelt, clampsShutter;
     s32 jumpersFight;
+    /* GM-19 (5.8) */
+    s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
 } FacendP4Info;
 void facend_p4_info(FacendP4Info *o);
 const char *facend_p4_stage_name(s32 st);

@@ -3680,6 +3680,18 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
         case ITEM_BUG:
         case ITEM_MICROCAMERA:
         case ITEM_GOLDENEYEKEY:
+#ifndef TARGET_N64
+            {   /* GM-19 Facility finale: the 6-minute bomb only goes on the marked tank, after the glass (port_ark_fin_bomb.c) */
+                extern s32 portBomb6mPlaceAllowed(void);
+                if (var_s1 == ITEM_BOMBCASE && !portBomb6mPlaceAllowed())
+                {
+                    handptr->weapon_action_state = GUN_ANIM_STATE_IDLE;
+                    handptr->field_890 = 0;
+                    handptr->field_88C = 0;
+                    break;
+                }
+            }
+#endif
             handptr->weapon_action_state = GUN_ANIM_STATE_MINE_PLACE;
             handptr->field_890 = 0;
             handptr->field_88C = 0;

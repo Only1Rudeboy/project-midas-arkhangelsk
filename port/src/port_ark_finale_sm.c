@@ -13,6 +13,7 @@ extern char *getenv(const char *);
 #include "game/player.h"
 #include "port_ark_facend.h"
 #include "port_ark_finale_sm.h"
+#include "port_ark_fin_bomb.h"
 #include "port_ark_fin_hatch.h"
 #include "port_ark_fin_p1.h"
 #include "port_ark_fin_p2.h"
@@ -160,6 +161,7 @@ void facend_arm_finale(const char *why)
         facend_gun_reset();
     }
     facend_set_phase(FACEND_PHASE_HATCH_APPROACH, why);
+    facend_bomb_arm();   /* GM-19: the 6-minute bomb for the tank, the gate, the protections */
 }
 
 void facend_reset_all(const char *why)
@@ -176,6 +178,7 @@ void facend_reset_all(const char *why)
     facend_p3_reset();      /* package 3 (+ the persistent glass holes; the legacy p3 ownership went with portArkFacendReset) */
     facend_p4_reset();      /* package 4 (+ the exits' lock, the shutter, the blown door slab) */
     facend_gun_reset();     /* Alec's weapon progression */
+    facend_bomb_reset();    /* GM-19: the bomb event (marker, gate, plant, timer, lines) */
     s_resets++;
     printf(FSM ": reset all (%s): phase %s -> IDLE, %d role(s) released, reset #%d\n",
            why ? why : "", facend_phase_name(was), held, s_resets);
@@ -191,6 +194,7 @@ void facend_tick(s32 dt)
     row = &kPhase[F.phase];
     if (F.phase != FACEND_PHASE_IDLE) facend_p2_tick_any(dt);   /* the nearsighted room-65 guards, kills, falls */
     facend_p4_tick_any(dt);   /* exits, the shutter, the belt / mouth clamps (no-op in IDLE) */
+    if (F.phase != FACEND_PHASE_IDLE) facend_bomb_tick(dt);   /* GM-19: lines, the plant, the timer, the tank hit */
     if (row->tick) row->tick(dt);
     else if (facend_hatch_armed()) facend_hatch_tick(dt);   /* the open lid stays drawn in later phases */
     row = &kPhase[F.phase];

@@ -32,6 +32,7 @@ extern float fabsf(float);
 #include "port_ark_fin_decals.h"
 #include "port_ark_fin_p3.h"
 #include "port_ark_fin_clip.h"
+#include "port_ark_fin_bomb.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -77,6 +78,21 @@ static const u8 kP3Fight[] = {
     ai_list_end
 };
 
+/* GM-19 (5.8): until the bomb is set the landed jumpers fight Alec only - Bond (in the rear, at the tank) is not
+ * their target, and the gas tanks are protected (port_ark_fin_bomb.c) */
+static const u8 kP3FightAlec[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_CHR), FE_T(P3_ALEC_CHR), 0x02)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x00)
+    label(0x12)
+    goto_first(0x02)
+    ai_list_end
+};
 static const char *const kStage[] = { "none", "squad", "volley", "broken", "jump", "fight", "handoff" };
 enum { JS_NONE, JS_TO_WINDOW, JS_AIR, JS_DONE, JS_DEAD };
 
@@ -154,7 +170,6 @@ static void standStill(ChrRecord *c)
     chrStopFiring(c);
     if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 12.0f);
 }
-static void line(const char *l, const char *why) { hudmsgTopShow((char *)l); printf(P3 ": line (%s): %s", why, l); }
 static ChrRecord *alecC(void) { return facend_role_chr(FACEND_ROLE_ALEC); }
 static s32 dying(ChrRecord *c) { return !c || chrIsDead(c) || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD || c->actiontype == ACT_PREARGH || (c->hidden & CHRHIDDEN_REMOVE); }
 static s32 liveChr(ChrRecord *c) { return facend_chr_live(c) && !dying(c); }
@@ -406,7 +421,7 @@ static void jumpLand(P3Jumper *j, s32 i)
     c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
     c->alertness = 255;
     if (a) faceXZ(c, a->prop->pos.x / sc(), a->prop->pos.z / sc());
-    setAi(c, kP3Fight);
+    setAi(c, facend_bomb_planted() ? kP3Fight : kP3FightAlec);   /* GM-19: Alec only while Bond sets the bomb */
     c->seen_bond_time = g_GlobalTimer;
     j->st = JS_DONE; j->landed = 1;
     printf(P3 ": jumper %d landed at %.1f %.1f %.1f room %d (%d ticks) - fighting\n", i, j->lx, c->prop->pos.y / sc(), j->lz,
@@ -644,6 +659,10 @@ void facend_p3_tick(s32 dt)
     facend_decals_tick();
     ourumovSafe();
     if (a) alecCover(a, dt);
+    if (facend_bomb_planted() && Q.stage >= P3S_BROKEN && Q.stage < P3S_HANDOFF) {   /* GM-19: the bomb is set - the door blows now */
+        printf(P3 ": the 6-minute bomb is set during %s (kills %d) - handoff: the decoder door blows\n", kStage[Q.stage], Q.kills);
+        stage(P3S_HANDOFF, "the bomb is set");
+    }
     switch (Q.stage) {
     case P3S_SQUAD:
         if (Q.stT >= FACEND_P3_FIRE_BEAT) portArkFacendP3Release("package 3: Alec in cover, the beat is over");   /* GM-18: the pre-staged squad's Fire! */
@@ -663,7 +682,7 @@ void facend_p3_tick(s32 dt)
         break;
     case P3S_BROKEN:
         if (a) alecAimOpening(a, dt);
-        if (!Q.line) { Q.line = 1; line(FACEND_LINE_P3_GLASS, "the glass is down"); }
+        if (!Q.line) { Q.line = 1; facend_bomb_glass_down(); }   /* GM-19: the film lines + the green marker on the rear-right tank */
         pickJumpers();
         if (!Q.nJ) { stage(P3S_HANDOFF, "nobody left to jump"); break; }
         stage(P3S_JUMP, "through the openings");

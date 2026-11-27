@@ -222,6 +222,7 @@ s32 portBomb6mOnThrown(WeaponObjRecord *w)
     s_bomb[slot].state = 1;
     w->timer = BOMB6M_FUSE;
     printf("bomb6m: placed, 06.00 (%d ticks)\n", (int) BOMB6M_FUSE);
+    { extern void facend_bomb_on_thrown(struct WeaponObjRecord *w); facend_bomb_on_thrown(w); }   /* GM-19: the finale's plant */
     return 1;
 }
 
@@ -358,13 +359,34 @@ s32 portBomb6mAdvance(PropRecord *prop, WeaponObjRecord *w)
     return 0;
 }
 
+/* GM-19 (finale): a placed bomb's countdown for the finale module; 1 if w is a live 6-minute bomb */
+s32 portBomb6mInfo(const WeaponObjRecord *w, s32 *remain, s32 *state, s32 *presses)
+{
+    Bomb *b = findBomb(w);
+    if (b == NULL || !bombLive(b)) return 0;
+    if (remain) *remain = b->state == 2 ? 0 : b->remain;
+    if (state) *state = b->state;
+    if (presses) *presses = b->presses;
+    return 1;
+}
+s32 portBomb6mDetonating(void) { return s_det.active; }
+/* gunfire.c, the fire button on the bomb case: 1 = the place animation may start (the finale's gate) */
+s32 portBomb6mPlaceAllowed(void)
+{
+    extern s32 facend_bomb_place_gate(void);
+    if (!portBomb6mOn()) return 1;
+    return facend_bomb_place_gate();
+}
+
 /* -------------------------------------------------------- the plunger --- */
 static s32 inUseRange(PropRecord *p)
 {
     PropRecord *player;
-    f32 dx, dy, dz, ang, yaw, diff;
+    f32 dx, dy, dz, ang, yaw, diff, ux, uy, uz;
+    extern s32 facend_bomb_use_point(struct WeaponObjRecord *w, f32 *x, f32 *y, f32 *z);
     if (p == NULL || g_CurrentPlayer == NULL || (player = g_CurrentPlayer->prop) == NULL) return 0;
-    dx = p->pos.x - player->pos.x; dy = p->pos.y - player->pos.y; dz = p->pos.z - player->pos.z;
+    if (p->type == PROP_TYPE_WEAPON && p->weapon != NULL && facend_bomb_use_point(p->weapon, &ux, &uy, &uz)) { dx = ux - player->pos.x; dy = uy - player->pos.y; dz = uz - player->pos.z; }   /* GM-19: the finale bomb's case on the tank face */
+    else { dx = p->pos.x - player->pos.x; dy = p->pos.y - player->pos.y; dz = p->pos.z - player->pos.z; }
     if (dx * dx + dz * dz >= BM_USE_XZ2 || dy > BM_USE_Y || dy < -BM_USE_Y) return 0;
     ang = atan2f(dx, dz);
     yaw = bondviewGetPlayerYawRadians();
@@ -378,6 +400,7 @@ static s32 pressBomb(Bomb *b, const char *how)
 {
     PropRecord *p = b->prop != NULL ? b->prop : b->w->prop;
     char was[8], now[8];
+    s32 before = b->remain;
     fmtTime(b->remain, was);
     b->pressT = 0;
     b->presses++;
@@ -390,6 +413,7 @@ static s32 pressBomb(Bomb *b, const char *how)
     }
     fmtTime(b->remain, now);
     printf("bomb6m: %s: plunger pressed, %s -> %s\n", how, was, now);
+    { extern void facend_bomb_on_press(struct WeaponObjRecord *w, s32 before, s32 after); facend_bomb_on_press(b->w, before, b->remain); }
     return 1;
 }
 
@@ -402,7 +426,12 @@ s32 portBomb6mTryUse(void)
         Bomb *b = &s_bomb[i];
         if (!bombLive(b) || b->state != 1) continue;
         if (b->pressT >= 0 && b->pressT < 40) return 1;   /* still on its way back up */
-        if (inUseRange(b->prop != NULL ? b->prop : b->w->prop)) return pressBomb(b, "action button");
+        if (inUseRange(b->prop != NULL ? b->prop : b->w->prop))
+        {   /* GM-19: in the finale the 3:00 switch opens with Ourumov's countdown */
+            extern s32 facend_bomb_press_gate(struct WeaponObjRecord *w);
+            if (!facend_bomb_press_gate(b->w)) continue;
+            return pressBomb(b, "action button");
+        }
     }
     return 0;
 }

@@ -36,7 +36,9 @@ void facend_decals_reset(void)
 void facend_finale_stage_unload(void)
 {
     extern void facend_dec_forget(const char *why);
+    extern void facend_bomb_forget(void);
     facend_dec_forget("stage unload");
+    facend_bomb_forget();   /* GM-19: the target tank / the planted bomb belong to the stage that goes */
     if (D.nPane || D.n) printf(DC ": stage unload - %d watched pane(s), %d stored hole(s) dropped\n", D.nPane, D.n);
     facend_decals_reset();
 }

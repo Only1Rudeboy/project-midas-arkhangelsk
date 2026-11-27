@@ -13319,6 +13319,13 @@ void record_damage_kills(f32 damage_amount, f32 vectorx, f32 vectorz, s32 player
     s32 sp28;
 
 #ifndef TARGET_N64
+    {   /* GM-19 Facility finale: the film beats where nobody may hit Bond (port_ark_fin_bomb.c) */
+        extern s32 facend_bomb_bond_shield(void);
+        if (getPlayerCount() == 1 && facend_bomb_bond_shield()) return;
+    }
+#endif
+
+#ifndef TARGET_N64
     /* FRIENDLY FIRE off (Gameplay Options): a shot or blast from a player of
      * the same colour does nothing, in any mode - the teams set on Game
      * Limits, or in Flag Tag and the Golden Gun the holder (blue) against the
