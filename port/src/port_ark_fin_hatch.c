@@ -243,6 +243,7 @@ Gfx *portArkRoomPreDraw(Gfx *gdl, s32 room)
     s32 i, j, mat;
     Mtx *m;
     gdl = facend_p4geo_draw(gdl, room);   /* package 4: the belt connection, the shutter, the door slab (rooms 66 / 67 / 68) */
+    { extern Gfx *facend_esc_draw(Gfx *gdl, s32 room); gdl = facend_esc_draw(gdl, room); }   /* GM-20: the gas-tank cart, the conveyor panel */
     if (!H.armed || room != FACEND_ROOM_HATCH || !findFloor()) return gdl;
     k = get_room_data_float2() * get_room_data_float1();   /* auth -> BG */
     if (k <= 0.0f) return gdl;

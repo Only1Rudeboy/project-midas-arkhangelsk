@@ -6754,6 +6754,13 @@ void chrlvUpdateShotbondsum(ChrRecord *self, s32 *arg1, s32 *arg2, ITEM_IDS item
                 t2 *= 3.0f;
             }
 
+#ifndef TARGET_N64
+            {   /* GM-20 Facility finale: the gas-tank cart between this guard and Bond stops the round (port_ark_fin_esc.c) */
+                extern s32 facend_esc_cover_blocks(ChrRecord *shooter);
+                if (getPlayerCount() == 1 && facend_esc_cover_blocks(self)) t2 = -1.0f;
+            }
+            if (t2 >= 0.0f)
+#endif
             bondviewCallRecordDamageKills(t2, subroty, -1, 1);
 
             self->shotbondsum = 0.0f;

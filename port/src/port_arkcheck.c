@@ -74,6 +74,9 @@ extern s32 portArkLive(void);
 #include "port_ark_scene.h"
 #include "port_ark_facend.h"
 #include "port_ark_fin_bomb.h"
+#include "port_ark_fin_esc.h"
+extern s32 chrGetNumFree(void);
+extern s32 portBomb6mDetonating(void);
 extern s32 portArkPart(s32 room);
 extern s32 portArkRtState(s32 *layer, s32 *done);
 extern s32 g_PortArkQuads;
@@ -118,6 +121,7 @@ static struct {
     s32 finp2, p2Leg, p2Reset0, p2T0, p2Mark[16], p2Calls0, p2SealT, p2BeatOk, p2Shots, p2FallShot, p2Gal;   /* package 2 GE_ARK_FINP2 */
     s32 finp3, p3Shot, p3Hole[3], p3HoleMax, p3WhatIf, p3Gun0, p3T, p3Fire, p3Placed;   /* package 3 GE_ARK_FINP3 (runs on the finp2 spec) */
     s32 finp4, p4Step, p4StepT, p4UseT, p4Mus0, p4MusOk, p4WhatIf, p4Kills, p4LockBad, p4UnlT, p4OpenOk, p4ShutOk, p4Shots, p4T;   /* package 4 GE_ARK_FINP4 (on the finp3 spec) */
+    s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
@@ -350,6 +354,8 @@ void portArkCheckInit(int argc, char **argv)
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finp1 spec: difficulty 007, ark_finale, room 60 vent opens, Alec climbs out, shoots the lab scientist, waits at the decoder door; abort, restart, What-If leg");
         } }
+    {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
+        if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (shutter, belt, tunnel door, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
         if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the shutter locked from ark_finale (real use/B checks), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
     {   const char *sd = getenv("GE_ARK_FINDEC");
@@ -1992,6 +1998,7 @@ static s32 mineHarness(void)
  * the machine holds (package 1 not built). The slot manager binds / validates / releases a live chr and refuses a
  * dead one. Then abort to the title and start again (007): the machine, roles and legacy state must come back idle. */
 #include "port_ark_finale_sm.h"
+
 static void fin59Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -2593,7 +2600,7 @@ static void finp4Cases(void)
 #define P4X(v, T) ((v) >= (T) && (v) - p4Dt < (T))   /* crossed T this tick (low fps steps the clock by more than 1) */
     char tx[480];
     if (K.p4UseT > 0) { g_PortTrainUse = 1; K.p4UseT--; } else g_PortTrainUse = 0;
-    if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
+    if (g_CurrentPlayer->bondhealth < 1.0f && !K.esLetDie) g_CurrentPlayer->bondhealth = 1.0f;
     facend_p4_info(&i);
     K.p4T++;
     if (K.t > 0 && (K.t % (5 * TPS)) == 0)
@@ -2793,6 +2800,7 @@ static void finp4Cases(void)
             if (K.p2Leg == 0 && !shotBusy()) shot("bomb_tank_hit");
             return;
         }
+        if (K.finesc && K.p2Leg == 0) { K.sub = 40; K.t = 0; K.esStep = 0; K.esStepT = 0; K.esBad = 0; lg("finesc: the escape (5.9)"); return; }
         if (K.p2Leg != 0) { K.sub = 34; K.t = 0; return; }
         if (K.p4Step == 0) {
             if (!p4Front((DoorRecord *)facend_p4_exit(0))) { issue("finp4: no spot in front of door 57 (after the shot)"); K.sub = 34; K.t = 0; return; }
@@ -2819,6 +2827,166 @@ static void finp4Cases(void)
             }
         }
         return;
+    case 40: {   /* GM-20: the gas-tank cart - pushed toward the belt with real stick input, the cover geometry, B grab / pull */
+        extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY;
+        FacendEscInfo e; f32 p[3];
+        s32 es = K.t - K.esStepT, dt = p4Dt;
+        facend_esc_info(&e);
+        if (K.esStep == 0) {
+            if (K.t < 30 || shotBusy()) return;
+            lg("finesc: cart on %d drawn %d pushable %d at %.1f %.1f (start %.1f %.1f), hint %d, Bond kept out %d",
+               e.cartOn, e.cartDraws, e.pushable, e.cartX, e.cartZ, e.cartX0, e.cartZ0, e.hintCart, e.bondOut);
+            if (!e.cartOn || e.cartDraws < 1) issue("finesc: the gas-tank cart is not in the hall (on %d, drawn %d)", e.cartOn, e.cartDraws);
+            if (!e.pushable) issue("finesc: the cart is not pushable after the film beat");
+            if (!facend_esc_test_place_behind(6.0f)) { issue("finesc: no floor behind the cart"); K.sub = 41; K.t = 0; K.esStep = 0; return; }
+            K.esF[0] = e.cartX; K.esF[1] = e.cartZ; K.esCart0 = e.pushes;
+            K.esStep = 1; K.esStepT = K.t; return;
+        }
+        if (K.esStep == 1) {   /* walk west into it for 4 s: the stick, nothing else */
+            bondAuth(p);
+            g_CurrentPlayer->vv_theta = 90.0f; g_CurrentPlayer->vv_verta = -6.0f;
+            g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 70;
+            if (es == 50 && !shotBusy()) shot("finesc_cart_push");
+            if (es % 10 == 0) lg("finesc: push t %d: Bond %.1f %.1f cart %.1f %.1f pushes %d out %d", es, p[0], p[2], e.cartX, e.cartZ, e.pushes, e.bondOut);
+            if (es < 80) {
+                f32 ex = fabsf(p[0] - e.cartX) - FACEND_ESC_CART_HX, ez = fabsf(p[2] - e.cartZ) - FACEND_ESC_CART_HZ;
+                if (ex < -2.0f && ez < -2.0f && !K.esBad++) issue("finesc: Bond stands inside the cart (%.1f %.1f, cart %.1f %.1f)", p[0], p[2], e.cartX, e.cartZ);
+                return;
+            }
+            g_PortGotoActive = 0; g_PortGotoStickY = 0;
+            lg("finesc: after 80 ticks of pushing: cart %.1f %.1f (moved %.1f, %.1f toward the belt), pushes %d, push ticks %d, blocked %d, Bond %.1f %.1f, kept out %d",
+               e.cartX, e.cartZ, e.cartMoved, K.esF[0] - e.cartX, e.pushes - K.esCart0, e.pushTicks, e.blocked, p[0], p[2], e.bondOut);
+            if (K.esF[0] - e.cartX < 60.0f || e.pushes - K.esCart0 < 1) issue("finesc: the cart did not roll toward the belt when Bond walked into it (moved %.1f, pushes %d)", K.esF[0] - e.cartX, e.pushes - K.esCart0);
+            if (fabsf(e.cartZ - K.esF[1]) > 25.0f) issue("finesc: the cart left its line (z %.1f from %.1f)", e.cartZ, K.esF[1]);
+            {   /* the cover geometry with Bond right behind it */
+                f32 bx = p[0], bz = p[2];
+                s32 west = facend_esc_cover_ray(e.cartX - 220.0f, e.cartZ + 15.0f), behind = facend_esc_cover_ray(bx + 220.0f, bz), side = facend_esc_cover_ray(bx, bz + 260.0f);
+                lg("finesc: cover: shooter beyond the cart %d (want 1), behind Bond %d (0), off to the side %d (0); live rounds stopped so far %d of %d", west, behind, side, e.coverBlocks, e.coverChecks);
+                if (west != 1 || behind != 0 || side != 0) issue("finesc: the cart's cover is wrong (beyond %d behind %d side %d)", west, behind, side);
+            }
+            K.esF[2] = e.cartX; K.esStep = 2; K.esStepT = K.t; return;
+        }
+        if (K.esStep == 2) {   /* B: grab it, pull it back a little, let go */
+            g_CurrentPlayer->vv_theta = 90.0f;
+            if (P4X(es, 10)) K.p4UseT = 3;
+            if (es > 30 && es < 100) { g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = -60; }
+            else { g_PortGotoActive = 0; g_PortGotoStickY = 0; }
+            if (P4X(es, 28)) { lg("finesc: B on the cart: grabbed %d (grabs %d)", e.grabbed, e.grabs); if (!e.grabbed) issue("finesc: B did not grab the cart"); }
+            if (P4X(es, 110)) K.p4UseT = 3;
+            if (P4X(es, 130)) {
+                lg("finesc: pulled with the grab: cart %.1f -> %.1f, grabbed now %d", K.esF[2], e.cartX, e.grabbed);
+                if (e.cartX - K.esF[2] < 4.0f) issue("finesc: the grabbed cart did not follow Bond back (%.1f -> %.1f)", K.esF[2], e.cartX);
+                if (e.grabbed) issue("finesc: the second B did not let go of the cart");
+                K.sub = 41; K.t = 0; K.esStep = 0; K.esStepT = 0; (void)dt;
+            }
+        }
+        return; }
+    case 41: {   /* the conveyor panel: a real use/B */
+        FacendEscInfo e; s32 es = K.t - K.esStepT, f;
+        facend_esc_info(&e);
+        if (K.esStep == 0) {
+            if (!placeAt(1600.0f, ARK_DY + 40.0f, -1225.0f, &fl)) { issue("finesc: no floor in front of the conveyor panel"); K.sub = 34; K.t = 0; return; }
+            face(FACEND_ESC_BTN_X, ARK_DY + 40.0f, FACEND_ESC_BTN_Z);
+            K.esStep = 5; K.esStepT = K.t; return;
+        }
+        if (K.esStep == 5) {   /* a look at the panel from a few steps back */
+            face(FACEND_ESC_BTN_X, ARK_DY + 40.0f, FACEND_ESC_BTN_Z);
+            if (es == 12 && !shotBusy()) shot("finesc_panel_view");
+            if (es < 40 || shotBusy()) return;
+            if (!placeAt(1600.0f, ARK_DY + 40.0f, -1241.0f, &fl)) { issue("finesc: no floor in front of the conveyor panel"); K.sub = 34; K.t = 0; return; }
+            face(FACEND_ESC_BTN_X, ARK_DY + 38.0f, FACEND_ESC_BTN_Z);
+            lg("finesc: Bond at the conveyor panel (drawn %d), shutter %d", e.btnDraws, i.shutState);
+            K.esStep = 1; K.esStepT = K.t; K.esFireN = 0; K.esSamp = 0; return;
+        }
+        if (K.esStep == 1) {
+            face(FACEND_ESC_BTN_X, ARK_DY + 38.0f, FACEND_ESC_BTN_Z);
+            if (P4X(es, 10)) K.p4UseT = 3;
+            if (es < 24) return;
+            lg("finesc: after use/B: pressed %d, belt %d, shutter %d %.2f, tunnel door %d, distraction %d (%d soldier(s)), firing now %d",
+               e.btnPressed, e.beltOn, i.shutState, i.shutFrac, e.tunnelDoor, e.distractOn, e.distractN, facend_p4_firing());
+            if (!e.btnPressed || !e.beltOn) issue("finesc: the conveyor button did not start the belt (pressed %d belt %d)", e.btnPressed, e.beltOn);
+            if (i.shutState < 2) issue("finesc: the shutter did not start to roll up on the button (state %d)", i.shutState);
+            if (!e.tunnelDoor) issue("finesc: the tunnel door behind the mouth was not found");
+            if (!e.distractOn) issue("finesc: no distraction window on the button");
+            if (!shotBusy()) shot("finesc_panel");
+            K.esStep = 2; K.esStepT = K.t; return;
+        }
+        if (K.esStep == 2) {   /* the window: nobody fires; it ends after 2.5 - 3.5 s with Ourumov's order */
+            face(FACEND_ESC_BELT_X, ARK_DY + 30.0f, -1262.0f);
+            if (e.distractOn) { K.esSamp++; if (es > 12 && (f = facend_p4_firing()) > 0) K.esFireN++; return; }
+            lg("finesc: distraction over after %d ticks: %d sample(s) with a soldier firing (of %d), order line %d, shutter %d %.2f, tunnel door open %d",
+               e.distractT, K.esFireN, K.esSamp, e.orderLine, i.shutState, i.shutFrac, e.tunnelDoorOpen);
+            if (e.distractT < 150 || e.distractT > 210) issue("finesc: the distraction window ran %d ticks, want 2.5 - 3.5 s", e.distractT);
+            if (K.esFireN > 3) issue("finesc: soldiers fired during the distraction window (%d samples)", K.esFireN);
+            if (!e.orderLine) issue("finesc: no order line after the distraction");
+            if (i.shutState != 3) issue("finesc: the shutter is not up after the window (state %d)", i.shutState);
+            K.sub = 42; K.t = 0; K.esStep = 0; K.esStepT = 0;
+        }
+        return; }
+    case 42: {   /* onto the running belt by walking into it, the ride (turning, firing), the drop onto the runway */
+        extern s32 g_PortGotoActive, g_PortGotoStickX, g_PortGotoStickY, g_PortTrainFire;
+        FacendEscInfo e; f32 p[3]; s32 es = K.t - K.esStepT;
+        facend_esc_info(&e); bondAuth(p);
+        if (K.esStep == 0) {
+            g_CurrentPlayer->vv_theta = 90.0f; g_CurrentPlayer->vv_verta = 0.0f;
+            g_PortGotoActive = 1; g_PortGotoStickX = 0; g_PortGotoStickY = 60;
+            if (e.hops > 0 || e.onBelt) {
+                g_PortGotoActive = 0; g_PortGotoStickY = 0;
+                lg("finesc: Bond hopped onto the belt %.2f s after walking at it (at %.1f %.1f, feet %+.1f)", es / 60.0f, p[0], p[2], p[1] - ARK_DY);
+                K.esStep = 1; K.esStepT = K.t; K.esF[3] = p[2]; return;
+            }
+            if (es > 4 * TPS) { g_PortGotoActive = 0; g_PortGotoStickY = 0; issue("finesc: Bond did not get onto the running belt (at %.1f %.1f)", p[0], p[2]); K.sub = 34; K.t = 0; }
+            return;
+        }
+        /* riding: no stick; he turns round and fires back at the hall */
+        g_PortGotoActive = 0; g_PortGotoStickY = 0;
+        g_CurrentPlayer->vv_theta = 270.0f + 40.0f * sinf(es * 0.03f);
+        g_PortTrainFire = (es % 20) < 10 && es < 4 * TPS;
+        if (es == 90 && !shotBusy()) shot("finesc_belt_ride");
+        if (es == 60) { lg("finesc: 1 s on the belt: z %.1f (from %.1f), on belt %d, ride %d ticks", p[2], K.esF[3], e.onBelt, e.rideTicks); if (p[2] > K.esF[3] - 20.0f) issue("finesc: the belt does not carry Bond (z %.1f from %.1f)", p[2], K.esF[3]); }
+        if (e.dropped && layerNow() == 3) {
+            g_PortTrainFire = 0;
+            lg("finesc: on the runway %.2f s after the hop: room %d at %.1f %.1f %.1f, ride %d ticks (z %.1f -> %.1f), runway by %d", es / 60.0f, bondRoom(), p[0], p[1], p[2], e.rideTicks, e.rideZ0, e.rideZ1, e.runwayBy);
+            if (fabsf(p[1] - ((f32)ARK_DY - 46.7f)) > 6.0f) issue("finesc: Bond is not on the runway ground after the drop (feet %.1f)", p[1]);
+            K.sub = 43; K.t = 0; K.esStep = 0; K.esStepT = 0; K.esF[4] = (f32)e.shadow; return;
+        }
+        if (es > 14 * TPS) { g_PortTrainFire = 0; issue("finesc: the belt did not bring Bond onto the runway in 14 s (z %.1f, room %d, dropped %d)", p[2], bondRoom(), e.dropped); K.sub = 34; K.t = 0; }
+        return; }
+    case 43: {   /* the runway: the pursuit out of the Facility exits, the bomb clock */
+        FacendEscInfo e; s32 rem = -1, sw = 0, on;
+        facend_esc_info(&e);
+        on = facend_bomb_timer(&rem, &sw);
+        if (K.t == 2 * TPS) { extern s32 clock_drawn_flag; lg("finesc: runway +2 s: clock on %d shown %d (flag 0x%x) value %.0f shadow %d bomb remain %d (on %d switched %d), pursuit %d spawned %d", e.clockOn, e.clockShown, (u32)clock_drawn_flag, countdownTimerGetValue(), e.shadow, rem, on, sw, e.pursuitOn, e.spawned); }
+        if (K.t == 6 * TPS && !shotBusy()) shot("finesc_runway");
+        if (K.t > 0 && K.t % (3 * TPS) == 0) lg("finesc: runway t %d: spawned %d live %d (max %d) out %d chasing %d approached %d engaged %d, slots min %d fails %d, clock %.0f shadow %d (bomb %d, stalls %d)",
+                                                 K.t, e.spawned, e.live, e.liveMax, e.emerged, e.chased, e.approached, e.engaged, e.slotsMin, e.spawnFails, countdownTimerGetValue(), e.shadow, rem, e.stalls);
+        if (K.t < 14 * TPS) return;
+        lg("finesc: runway after 14 s: by %d, pursuit %d, spawned %d live %d (max %d), out on the runway %d, chasing %d, closed in %d, engaged %d, chr slots free min %d (now %d), clock shown %d %.0f / shadow %d (start %.0f), bomb remain %d stalls %d",
+           e.runwayBy, e.pursuitOn, e.spawned, e.live, e.liveMax, e.emerged, e.chased, e.approached, e.engaged, e.slotsMin, chrGetNumFree(), e.clockShown, countdownTimerGetValue(), e.shadow, K.esF[4], rem, e.stalls);
+        if (!e.runway || e.runwayBy != 1) issue("finesc: the runway entry was not seen as the conveyor escape (runway %d by %d)", e.runway, e.runwayBy);
+        if (!e.pursuitOn || e.spawned < 4) issue("finesc: too few pursuers out of the Facility exits in 14 s (%d)", e.spawned);
+        if (e.emerged < 1) issue("finesc: no pursuer came out onto the runway");
+        if (e.chased < 1 || (e.approached < 1 && e.engaged < 1)) issue("finesc: the pursuers do not hunt Bond (chasing %d, closed in %d, engaged %d)", e.chased, e.approached, e.engaged);
+        if (e.liveMax > FACEND_ESC_PURSUE_MAX) issue("finesc: %d live pursuers, cap %d", e.liveMax, FACEND_ESC_PURSUE_MAX);
+        if (e.slotsMin < 3) issue("finesc: chr slots ran low (%d free)", e.slotsMin);
+        if (!e.clockOn || !e.clockShown) issue("finesc: the bomb clock is not on the HUD on the runway (on %d shown %d)", e.clockOn, e.clockShown);
+        if (fabsf(countdownTimerGetValue() - (f32)e.shadow) > 2.0f) issue("finesc: the HUD clock (%.0f) is not the bomb's time (%d)", countdownTimerGetValue(), e.shadow);
+        if (K.esF[4] - e.shadow < 14 * TPS - 90 || K.esF[4] - e.shadow > 14 * TPS + 90) issue("finesc: the clock ran %.0f ticks in 14 s", K.esF[4] - e.shadow);
+        if (e.shadow > 3 * 60 * TPS || e.shadow <= 0) issue("finesc: the clock on the runway is not within the 3:00 (%d)", e.shadow);
+        K.sub = 44; K.t = 0; K.esStep = 0; return; }
+    case 44: {   /* 00:00: the Facility goes up, Bond dies - mission failed */
+        FacendEscInfo e;
+        facend_esc_info(&e);
+        if (K.esStep == 0) { K.esStep = 1; K.esStepT = K.t; K.esLetDie = 1; g_PlayerInvincible = 0; if (!facend_esc_test_set_remain(3 * TPS)) issue("finesc: no planted bomb to set to 00:03"); lg("finesc: the bomb clock to 00:03 (Bond on the runway, no health top-up from here)"); }
+        if (K.t == 3 * TPS + 30 && !shotBusy()) shot("finesc_zero");
+        if (!e.bondDead && K.t < 15 * TPS) return;
+        lg("finesc: 00:00: zero %d, exploded %d, exit blasts %d, surround %d, bomb chain %d, Bond dead %d (%d ticks after 00:00, %.2f s after the set), Bond dead flag %d",
+           e.zero, e.exploded, e.exitBlasts, e.surround, portBomb6mDetonating(), e.bondDead, e.bondDead ? e.bondDeadT - e.zeroT : -1, (K.t - K.esStepT) / 60.0f, g_CurrentPlayer->bonddead);
+        if (!e.zero || !e.exploded) issue("finesc: no Facility explosion at 00:00");
+        if (e.exitBlasts < 1) issue("finesc: no blasts out of the Facility exits seen from the runway");
+        if (!e.bondDead || !g_CurrentPlayer->bonddead) issue("finesc: Bond survived 00:00 on the runway");
+        finish("finesc ok");
+        return; }
     case 34:   /* leg end */
         if (K.t < 40 || shotBusy()) return;
         if (facend_state_text(tx, (s32)sizeof tx)) lg("%s", tx);
@@ -3227,6 +3395,7 @@ static void finp2Spec(void)
         finp3Cases(&r);
         return;
     case 30: case 31: case 32: case 33: case 34:
+    case 40: case 41: case 42: case 43: case 44:
         finp4Cases();
         return;
     }
@@ -3246,7 +3415,7 @@ void portArkCheckTick(void)
     if (K.wdSoft) { issue("watchdog: timed out in phase %d", K.phase); finish("timeout"); return; }
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (mineHarness()) return;
-    if (g_CurrentPlayer->bonddead) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
+    if (g_CurrentPlayer->bonddead && !K.esLetDie) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     musMon();   /* 5.2 music-transition monitor */
     st = portArkRtState(&L, done);
     if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);

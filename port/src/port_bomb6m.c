@@ -370,6 +370,16 @@ s32 portBomb6mInfo(const WeaponObjRecord *w, s32 *remain, s32 *state, s32 *press
     return 1;
 }
 s32 portBomb6mDetonating(void) { return s_det.active; }
+/* GM-20 (finale tests): a live bomb's time left to ticks (the 00:00 check on the runway); 1 if w is a live bomb */
+s32 portBomb6mSetRemain(const WeaponObjRecord *w, s32 ticks)
+{
+    Bomb *b = findBomb(w);
+    if (b == NULL || !bombLive(b) || b->state != 1) return 0;
+    b->remain = ticks > 1 ? ticks : 1; b->lastSec = 0;
+    if (b->w != NULL) b->w->timer = (s16) b->remain;
+    printf("bomb6m: TEST: timer set to %d ticks\n", (int) b->remain);
+    return 1;
+}
 /* gunfire.c, the fire button on the bomb case: 1 = the place animation may start (the finale's gate) */
 s32 portBomb6mPlaceAllowed(void)
 {

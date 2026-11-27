@@ -34,6 +34,7 @@ extern float cosf(float);
 #include "port_ark_fin_p4geo.h"
 #include "port_ark_fin_dec.h"
 #include "port_ark_fin_bomb.h"
+#include "port_ark_fin_esc.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
@@ -266,6 +267,7 @@ static void shutterUse(void)
 {
     f32 bx, by, bz, dx, dz, d, yaw, lx, lz, cang;
     if (lvlGetControlsLockedFlag() || !joyGetButtonsPressedThisFrame(0, B_BUTTON)) return;
+    if (facend_esc_owns_use()) return;   /* GM-20: this press is the conveyor panel's / the cart's */
     if (!bondAuth(&bx, &by, &bz) || by > P4_HALL_FLOOR + 60.0f) return;
     dx = bx - P4_SHUT_X; dz = bz - P4_SHUT_Z; d = sqrtf(dx * dx + dz * dz);
     if (d > FACEND_P4_USE_REACH) return;
@@ -990,6 +992,63 @@ void facend_p4_tick_any(s32 dt)
 }
 s32 facend_p4_hostage_music(void) { return R.music; }
 s32 facend_p4_owns_glass(void) { return R.stage >= P4S_STORM; }
+
+
+/* ------------------------------------------------------------------ GM-20 (5.9) hooks for port_ark_fin_esc.c */
+/* the conveyor panel: roll the (unlocked) shutter up; returns the shutter state after the call */
+s32 facend_p4_open_shutter(const char *why)
+{
+    if (R.shutState == 1) {
+        R.shutUses++; R.shutState = 2;
+        printf(P4 ": the shutter rolls up (%s, %d ticks after the unlock)\n", why ? why : "", R.absT - R.unlockT);
+    }
+    return R.shutState;
+}
+f32 facend_p4_shutter_frac(void) { return R.shutFrac; }
+/* the cart may be pushed: from Ourumov's cease fire after the shot on Alec (and in DONE) */
+s32 facend_p4_cart_free(void)
+{
+    if (!R.entered) return facend_phase() == FACEND_PHASE_DONE;
+    return (R.stage == P4S_SHOT && R.seq >= 3) || R.stage == P4S_DONE;
+}
+/* the conveyor's noise: on = every soldier in the hall (the storm, the landed jumpers, Ourumov) stops firing and looks
+ * at (x, z); off = they all fight Bond again. Returns the number of soldiers turned. */
+s32 facend_p4_distract(s32 on, f32 x, f32 z)
+{
+    s32 i, n = 0;
+    if (!on) { allFight(); return R.nS; }
+    for (i = 0; i < R.nS; i++) {
+        ChrRecord *c = R.s[i].c;
+        if (R.s[i].st == SS_DEAD || !liveChr(c) || c->chrnum != R.s[i].num) continue;
+        if (R.s[i].st == SS_RUN) R.s[i].st = SS_HOLD;
+        chrStopFiring(c); setAi(c, kP4Sleep);
+        if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 8.0f);
+        faceXZ(c, x, z); n++;
+    }
+    for (i = 0; i < FACEND_P3_JUMPERS; i++) {
+        ChrRecord *c = facend_p3_jumper(i);
+        if (!liveChr(c)) continue;
+        chrStopFiring(c); setAi(c, kP4Sleep);
+        if (c->actiontype != ACT_STAND) chrlvMergeKneelToStand(c, 8.0f);
+        faceXZ(c, x, z); n++;
+    }
+    return n;
+}
+/* soldiers of the hall still firing at Bond right now (the distraction check) */
+s32 facend_p4_firing(void)
+{
+    s32 i, n = 0;
+    for (i = 0; i < R.nS; i++) {
+        ChrRecord *c = R.s[i].c;
+        if (R.s[i].st == SS_DEAD || !liveChr(c) || c->chrnum != R.s[i].num) continue;
+        if ((c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) n++;
+    }
+    for (i = 0; i < FACEND_P3_JUMPERS; i++) {
+        ChrRecord *c = facend_p3_jumper(i);
+        if (liveChr(c) && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) n++;
+    }
+    return n;
+}
 
 /* ------------------------------------------------------------------ info */
 void facend_p4_info(FacendP4Info *o)

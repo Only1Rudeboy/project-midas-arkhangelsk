@@ -1,0 +1,987 @@
+/* Facility Finale GM-20 (FINALE_SPEC 5.9): the film escape - the gas-tank cart, the conveyor panel, the belt ride,
+ * the runway pursuit and the bomb clock. See port_ark_fin_esc.h. Runtime only; the stock setup and the ROM are
+ * untouched. Coordinates are auth units (the Facility placement of port_ark_setup.c); measured live 27.11.2026
+ * (arkcheck GE_ARK_ESCPROBE): hall floor ARK_DY in room 66 for x 1530 .. 2020, z -1050 .. -1262 (holes = the tanks,
+ * the platform at x 1910 .. 2010 / z -1210 .. -1262 is higher); the N-S belt surface x 1553 .. 1578 at hall + 25.3
+ * (room 66), the tunnel past the mouth (z -1269) at hall + 16 (room 232, the tunnel door at z -1351), the Runway
+ * rooms 215 / 216 at hall + 23.3 to z -1470, then the runway ground (room 227) at hall - 46.7. The Facility exit
+ * doors 57 / 58 (x 1823 / 1848, z -1270) open into the Runway hut (rooms 214 .. 217), its doors to the runway at
+ * x 1752 / 1944, z -1466. */
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include <ultra64.h>
+extern void *memset(void *, int, size_t);
+extern float atan2f(float, float);
+extern float sqrtf(float);
+extern float fabsf(float);
+extern float sinf(float);
+extern float cosf(float);
+#include "bondtypes.h"
+#include "bondconstants.h"
+#include "bondaicommands.h"
+#include "snd.h"
+#include "game/chr.h"
+#include "game/chrai.h"
+#include "game/chraction.h"
+#include "game/player.h"
+#include "game/bondview.h"
+#include "game/propobj.h"
+#include "game/stan.h"
+#include "game/bg.h"
+#include "game/dyn.h"
+#include "game/bgroomtrans.h"
+#include "game/matrixmath.h"
+#include "game/image.h"
+#include "game/explosion.h"
+#include "game/glass.h"
+#include "game/othermodemicrocode.h"
+#include "port_ark_geo.h"
+#include "port_ark_finale_sm.h"
+#include "port_ark_fin_p4.h"
+#include "port_ark_fin_bomb.h"
+#include "port_ark_fin_esc.h"
+
+extern f32 get_room_data_float2(void);
+extern Mtx *dynAllocateMatrix(void);
+extern s32 portArkLive(void);
+extern s32 portArkFull(void);
+extern s32 portArkPart(s32 room);
+extern s32 getPlayerCount(void);
+extern s32 lvlGetControlsLockedFlag(void);
+extern u16 joyGetButtonsPressedThisFrame(s8 contpadnum, u16 mask);
+extern void chrDetectRooms(ChrRecord *self);
+extern void setsubroty(Model *model, f32 angle);
+extern void setsuboffset(Model *model, coord3d *offset);
+extern s32 plot_course_for_actor(ChrRecord *self, coord3d *arg1, StandTile *stan, SPEED speed);
+extern void chrStopFiring(ChrRecord *self);
+extern s32 chrGetNumFree(void);
+extern ChrRecord *portArkFacendSpawnSoldier(s32 body, s32 chrnum);
+extern s32 portBomb6mDetonating(void);
+extern s32 facend_bomb_test_set_remain(s32 ticks);
+extern s32 clock_drawn_flag;
+extern ALBank *g_musicSfxBufferPtr;
+extern s32 g_GlobalTimer;
+
+#define FE "ark: facend: esc"
+#define TPS 60
+#define HALL ((f32)ARK_DY)
+#define ES_FXS 8.0f
+#define ES_CHR0 0x140          /* pursuer chrnums 0x140 .. 0x17f (the storm uses 0xd0 ..) */
+#define ES_MAXP 16
+
+static const char *const kOrder = "Ourumov: After him! Move! Move it!\n";
+
+/* kneel and fire at Bond (the pursuers once they have him in range) */
+#define FE_T(x) ((u16)((((u16)(x) & 0xffu) << 8) | (((u16)(x) >> 8) & 0xffu)))
+static const u8 kEsSleep[] = { label(0x00) ai_sleep goto_first(0x00) ai_list_end };
+static const u8 kEsFight[] = {
+    label(0x00)
+    guard_try_fire_or_aim_at_target_kneel(FE_T(TARGET_BOND), 0, 0x02)
+    label(0x01)
+    ai_sleep
+    goto_first(0x00)
+    label(0x02)
+    ai_sleep
+    if_guard_is_firing(0x12)
+    goto_first(0x01)
+    label(0x12)
+    goto_first(0x02)
+    ai_list_end
+};
+
+/* the Facility exits on the Runway side: a spawn point (out of view, just inside) and the legs out onto the runway */
+typedef struct { const char *name; f32 x, z; s32 nLeg; f32 leg[4][2]; } EsSrc;
+static const EsSrc kSrc[3] = {
+    { "exit doors 57 / 58", 1836.0f, -1292.0f, 4, { { 1938.0f, -1323.5f }, { 1943.0f, -1385.5f }, { 1979.0f, -1440.5f }, { 1979.0f, -1545.5f } } },
+    { "hut door 1",         1752.0f, -1442.0f, 1, { { 1752.0f, -1532.0f } } },
+    { "hut door 2",         1979.0f, -1440.5f, 1, { { 1979.0f, -1545.5f } } },
+};
+static const f32 kHutDoor[2][2] = { { 1752.3f, -1466.2f }, { 1943.8f, -1466.1f } };
+static const f32 kTunnelDoor[2] = { 1577.5f, -1351.4f };
+
+enum { PS_NONE, PS_LEG, PS_CHASE, PS_ENGAGE, PS_DEAD };
+typedef struct { ChrRecord *c; s16 num; s32 st, src, leg, t, stuckT, lastRun, emerged; f32 bestD, bestLeg, d0; } EsPur;
+
+static struct {
+    s32 absT, armedLog;
+    /* the cart */
+    s32 cartOn; f32 cx, cz, cx0, cz0, lbx, lbz; s32 haveLast, pushes, pushTicks, grabbed, grabs, blocked, blockT, bondOut, hint, pushLog;
+    s32 coverChecks, coverBlocks, coverPass, coverFx, lastFxT;
+    s32 cartDraws, btnDraws;
+    /* the panel, the belt */
+    s32 btnPressed, btnPressT, btnLocked, lastLockMsgT, useOwned, useOwnedT, beltOn, beltOnT;
+    DoorRecord *tunnelDoor; s32 tunnelDoorOpen;
+    s32 distractOn, distractT, distractN, distractEnd, orderLine;
+    s32 qLog, qFullLog;
+    s32 onBelt, hopNow, hops, rideTicks, drop, dropT, dropped; f32 rideZ0, rideZ1, dropX, dropZ0, dropZ1, dropF0, dropF1; StandTile *dropTile;
+    /* the runway */
+    s32 runway, runwayT, runwayBy, pursuitOn, pursuitT, lastSpawnT, nextNum, spawned, liveMax, emerged, approached, engaged, slotsMin, spawnFails, chased, srcRot;
+    EsPur p[ES_MAXP]; s32 nP; s32 hutOpened;
+    /* the clock */
+    s32 clockOn, clockShown, shadow, lastRemain, stalls, zero, zeroT, exploded, exitBlasts, surround, bondDead, bondDeadT, warn;
+} E;
+
+static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
+static s32 live(void) { return portArkLive() && portArkFull() && getPlayerCount() == 1; }
+static StandTile *tileAt(f32 x, f32 yAuth, f32 z, f32 *fyWorld)
+{
+    coord3d q; f32 s = sc(), y = 0; StandTile *t;
+    q.x = x * s; q.y = (yAuth + 40.0f) * s; q.z = z * s;
+    t = stanFindTileBelowPos(&q, NULL, &y);
+    if (fyWorld) *fyWorld = y;
+    return t;
+}
+static s32 bondAuth(f32 *x, f32 *y, f32 *z)
+{
+    f32 s = sc();
+    if (!g_CurrentPlayer || !g_CurrentPlayer->prop) return 0;
+    *x = g_CurrentPlayer->prop->pos.x / s; *y = g_CurrentPlayer->prop->pos.y / s; *z = g_CurrentPlayer->prop->pos.z / s;
+    return 1;
+}
+static f32 bondFeet(void) { return g_CurrentPlayer ? g_CurrentPlayer->field_70 / sc() : HALL; }
+static s32 bondRoom(void) { return (g_CurrentPlayer && g_CurrentPlayer->prop && g_CurrentPlayer->prop->stan) ? (s32)g_CurrentPlayer->prop->stan->room : -1; }
+static s32 onRunway(void) { s32 r = bondRoom(); return r > 0 && portArkPart(r) == 3; }
+/* Bond onto the floor (feet fy world) at (x, z) auth on tile t */
+static void putBond(f32 x, f32 fy, f32 z, StandTile *t)
+{
+    f32 s = sc();
+    coord3d eye;
+    if (!t || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    eye.x = x * s; eye.y = fy + g_CurrentPlayer->eyeheight; eye.z = z * s;
+    change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
+    g_CurrentPlayer->prop->pos = eye;
+    g_CurrentPlayer->prop->stan = t;
+    g_CurrentPlayer->field_70 = fy;
+}
+/* Bond to (x, z) on the floor found from his feet + 20 down; 0 = no floor there */
+static s32 moveBond(f32 x, f32 z)
+{
+    f32 fy = 0; StandTile *t = tileAt(x, bondFeet() - 20.0f, z, &fy);
+    if (!t || fabsf(fy / sc() - bondFeet()) > 12.0f) return 0;
+    putBond(x, fy, z, t);
+    return 1;
+}
+static void authOf(ChrRecord *c, f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = c->prop->pos.x / s; *y = c->prop->pos.y / s; *z = c->prop->pos.z / s; }
+static s32 dying(ChrRecord *c) { return !c || chrIsDead(c) || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD || c->actiontype == ACT_PREARGH || (c->hidden & CHRHIDDEN_REMOVE); }
+static s32 liveChr(ChrRecord *c) { return facend_chr_live(c) && !dying(c); }
+static void setAi(ChrRecord *c, const u8 *ai) { if (!c) return; c->ailist = (AIRecord *)ai; c->aioffset = 0; c->sleep = 0; c->chrflags |= CHRFLAG_00040000; }
+static void faceXZ(ChrRecord *c, f32 x, f32 z)
+{
+    f32 ax, ay, az;
+    if (!c || !c->model || !c->prop) return;
+    authOf(c, &ax, &ay, &az);
+    if ((x - ax) * (x - ax) + (z - az) * (z - az) > 1e-4f) setsubroty(c->model, atan2f(x - ax, z - az));
+}
+static s32 placeChr(ChrRecord *c, f32 x, f32 yAuth, f32 z)
+{
+    f32 fy = 0, s = sc(); StandTile *t;
+    if (!c || !c->prop) return 0;
+    if (!(t = tileAt(x, yAuth, z, &fy))) return 0;
+    c->prop->pos.x = x * s; c->prop->pos.y = fy + 22.0f * s; c->prop->pos.z = z * s;
+    c->prop->stan = t;
+    c->ground = fy;
+    chrDetectRooms(c);
+    if (c->model) setsuboffset(c->model, &c->prop->pos);
+    c->chrflags |= CHRFLAG_INIT;
+    return 1;
+}
+static s32 runTo(ChrRecord *c, f32 x, f32 z, SPEED sp)
+{
+    f32 fy = 0, ax, ay, az; coord3d to; StandTile *t;
+    if (!liveChr(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    t = tileAt(x, ay, z, &fy);
+    if (!t) t = tileAt(x, ay + 40.0f, z, &fy);
+    if (!t) return 0;
+    to.x = x * sc(); to.y = fy; to.z = z * sc();
+    return plot_course_for_actor(c, &to, t, sp);
+}
+/* a straight step on the floor (the legs out of the hut, open runway ground); 0 = no floor on the step */
+static s32 glideStep(ChrRecord *c, f32 x, f32 z, f32 step)
+{
+    f32 ax, ay, az, dx, dz, d, nx, nz, fy = 0; StandTile *t;
+    if (!liveChr(c)) return 0;
+    authOf(c, &ax, &ay, &az);
+    dx = x - ax; dz = z - az; d = sqrtf(dx * dx + dz * dz);
+    if (d < 0.01f) return 1;
+    nx = d <= step ? x : ax + dx / d * step; nz = d <= step ? z : az + dz / d * step;
+    if (!(t = tileAt(nx, ay - 22.0f, nz, &fy)) || fabsf(fy / sc() - (ay - 22.0f)) > 30.0f) return 0;
+    faceXZ(c, x, z);
+    return placeChr(c, nx, ay - 22.0f, nz);
+}
+static f32 distBond(ChrRecord *c) { f32 x, y, z, bx, by, bz; authOf(c, &x, &y, &z); bondAuth(&bx, &by, &bz); return sqrtf((x - bx) * (x - bx) + (z - bz) * (z - bz)); }
+static DoorRecord *doorNear(f32 x, f32 z, f32 r)
+{
+    PropRecord *q; DoorRecord *best = NULL; f32 s = sc(), bd = r * r;
+    for (q = g_ActivePropsHead; q; q = q->next) {
+        f32 dx, dz, d;
+        if (q->type != PROP_TYPE_DOOR || !q->door) continue;
+        dx = q->pos.x / s - x; dz = q->pos.z / s - z; d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = q->door; }
+    }
+    return best;
+}
+static void openDoor(DoorRecord *d, const char *what)
+{
+    DoorRecord *s = d;
+    if (!d) return;
+    do {
+        s->keyflags = 0;
+        s->flags |= PROPFLAG_DOOR_KEEPOPEN;
+        if (s->openstate != DOORSTATE_OPENING && s->openPosition < s->maxFrac - 0.001f) doorActivate(s, DOORSTATE_OPENING);
+        s = s->linkedDoor;
+    } while (s && s != d);
+    printf(FE ": %s opens (and stays open)\n", what);
+}
+
+/* ------------------------------------------------------------------ reset */
+void facend_esc_reset(void)
+{
+    memset(&E, 0, sizeof E);
+    E.cx = E.cx0 = FACEND_ESC_CART_X; E.cz = E.cz0 = FACEND_ESC_CART_Z;
+    E.slotsMin = 999; E.shadow = -1; E.lastRemain = -1; E.bondDeadT = -1; E.zeroT = -1;
+}
+
+/* ------------------------------------------------------------------ the cart */
+static const f32 kTankR = 27.5f;
+/* the cart may stand at (x, z): hall floor under its whole footprint, clear of the belt */
+static s32 cartFits(f32 x, f32 z)
+{
+    static const f32 kU[3] = { -1.0f, 0.0f, 1.0f };
+    s32 i, j;
+    if (x - FACEND_ESC_CART_HX < FACEND_ESC_BELT_X + FACEND_ESC_BELT_HW + 6.0f && z < -1040.0f) return 0;   /* never onto the belt */
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++) {
+        f32 fy = 0, px = x + kU[i] * (FACEND_ESC_CART_HX + 1.0f), pz = z + kU[j] * (FACEND_ESC_CART_HZ + 1.0f);
+        StandTile *t = tileAt(px, HALL, pz, &fy);
+        s32 r;
+        if (!t || fabsf(fy / sc() - HALL) > 3.0f) return 0;
+        r = (s32)t->room;
+        if (r < FACEND_ROOM(64) || r > FACEND_ROOM(70)) return 0;
+    }
+    {   /* the control pedestal */
+        f32 ex = fabsf(FACEND_ESC_BTN_X - x) - FACEND_ESC_CART_HX, ez = fabsf(FACEND_ESC_BTN_Z - z) - FACEND_ESC_CART_HZ;
+        if (ex < 8.0f && ez < 6.0f) return 0;
+    }
+    {   /* the living: the cart does not roll through a soldier (the dead are pushed over) */
+        s32 c;
+        for (c = 0; c < g_NumChrSlots; c++) {
+            ChrRecord *ch = &g_ChrSlots[c]; f32 ax, ay, az, ex, ez;
+            if (!ch->model || !ch->prop || !liveChr(ch)) continue;
+            authOf(ch, &ax, &ay, &az);
+            if (ay < HALL - 20.0f || ay > HALL + 60.0f) continue;
+            ex = fabsf(ax - x) - FACEND_ESC_CART_HX; ez = fabsf(az - z) - FACEND_ESC_CART_HZ;
+            if (ex < 7.0f && ez < 7.0f) return 0;
+        }
+    }
+    { PropRecord *q; f32 s = sc();   /* the tanks (their stan holes are a little smaller than the drawn tank) */
+      for (q = g_ActivePropsHead; q; q = q->next) {
+          f32 tx, tz, ex, ez;
+          if (q->type != PROP_TYPE_OBJ || !q->obj || q->obj->obj != PROP_GASTANK) continue;
+          tx = q->pos.x / s; tz = q->pos.z / s;
+          ex = fabsf(tx - x) - FACEND_ESC_CART_HX; ez = fabsf(tz - z) - FACEND_ESC_CART_HZ;
+          if (ex < 0) ex = 0;
+          if (ez < 0) ez = 0;
+          if (ex * ex + ez * ez < kTankR * kTankR) return 0;
+      } }
+    return 1;
+}
+static s32 cartTry(f32 dx, f32 dz)
+{
+    f32 l = sqrtf(dx * dx + dz * dz);
+    if (l < 1e-4f) return 1;
+    if (l > FACEND_ESC_CART_STEP) { dx *= FACEND_ESC_CART_STEP / l; dz *= FACEND_ESC_CART_STEP / l; }
+    if (cartFits(E.cx + dx, E.cz + dz)) { E.cx += dx; E.cz += dz; return 1; }
+    if (fabsf(dx) > 0.01f && cartFits(E.cx + dx, E.cz)) { E.cx += dx; return 1; }   /* slide along a wall */
+    if (fabsf(dz) > 0.01f && cartFits(E.cx, E.cz + dz)) { E.cz += dz; return 1; }
+    return 0;
+}
+/* the B press is on the cart: Bond close to it, facing it */
+static s32 cartAimed(f32 bx, f32 bz)
+{
+    f32 ex = fabsf(bx - E.cx) - FACEND_ESC_CART_HX, ez = fabsf(bz - E.cz) - FACEND_ESC_CART_HZ, d, yaw, lx, lz, cang, vx, vz;
+    if (ex < 0) ex = 0;
+    if (ez < 0) ez = 0;
+    d = sqrtf(ex * ex + ez * ez);
+    if (d > FACEND_ESC_BOND_R + 12.0f) return 0;
+    yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
+    lx = -sinf(yaw); lz = cosf(yaw);
+    vx = E.cx - bx; vz = E.cz - bz; d = sqrtf(vx * vx + vz * vz);
+    cang = d > 0.01f ? (vx * lx + vz * lz) / d : 1.0f;
+    return cang > 0.35f;
+}
+static void cartTick(s32 dt, s32 bPress)
+{
+    f32 bx, by, bz, dx, dz, px, pz, sx, sz, rx = FACEND_ESC_CART_HX + FACEND_ESC_BOND_R, rz = FACEND_ESC_CART_HZ + FACEND_ESC_BOND_R;
+    s32 freeNow = facend_p4_cart_free();
+    if (!E.cartOn) { E.cartOn = 1; printf(FE ": the gas-tank cart stands in the hall at %.1f %.1f (solid for Bond; pushable from the cease fire on)\n", E.cx, E.cz); }
+    if (!bondAuth(&bx, &by, &bz)) return;
+    dx = E.haveLast ? bx - E.lbx : 0.0f; dz = E.haveLast ? bz - E.lbz : 0.0f;
+    if (dx * dx + dz * dz > 30.0f * 30.0f) dx = dz = 0.0f;   /* a teleport, not a step */
+    if (bondFeet() > HALL + 8.0f || bondFeet() < HALL - 8.0f) { E.haveLast = 1; E.lbx = bx; E.lbz = bz; if (E.grabbed) { E.grabbed = 0; printf(FE ": Bond leaves the cart (off the hall floor)\n"); } return; }
+    if (freeNow && !E.hint) {
+        f32 ex = fabsf(bx - E.cx) - FACEND_ESC_CART_HX, ez = fabsf(bz - E.cz) - FACEND_ESC_CART_HZ;
+        if (ex < 0) ex = 0;
+        if (ez < 0) ez = 0;
+        if (ex * ex + ez * ez < 90.0f * 90.0f) { E.hint = 1; HUDMESSAGEBOTTOM("Push the cart: walk into it or press B."); printf(FE ": hint: push the cart\n"); }
+    }
+    /* B: grab / let go */
+    if (bPress && freeNow && (E.grabbed || cartAimed(bx, bz))) {
+        E.grabbed = !E.grabbed; E.useOwned = 1;
+        if (E.grabbed) { E.grabs++; HUDMESSAGEBOTTOM("You grab the cart."); } else HUDMESSAGEBOTTOM("You let go of the cart.");
+        printf(FE ": B: Bond %s the cart at %.1f %.1f\n", E.grabbed ? "grabs" : "lets go of", E.cx, E.cz);
+    }
+    if (E.grabbed) {
+        f32 ex = fabsf(bx - E.cx) - FACEND_ESC_CART_HX, ez = fabsf(bz - E.cz) - FACEND_ESC_CART_HZ;
+        if (ex < 0) ex = 0;
+        if (ez < 0) ez = 0;
+        if (!freeNow || ex * ex + ez * ez > (FACEND_ESC_BOND_R + 22.0f) * (FACEND_ESC_BOND_R + 22.0f)) { E.grabbed = 0; printf(FE ": Bond let go of the cart (too far)\n"); }
+        else if (dx * dx + dz * dz > 0.0004f) {
+            if (cartTry(dx, dz)) { E.pushTicks += dt; E.blockT = 0; }
+            else if ((E.blockT += dt) > 40) { E.grabbed = 0; E.blocked++; HUDMESSAGEBOTTOM("The cart is stuck."); printf(FE ": the grabbed cart is stuck at %.1f %.1f - let go\n", E.cx, E.cz); }
+        }
+    }
+    /* contact: Bond inside the cart's box (+ his radius) */
+    px = rx - fabsf(bx - E.cx); pz = rz - fabsf(bz - E.cz);
+    if (px > 0.0f && pz > 0.0f) {
+        s32 xAxis;
+        sx = bx >= E.cx ? 1.0f : -1.0f; sz = bz >= E.cz ? 1.0f : -1.0f;
+        {   /* which face did he come through: the one he was outside of last tick (else the shallower one) */
+            f32 ppx = E.haveLast ? rx - fabsf(E.lbx - E.cx) : px, ppz = E.haveLast ? rz - fabsf(E.lbz - E.cz) : pz;
+            if (ppx <= 0.0f && ppz > 0.0f) xAxis = 1;
+            else if (ppz <= 0.0f && ppx > 0.0f) xAxis = 0;
+            else xAxis = px <= pz;
+            if (xAxis && E.haveLast && ppx <= 0.0f) sx = E.lbx >= E.cx ? 1.0f : -1.0f;
+            if (!xAxis && E.haveLast && ppz <= 0.0f) sz = E.lbz >= E.cz ? 1.0f : -1.0f;
+        }
+        if (xAxis) {
+            if (freeNow && dx * -sx > 0.02f) {   /* walking into it along x: push */
+                f32 before = E.cx;
+                if (cartTry(-sx * px, 0.0f) && fabsf(E.cx - before) > 0.001f) {
+                    E.pushTicks += dt;
+                    if (!E.pushes++ || !(E.pushLog++ % 120)) printf(FE ": Bond pushes the cart (%.1f %.1f)\n", E.cx, E.cz);
+                } else E.blocked++;
+            }
+            px = rx - fabsf(bx - E.cx);
+            if (px > 0.0f && pz > 0.0f && !moveBond(E.cx + sx * (rx + 0.05f), bz)) {
+                if (!moveBond(bx, E.cz + sz * (rz + 0.05f)) && !moveBond(bx, E.cz - sz * (rz + 0.05f))) moveBond(E.cx - sx * (rx + 0.05f), bz);
+                E.bondOut++;
+            } else if (px > 0.0f && pz > 0.0f) E.bondOut++;
+        } else {
+            if (freeNow && dz * -sz > 0.02f) {
+                f32 before = E.cz;
+                if (cartTry(0.0f, -sz * pz) && fabsf(E.cz - before) > 0.001f) {
+                    E.pushTicks += dt;
+                    if (!E.pushes++ || !(E.pushLog++ % 120)) printf(FE ": Bond pushes the cart (%.1f %.1f)\n", E.cx, E.cz);
+                } else E.blocked++;
+            }
+            pz = rz - fabsf(bz - E.cz);
+            if (px > 0.0f && pz > 0.0f && !moveBond(bx, E.cz + sz * (rz + 0.05f))) {
+                if (!moveBond(E.cx + sx * (rx + 0.05f), bz) && !moveBond(E.cx - sx * (rx + 0.05f), bz)) moveBond(bx, E.cz - sz * (rz + 0.05f));
+                E.bondOut++;
+            } else if (px > 0.0f && pz > 0.0f) E.bondOut++;
+        }
+    }
+    bondAuth(&bx, &by, &bz);
+    E.haveLast = 1; E.lbx = bx; E.lbz = bz;
+}
+/* the cover geometry: the segment shooter -> Bond crosses the cart's box (+1), Bond close behind it */
+s32 facend_esc_cover_ray(f32 sx, f32 sz)
+{
+    f32 bx, by, bz, ex, ez, dx, dz, t0 = 0.0f, t1 = 1.0f, lo[2], hi[2], o[2], d[2];
+    s32 k;
+    if (!E.cartOn || !bondAuth(&bx, &by, &bz)) return 0;
+    if (bondFeet() > HALL + 8.0f || bondFeet() < HALL - 8.0f) return 0;   /* on the belt / elsewhere: no cover */
+    ex = fabsf(bx - E.cx) - FACEND_ESC_CART_HX; ez = fabsf(bz - E.cz) - FACEND_ESC_CART_HZ;
+    if (ex < 0) ex = 0;
+    if (ez < 0) ez = 0;
+    if (ex * ex + ez * ez > FACEND_ESC_COVER_R * FACEND_ESC_COVER_R) return 0;
+    dx = bx - sx; dz = bz - sz;
+    lo[0] = E.cx - FACEND_ESC_CART_HX - 1.0f; hi[0] = E.cx + FACEND_ESC_CART_HX + 1.0f;
+    lo[1] = E.cz - FACEND_ESC_CART_HZ - 1.0f; hi[1] = E.cz + FACEND_ESC_CART_HZ + 1.0f;
+    o[0] = sx; o[1] = sz; d[0] = dx; d[1] = dz;
+    for (k = 0; k < 2; k++) {
+        if (fabsf(d[k]) < 1e-5f) { if (o[k] < lo[k] || o[k] > hi[k]) return 0; continue; }
+        { f32 a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
+          if (a > b) { f32 tmp = a; a = b; b = tmp; }
+          if (a > t0) t0 = a;
+          if (b < t1) t1 = b;
+          if (t0 > t1) return 0; }
+    }
+    return t0 > 0.0f && t0 < 1.0f;   /* the shooter is outside the box and the line enters it before Bond */
+}
+s32 facend_esc_cover_blocks(struct ChrRecord *shooter)
+{
+    f32 x, y, z, bx, by, bz;
+    if (!live() || facend_phase() == FACEND_PHASE_IDLE || !E.cartOn || !shooter || !shooter->prop) return 0;
+    authOf(shooter, &x, &y, &z);
+    E.coverChecks++;
+    if (!facend_esc_cover_ray(x, z)) { E.coverPass++; return 0; }
+    E.coverBlocks++;
+    if (E.coverBlocks <= 3 || !(E.coverBlocks % 25)) printf(FE ": the cart stops a round from chr 0x%x (%d stopped)\n", (u32)(u16)shooter->chrnum, E.coverBlocks);
+    if (E.absT - E.lastFxT >= 6 && bondAuth(&bx, &by, &bz)) {   /* sparks / a ricochet on the cylinders, shooter side */
+        f32 s = sc(), dx = x - E.cx, dz = z - E.cz, l = sqrtf(dx * dx + dz * dz), hx, hz;
+        coord3d p, n; StandTile *t = tileAt(E.cx, HALL, E.cz, NULL);
+        if (l < 0.01f) { dx = 1.0f; dz = 0.0f; l = 1.0f; }
+        dx /= l; dz /= l;
+        hx = E.cx + dx * (fabsf(dx) * FACEND_ESC_CART_HX + fabsf(dz) * FACEND_ESC_CART_HZ * 0.8f);
+        hz = E.cz + dz * (fabsf(dx) * FACEND_ESC_CART_HX * 0.8f + fabsf(dz) * FACEND_ESC_CART_HZ);
+        p.x = hx * s; p.y = (HALL + 18.0f + (E.coverFx % 3) * 5.0f) * s; p.z = hz * s;
+        n.x = dx; n.y = 0.0f; n.z = dz;
+        if (t) {
+            explosionCreateBulletImpact(&p, &n, 0, (s16)t->room, NULL, -1, 0);
+            bullet_spark_create(&p, 3, 22.0f, (s16)t->room);
+        }
+        if (g_musicSfxBufferPtr) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, (s16)RICO_12_GBU_A_SFX, NULL);
+        E.coverFx++; E.lastFxT = E.absT;
+    }
+    return 1;
+}
+
+/* ------------------------------------------------------------------ the panel, the belt */
+static s32 btnAimed(f32 bx, f32 by, f32 bz)
+{
+    f32 dx = bx - FACEND_ESC_BTN_X, dz = bz - FACEND_ESC_BTN_Z, d = sqrtf(dx * dx + dz * dz), yaw, lx, lz, cang;
+    (void)by;
+    if (d > FACEND_ESC_BTN_REACH || bondFeet() > HALL + 8.0f) return 0;
+    yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
+    lx = -sinf(yaw); lz = cosf(yaw);
+    cang = d > 0.01f ? (-dx * lx - dz * lz) / d : 1.0f;
+    return d < 10.0f || cang > 0.5f;
+}
+static void panelPress(void)
+{
+    f32 sx, sy, sz;
+    if (facend_p4_exit_mode() != 2) {
+        E.btnLocked++;
+        if (E.absT - E.lastLockMsgT > 40) { HUDMESSAGEBOTTOM("The conveyor controls are dead."); E.lastLockMsgT = E.absT; }
+        printf(FE ": B on the conveyor panel: dead (exits still locked)\n");
+        return;
+    }
+    if (E.btnPressed) { HUDMESSAGEBOTTOM("The conveyor is running."); return; }
+    E.btnPressed = 1; E.btnPressT = E.absT;
+    E.beltOn = 1; E.beltOnT = E.absT;
+    facend_p4_open_shutter("the conveyor panel");
+    HUDMESSAGEBOTTOM("Conveyor started - the shutter is opening.");
+    if (g_musicSfxBufferPtr) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, (s16)ALARM_SWITCH_SFX, NULL);
+    if (!E.tunnelDoor) E.tunnelDoor = doorNear(kTunnelDoor[0], kTunnelDoor[1], 30.0f);
+    if (E.tunnelDoor) { openDoor(E.tunnelDoor, "the tunnel door behind the conveyor mouth"); E.tunnelDoorOpen = 1; }
+    else printf(FE ": WARNING: no tunnel door near %.1f %.1f\n", kTunnelDoor[0], kTunnelDoor[1]);
+    facend_p4_shutter_centre(&sx, &sy, &sz);
+    E.distractN = facend_p4_distract(1, sx, sz);
+    E.distractOn = 1; E.distractT = 0;
+    if (!E.clockOn) { s32 r = -1; if (facend_bomb_timer(&r, NULL)) { E.clockOn = 1; E.shadow = r; } }
+    printf(FE ": PANEL: Bond presses the conveyor button - the shutter rolls up, the belt runs, %d soldier(s) look round at the noise (%d ticks)\n", E.distractN, FACEND_ESC_DISTRACT);
+}
+static s32 onBeltZone(f32 x, f32 z, f32 feet)
+{
+    return fabsf(x - FACEND_ESC_BELT_X) <= FACEND_ESC_BELT_HW + 4.0f && z <= FACEND_ESC_BELT_Z0 + 2.0f && z >= FACEND_ESC_BELT_END - 4.0f && feet > HALL + 8.0f && feet < HALL + 34.0f;
+}
+static void beltTick(s32 dt, s32 bPress)
+{
+    f32 bx, by, bz, feet = bondFeet(), dx;
+    if (!bondAuth(&bx, &by, &bz)) return;
+    if (E.drop) {   /* the drop off the belt's end onto the runway ground */
+        f32 u, f;
+        E.dropT += dt; u = E.dropT / 16.0f; if (u > 1.0f) u = 1.0f;
+        f = E.dropF0 + (E.dropF1 - E.dropF0) * u * u;
+        putBond(E.dropX, f * sc(), E.dropZ0 + (E.dropZ1 - E.dropZ0) * u, E.dropTile);
+        if (u >= 1.0f) { E.drop = 0; E.dropped = 1; printf(FE ": Bond lands on the runway (%.1f %.1f, room %d) after a ride of %d ticks\n", E.dropX, E.dropZ1, bondRoom(), E.rideTicks); }
+        return;
+    }
+    if (!E.beltOn) return;
+    {   s32 was = E.onBelt;
+        E.onBelt = onBeltZone(bx, bz, feet) && !(E.dropped && bz < -1400.0f);   /* not back up its tail from the runway */
+        if (E.onBelt && !was && !E.hopNow) { E.hops++; printf(FE ": Bond steps up onto the running belt at z %.1f\n", bz); }
+        E.hopNow = 0;
+    }
+    if (!E.onBelt) {   /* hop on: walking into its side (or B right next to it) */
+        f32 off = bx - FACEND_ESC_BELT_X;
+        dx = E.haveLast ? bx - E.lbx : 0.0f;
+        if (feet < HALL + 6.0f && feet > HALL - 6.0f && bz < FACEND_ESC_BELT_Z0 - 2.0f && bz > -1258.0f && fabsf(off) < 40.0f && fabsf(off) > 4.0f &&
+            ((off > 0 && dx < -0.15f) || (off < 0 && dx > 0.15f) || bPress)) {
+            f32 tx = FACEND_ESC_BELT_X + (off > 0 ? 6.0f : -6.0f), fy = 0;
+            StandTile *t = tileAt(tx, HALL + 10.0f, bz, &fy);
+            if (t && fy / sc() > HALL + 15.0f) {
+                putBond(tx, fy, bz, t); E.hops++; E.hopNow = 1; E.useOwned |= bPress;
+                if (!E.rideZ0) E.rideZ0 = bz;
+                printf(FE ": Bond hops onto the running belt at z %.1f (%s)\n", bz, bPress ? "B" : "walked into it");
+            }
+        }
+        return;
+    }
+    /* the ride: south along the belt, gently centred; he waits at the mouth until the shutter is up */
+    {
+        f32 step = FACEND_ESC_BELT_SPEED * dt / TPS, nz = bz - step, nx = bx + (FACEND_ESC_BELT_X - bx) * (0.12f * dt > 1.0f ? 1.0f : 0.12f * dt);
+        if (!E.rideZ0) E.rideZ0 = bz;
+        if (facend_p4_shutter_frac() < 0.999f && nz < -1259.0f) nz = bz < -1259.0f ? bz : -1259.0f;
+        E.rideTicks += dt; E.rideZ1 = nz;
+        if (nz <= FACEND_ESC_BELT_END) {   /* off the end, onto the runway ground (the drop point on the belt's axis: a support stands beside it) */
+            static const f32 kLandZ[3] = { -1497.0f, -1505.0f, -1514.0f };
+            f32 fy = 0; StandTile *t = NULL; s32 k;
+            nx = FACEND_ESC_BELT_X;
+            for (k = 0; k < 3; k++) { t = tileAt(nx, HALL - 60.0f, kLandZ[k], &fy); if (t && fy / sc() < HALL - 25.0f && portArkPart(t->room) == 3) { E.dropZ1 = kLandZ[k]; break; } t = NULL; }
+            if (t) { E.drop = 1; E.dropT = 0; E.dropX = nx; E.dropZ0 = bz; E.dropF0 = feet; E.dropF1 = fy / sc(); E.dropTile = t; printf(FE ": the belt ends - Bond drops onto the runway (%.1f below)\n", feet - fy / sc()); return; }
+        }
+        if (!moveBond(nx, nz)) { f32 fy = 0; StandTile *t = tileAt(nx, feet - 20.0f, nz, &fy); if (t) putBond(nx, fy, nz, t); }
+        if (!(E.rideTicks % 60 < dt)) return;
+        printf(FE ": riding the belt: z %.1f room %d feet %+.1f\n", nz, bondRoom(), bondFeet() - HALL);
+    }
+}
+
+/* ------------------------------------------------------------------ the runway */
+static s32 pLive(void) { s32 i, n = 0; for (i = 0; i < E.nP; i++) if (E.p[i].st != PS_DEAD && E.p[i].st != PS_NONE) n++; return n; }
+static s32 claimNum(void)
+{
+    s32 n;
+    for (n = 0; n < 64; n++) {
+        s32 num = ES_CHR0 + (E.nextNum++ & 0x3f), i, used = 0;
+        for (i = 0; i < g_NumChrSlots; i++) if (g_ChrSlots[i].model && g_ChrSlots[i].chrnum == num) { used = 1; break; }
+        if (!used) return num;
+    }
+    return ES_CHR0 + 0x3f;
+}
+static s32 spawnPursuer(void)
+{
+    s32 k, i, slot = -1, free = chrGetNumFree();
+    ChrRecord *c;
+    if (free < E.slotsMin) E.slotsMin = free;
+    if (free < FACEND_ESC_FREE_SLOTS) { E.spawnFails++; return 0; }
+    for (i = 0; i < ES_MAXP; i++) if (i >= E.nP || E.p[i].st == PS_DEAD || E.p[i].st == PS_NONE) { slot = i; break; }
+    if (slot < 0) return 0;
+    if (!(c = portArkFacendSpawnSoldier(BODY_Russian_Soldier, claimNum()))) { E.spawnFails++; return 0; }
+    for (k = 0; k < 3; k++) {
+        const EsSrc *s = &kSrc[(E.srcRot + k) % 3];
+        StandTile *t; f32 fy = 0;
+        if (!(t = tileAt(s->x, HALL, s->z, &fy)) || portArkPart(t->room) != 3) continue;
+        if (!placeChr(c, s->x, HALL, s->z)) continue;
+        memset(&E.p[slot], 0, sizeof E.p[slot]);
+        E.p[slot].c = c; E.p[slot].num = c->chrnum; E.p[slot].st = PS_LEG; E.p[slot].src = (E.srcRot + k) % 3; E.p[slot].bestD = 1e9f; E.p[slot].bestLeg = 1e9f;
+        E.p[slot].d0 = distBond(c);
+        if (slot >= E.nP) E.nP = slot + 1;
+        E.srcRot = (E.srcRot + k + 1) % 3;
+        c->accuracyrating = 40; c->alertness = 255;
+        setAi(c, kEsSleep);
+        runTo(c, s->leg[0][0], s->leg[0][1], SPEED_SPRINT);
+        E.spawned++;
+        if (pLive() > E.liveMax) E.liveMax = pLive();
+        printf(FE ": pursuer %d (chr 0x%x) comes running out of the Facility exit (%s), %.0f from Bond, %d live, %d chr slots free\n",
+               slot, (u32)(u16)c->chrnum, s->name, E.p[slot].d0, pLive(), chrGetNumFree());
+        return 1;
+    }
+    /* no exit floor (never seen): the spare soldier is put away */
+    c->hidden |= CHRHIDDEN_REMOVE;
+    E.spawnFails++;
+    printf(FE ": WARNING: no Facility exit floor for a pursuer\n");
+    return 0;
+}
+static void tickPursuer(EsPur *m, s32 i, s32 dt)
+{
+    ChrRecord *c = m->c;
+    f32 x, y, z, d;
+    if (m->st == PS_DEAD || m->st == PS_NONE) return;
+    if (!c || c->chrnum != m->num || !liveChr(c)) { m->st = PS_DEAD; printf(FE ": pursuer %d (chr 0x%x) down\n", i, (u32)(u16)m->num); return; }
+    m->t += dt;
+    authOf(c, &x, &y, &z);
+    d = distBond(c);
+    if (d < m->bestD) m->bestD = d;
+    if (!m->emerged && z < -1478.0f) { m->emerged = 1; E.emerged++; printf(FE ": pursuer %d is out on the runway (%d ticks after the spawn, %.0f from Bond)\n", i, m->t, d); }
+    if (m->bestD < m->d0 - 60.0f && !(m->st & 0x100)) { m->st |= 0x100; E.approached++; }
+    switch (m->st & 0xff) {
+    case PS_LEG: {
+        const EsSrc *s = &kSrc[m->src];
+        f32 lx = s->leg[m->leg][0], lz = s->leg[m->leg][1], dl = sqrtf((x - lx) * (x - lx) + (z - lz) * (z - lz));
+        if (dl < m->bestLeg - 0.5f) { m->bestLeg = dl; m->stuckT = 0; } else m->stuckT += dt;
+        if (dl < 10.0f) {
+            m->leg++; m->bestLeg = 1e9f; m->stuckT = 0;
+            if (m->leg >= s->nLeg) { m->st = (m->st & 0x100) | PS_CHASE; m->lastRun = -1000; E.chased++; return; }
+            runTo(c, s->leg[m->leg][0], s->leg[m->leg][1], SPEED_SPRINT);
+            return;
+        }
+        if (m->stuckT > 50 || (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && m->t > 10)) {   /* the legs are open floor: walk him along */
+            if (!glideStep(c, lx, lz, 2.4f * dt) && m->stuckT > 50) { if (!placeChr(c, lx, HALL - 47.0f, lz)) placeChr(c, lx, HALL, lz); m->stuckT = 0; }
+        }
+        return; }
+    case PS_CHASE: {
+        f32 bx, by, bz;
+        bondAuth(&bx, &by, &bz);
+        if (d <= 230.0f) {
+            m->st = (m->st & 0x100) | PS_ENGAGE; E.engaged++;
+            chrStopFiring(c); setAi(c, kEsFight); c->seen_bond_time = g_GlobalTimer;
+            return;
+        }
+        if (d < m->bestLeg - 0.5f) { m->bestLeg = d; m->stuckT = 0; } else m->stuckT += dt;
+        if (m->t - m->lastRun >= 90 || (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS)) {
+            if (m->t - m->lastRun >= 30) { m->lastRun = m->t; if (!runTo(c, bx, bz, SPEED_SPRINT)) m->stuckT += 30; }
+        }
+        if (m->stuckT > 120) glideStep(c, bx, bz, 2.0f * dt);   /* no route: straight at him over open ground */
+        return; }
+    case PS_ENGAGE:
+        if (d > 330.0f) {
+            m->st = (m->st & 0x100) | PS_CHASE; m->lastRun = -1000; m->bestLeg = 1e9f; m->stuckT = 0;
+            chrStopFiring(c); setAi(c, kEsSleep);
+        }
+        return;
+    }
+}
+static void runwayTick(s32 dt)
+{
+    s32 i;
+    if (!E.runway) {
+        if (!onRunway()) return;
+        if (facend_phase() != FACEND_PHASE_DONE && !facend_p4_cart_free()) return;   /* only after the hostage beat */
+        E.runway = 1; E.runwayT = E.absT; E.runwayBy = E.btnPressed && (E.hops || E.dropped) ? 1 : 2;
+        if (!E.clockOn) { s32 r = -1; if (facend_bomb_timer(&r, NULL)) { E.clockOn = 1; E.shadow = r; } }
+        E.pursuitOn = 1; E.pursuitT = 0; E.lastSpawnT = -1000;
+        printf(FE ": RUNWAY: Bond is out (%s, room %d) - the pursuit starts%s\n", E.runwayBy == 1 ? "by the conveyor" : "by the exit doors", bondRoom(), E.clockOn ? ", the bomb clock runs on" : " (no bomb counting)");
+        if (E.clockOn) {
+            static char msg[80];
+            s32 sec = (E.shadow + TPS - 1) / TPS;
+            sprintf(msg, "The Facility blows in %d:%02d - get to the plane!", sec / 60, sec % 60);
+            HUDMESSAGEBOTTOM(msg);
+        }
+    }
+    if (!E.hutOpened) {
+        DoorRecord *d0 = doorNear(kHutDoor[0][0], kHutDoor[0][1], 30.0f), *d1 = doorNear(kHutDoor[1][0], kHutDoor[1][1], 30.0f);
+        E.hutOpened = 1;
+        if (d0) openDoor(d0, "hut door 1 (the pursuers' way out)");
+        if (d1) openDoor(d1, "hut door 2 (the pursuers' way out)");
+    }
+    E.pursuitT += dt;
+    if (E.zero) return;
+    /* fresh pursuers: a burst of three, then one every FACEND_ESC_PURSUE_GAP ticks up to the live cap */
+    if (onRunway() && !g_CurrentPlayer->bonddead && pLive() < FACEND_ESC_PURSUE_MAX) {
+        s32 gap = E.spawned < 3 ? 30 : FACEND_ESC_PURSUE_GAP;
+        if (E.absT - E.lastSpawnT >= gap) { E.lastSpawnT = E.absT; spawnPursuer(); }
+    }
+    for (i = 0; i < E.nP; i++) tickPursuer(&E.p[i], i, dt);
+    if (E.pursuitT % 300 < dt) printf(FE ": pursuit t %d: spawned %d live %d (max %d) out %d chasing %d engaged %d, chr slots free %d (min %d), bond room %d\n",
+                                       E.pursuitT, E.spawned, pLive(), E.liveMax, E.emerged, E.chased, E.engaged, chrGetNumFree(), E.slotsMin, bondRoom());
+}
+
+/* ------------------------------------------------------------------ the clock, 00:00 */
+static void exitBlast(f32 x, f32 y, f32 z)
+{
+    f32 s = sc(), fy = 0; StandTile *t = tileAt(x, y, z, &fy); coord3d p; u8 rooms[2];
+    if (!t) return;
+    p.x = x * s; p.y = fy + 20.0f * s; p.z = z * s;
+    rooms[0] = (u8)t->room; rooms[1] = 0xff;   /* explosionCreate walks the room list: never NULL */
+    explosionCreate(NULL, &p, t, EXPLOSION_DEF_MASSIVE, 0, 0, rooms, 0);
+    E.exitBlasts++;
+}
+static void clockTick(s32 dt)
+{
+    s32 r = -1, on;
+    if (!E.clockOn) return;
+    on = facend_bomb_timer(&r, NULL);
+    /* the bomb's own clock may stand still while its prop is out of the ticked set: the shadow runs on in real time */
+    if (E.shadow > 0) E.shadow -= dt;
+    if (E.shadow < 0) E.shadow = 0;
+    if (on && r >= 0 && r < E.shadow) E.shadow = r;
+    if (on && r == E.lastRemain) E.stalls++;
+    E.lastRemain = r;
+    if (!E.clockShown) { E.clockShown = 1; printf(FE ": the bomb clock is on the HUD: %d:%02d\n", E.shadow / 3600, (E.shadow / 60) % 60); }
+    countdownTimerSetRunning(FALSE);
+    countdownTimerSetValue((f32)E.shadow);
+    countdownTimerSetVisible(1, TRUE);
+    if (!E.zero) {
+        static const s32 kWarn[3] = { 60, 30, 10 };
+        static const char *const kWarnTxt[3] = { "One minute to the blast!", "Thirty seconds!", "Ten seconds!" };
+        s32 k;
+        for (k = 0; k < 3; k++) if (!(E.warn & (1 << k)) && E.shadow <= kWarn[k] * TPS && E.shadow > 0 && E.runway) { E.warn |= 1 << k; HUDMESSAGEBOTTOM((char *)kWarnTxt[k]); }
+    }
+    if (E.shadow > 0 || E.zero) {
+        if (E.zero) {
+            s32 tz = E.absT - E.zeroT;
+            if (onRunway() && tz <= 50 && (tz % 15) < dt) {   /* the Facility goes up: blasts out of its exits */
+                exitBlast(1752.0f, HALL, -1480.0f); exitBlast(1944.0f, HALL, -1480.0f); exitBlast(FACEND_ESC_BELT_X, HALL, -1480.0f);
+            }
+            if (!E.surround && tz >= 40 && !g_CurrentPlayer->bonddead) {
+                E.surround = 1;
+                if (!portBomb6mDetonating()) { SurroundWithExplosions(0); printf(FE ": 00:00 - the bomb's own chain is not running here: explosions all round Bond\n"); }
+                else printf(FE ": 00:00 - the bomb's chain runs (explosions all round Bond)\n");
+            }
+            if (g_CurrentPlayer->bonddead && !E.bondDead) { E.bondDead = 1; E.bondDeadT = E.absT; printf(FE ": Bond is dead %d ticks after 00:00 - MISSION FAILED\n", tz); }
+        }
+        return;
+    }
+    E.zero = 1; E.zeroT = E.absT; E.exploded = 1;
+    HUDMESSAGEBOTTOM("The Facility is going up!");
+    currentPlayerSetFadeColour(255, 236, 200, 0.85f);
+    currentPlayerAdjustFade(90.0f, 255, 120, 40, 0.0f);
+    printf(FE ": 00:00 - THE FACILITY EXPLODES (Bond %s, room %d, bomb chain %s)\n", onRunway() ? "on the runway" : "not on the runway", bondRoom(), portBomb6mDetonating() ? "running" : "not yet");
+}
+
+/* ------------------------------------------------------------------ tick */
+s32 facend_esc_owns_use(void) { return E.useOwned && E.useOwnedT == E.absT; }
+void facend_esc_tick(s32 dt)
+{
+    s32 bPress = 0;
+    f32 bx, by, bz;
+    if (!live() || dt <= 0 || facend_phase() == FACEND_PHASE_IDLE) return;
+    E.absT += dt;
+    if (!E.armedLog) { E.armedLog = 1; printf(FE ": armed (cart %.1f %.1f, panel %.1f %.1f, belt x %.1f to z %.1f)\n", E.cx, E.cz, FACEND_ESC_BTN_X, FACEND_ESC_BTN_Z, FACEND_ESC_BELT_X, FACEND_ESC_BELT_END); }
+    E.useOwned = 0; E.useOwnedT = E.absT;
+    if (!lvlGetControlsLockedFlag() && joyGetButtonsPressedThisFrame(0, B_BUTTON)) bPress = 1;
+    if (bPress && bondAuth(&bx, &by, &bz) && btnAimed(bx, by, bz)) { E.useOwned = 1; panelPress(); bPress = 0; }
+    cartTick(dt, bPress && !E.useOwned);
+    if (bondAuth(&bx, &by, &bz) && bondFeet() < HALL + 8.0f && bondFeet() > HALL - 8.0f) {   /* the pedestal is solid (Bond slides off it) */
+        f32 rx = 6.5f + FACEND_ESC_BOND_R, rz = 4.0f + FACEND_ESC_BOND_R, px = rx - fabsf(bx - FACEND_ESC_BTN_X), pz = rz - fabsf(bz - (FACEND_ESC_BTN_Z - 0.5f));
+        if (px > 0.0f && pz > 0.0f) {
+            if (px < pz) moveBond(FACEND_ESC_BTN_X + (bx >= FACEND_ESC_BTN_X ? rx : -rx), bz);
+            else if (!moveBond(bx, FACEND_ESC_BTN_Z - 0.5f + (bz >= FACEND_ESC_BTN_Z - 0.5f ? rz : -rz))) moveBond(FACEND_ESC_BTN_X + (bx >= FACEND_ESC_BTN_X ? rx : -rx), bz);
+        }
+    }
+    if (E.useOwned) bPress = 0;
+    beltTick(dt, bPress);
+    if (E.distractOn) {
+        E.distractT += dt;
+        if (E.distractT >= FACEND_ESC_DISTRACT) {
+            ChrRecord *o = facend_p4_ourumov();
+            E.distractOn = 0; E.distractEnd = E.absT;
+            facend_p4_distract(0, 0.0f, 0.0f);
+            hudmsgTopShow(o ? (char *)kOrder : (char *)"Soldier: He's on the belt - after him!\n");
+            E.orderLine = E.absT;
+            printf(FE ": the distraction ends after %d ticks - %s sends them after Bond, everyone opens up again\n", E.distractT, o ? "Ourumov" : "a soldier");
+        } else if (E.distractT % 20 < dt) {   /* keep them looking */
+            f32 sx, sy, sz; facend_p4_shutter_centre(&sx, &sy, &sz); facend_p4_distract(1, sx, sz);
+        }
+    }
+    runwayTick(dt);
+    clockTick(dt);
+}
+
+/* ------------------------------------------------------------------ tests */
+s32 facend_esc_test_place_behind(f32 back)
+{
+    f32 x = E.cx + FACEND_ESC_CART_HX + FACEND_ESC_BOND_R + back, z = E.cz, fy = 0;
+    StandTile *t = tileAt(x, HALL, z, &fy);
+    if (!t || fabsf(fy / sc() - HALL) > 3.0f) return 0;
+    putBond(x, fy, z, t);
+    g_CurrentPlayer->vv_theta = 90.0f;   /* facing -x (west, toward the belt) */
+    E.haveLast = 0;
+    return 1;
+}
+s32 facend_esc_test_set_remain(s32 ticks)
+{
+    s32 ok = facend_bomb_test_set_remain(ticks);
+    if (E.clockOn) E.shadow = ticks;
+    printf(FE ": TEST: the bomb clock to %d ticks (bomb %s)\n", ticks, ok ? "set" : "not found");
+    return ok;
+}
+void facend_esc_info(FacendEscInfo *o)
+{
+    if (!o) return;
+    memset(o, 0, sizeof *o);
+    o->cartOn = E.cartOn; o->cartDraws = E.cartDraws; o->pushable = facend_p4_cart_free(); o->pushes = E.pushes; o->pushTicks = E.pushTicks;
+    o->grabbed = E.grabbed; o->grabs = E.grabs; o->blocked = E.blocked; o->bondOut = E.bondOut; o->hintCart = E.hint;
+    o->cartX = E.cx; o->cartZ = E.cz; o->cartX0 = E.cx0; o->cartZ0 = E.cz0; o->cartMoved = sqrtf((E.cx - E.cx0) * (E.cx - E.cx0) + (E.cz - E.cz0) * (E.cz - E.cz0));
+    o->coverChecks = E.coverChecks; o->coverBlocks = E.coverBlocks; o->coverPass = E.coverPass; o->coverFx = E.coverFx;
+    o->btnDraws = E.btnDraws; o->btnPressed = E.btnPressed; o->btnPressT = E.btnPressT; o->btnLocked = E.btnLocked; o->shutterAsked = E.btnPressed;
+    o->beltOn = E.beltOn; o->beltOnT = E.beltOnT; o->tunnelDoor = E.tunnelDoor != NULL; o->tunnelDoorOpen = E.tunnelDoor ? E.tunnelDoor->openPosition > 0.3f : 0;
+    o->distractOn = E.distractOn; o->distractT = E.distractT; o->distractN = E.distractN; o->distractEnd = E.distractEnd; o->orderLine = E.orderLine;
+    o->onBelt = E.onBelt; o->hops = E.hops; o->rideTicks = E.rideTicks; o->dropped = E.dropped; o->dropT = E.dropT; o->rideZ0 = E.rideZ0; o->rideZ1 = E.rideZ1;
+    o->runway = E.runway; o->runwayT = E.runwayT; o->runwayBy = E.runwayBy; o->pursuitOn = E.pursuitOn; o->spawned = E.spawned; o->live = pLive(); o->liveMax = E.liveMax;
+    o->emerged = E.emerged; o->approached = E.approached; o->engaged = E.engaged; o->slotsMin = E.slotsMin; o->spawnFails = E.spawnFails; o->chased = E.chased;
+    o->clockOn = E.clockOn; o->clockShown = E.clockShown && (clock_drawn_flag & ~(4 | 8)) == 0;   /* the stock damage flash (8) and the pause watch (4) hide it for a moment */ o->remain = E.lastRemain; o->shadow = E.shadow; o->stalls = E.stalls;
+    o->zero = E.zero; o->zeroT = E.zeroT; o->exploded = E.exploded; o->exitBlasts = E.exitBlasts; o->surround = E.surround; o->bondDead = E.bondDead; o->bondDeadT = E.bondDeadT;
+}
+
+/* ------------------------------------------------------------------ drawing (own quads, stock texture 915) */
+enum { EM_SHADE, EM_STEEL, EM_N };
+static sImageTableEntry s_tex[EM_N];
+static s32 s_texLod[EM_N];
+#define ES_MAXQ 1200
+typedef struct { f32 p[4][3]; f32 st[4][2]; u8 c[4][3]; u8 mat; } EsQuad;
+static EsQuad s_q[ES_MAXQ];
+static s32 s_nq;
+static void q4c(const f32 a[3], const f32 b[3], const f32 c[3], const f32 d[3], const u8 col[3], s32 mat, f32 su, f32 tv)
+{
+    EsQuad *q; s32 v;
+    f32 ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    f32 nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = sqrtf(nx * nx + ny * ny + nz * nz), k;
+    if (s_nq >= ES_MAXQ) return;
+    q = &s_q[s_nq++];
+    memcpy(q->p[0], a, 12); memcpy(q->p[1], b, 12); memcpy(q->p[2], c, 12); memcpy(q->p[3], d, 12);
+    /* a soft fixed light: tops bright, faces by their facing (double sided: |n|) */
+    if (l < 1e-6f) l = 1.0f;
+    k = 0.55f + 0.45f * fabsf(ny / l) * (ny >= 0 ? 1.0f : 0.5f) + 0.18f * fabsf(nx / l) - 0.08f * fabsf(nz / l);
+    if (k > 1.0f) k = 1.0f;
+    for (v = 0; v < 4; v++) { q->c[v][0] = (u8)(col[0] * k); q->c[v][1] = (u8)(col[1] * k); q->c[v][2] = (u8)(col[2] * k); }
+    q->st[0][0] = 0; q->st[0][1] = 0; q->st[1][0] = su; q->st[1][1] = 0; q->st[2][0] = su; q->st[2][1] = tv; q->st[3][0] = 0; q->st[3][1] = tv;
+    q->mat = (u8)mat;
+}
+/* an axis box (auth): x0..x1, y0..y1, z0..z1 (5 faces: no bottom) */
+static void box(f32 x0, f32 x1, f32 y0, f32 y1, f32 z0, f32 z1, const u8 col[3], s32 mat)
+{
+    f32 a[3], b[3], c[3], d[3];
+#define P(v, X, Y, Z) (v[0] = X, v[1] = Y, v[2] = Z)
+    P(a, x0, y1, z0); P(b, x1, y1, z0); P(c, x1, y1, z1); P(d, x0, y1, z1); q4c(a, b, c, d, col, mat, (x1 - x0) * 1.5f, (z1 - z0) * 1.5f);
+    P(a, x0, y1, z0); P(b, x1, y1, z0); P(c, x1, y0, z0); P(d, x0, y0, z0); q4c(a, b, c, d, col, mat, (x1 - x0) * 1.5f, (y1 - y0) * 1.5f);
+    P(a, x0, y1, z1); P(b, x1, y1, z1); P(c, x1, y0, z1); P(d, x0, y0, z1); q4c(a, b, c, d, col, mat, (x1 - x0) * 1.5f, (y1 - y0) * 1.5f);
+    P(a, x0, y1, z0); P(b, x0, y1, z1); P(c, x0, y0, z1); P(d, x0, y0, z0); q4c(a, b, c, d, col, mat, (z1 - z0) * 1.5f, (y1 - y0) * 1.5f);
+    P(a, x1, y1, z0); P(b, x1, y1, z1); P(c, x1, y0, z1); P(d, x1, y0, z0); q4c(a, b, c, d, col, mat, (z1 - z0) * 1.5f, (y1 - y0) * 1.5f);
+#undef P
+}
+/* an upright cylinder (8 sides) with a domed top (an octagon) */
+static void cyl(f32 x, f32 z, f32 r, f32 y0, f32 y1, const u8 col[3], s32 mat)
+{
+    f32 a[3], b[3], c[3], d[3], px[8], pz[8];
+    s32 i;
+    for (i = 0; i < 8; i++) { f32 t = i * 0.785398f + 0.3927f; px[i] = x + cosf(t) * r; pz[i] = z + sinf(t) * r; }
+    for (i = 0; i < 8; i++) {
+        s32 j = (i + 1) & 7;
+        a[0] = px[i]; a[1] = y1; a[2] = pz[i]; b[0] = px[j]; b[1] = y1; b[2] = pz[j];
+        c[0] = px[j]; c[1] = y0; c[2] = pz[j]; d[0] = px[i]; d[1] = y0; d[2] = pz[i];
+        q4c(a, b, c, d, col, mat, r * 1.2f, (y1 - y0) * 1.5f);
+    }
+    {   /* the shoulder: a smaller octagon a little higher, joined to the rim */
+        f32 qx[8], qz[8], ys = y1 + r * 0.45f;
+        for (i = 0; i < 8; i++) { f32 t = i * 0.785398f + 0.3927f; qx[i] = x + cosf(t) * r * 0.45f; qz[i] = z + sinf(t) * r * 0.45f; }
+        for (i = 0; i < 8; i++) {
+            s32 j = (i + 1) & 7;
+            a[0] = px[i]; a[1] = y1; a[2] = pz[i]; b[0] = px[j]; b[1] = y1; b[2] = pz[j];
+            c[0] = qx[j]; c[1] = ys; c[2] = qz[j]; d[0] = qx[i]; d[1] = ys; d[2] = qz[i];
+            q4c(a, b, c, d, col, mat, r, r);
+        }
+        a[0] = qx[0]; a[1] = ys; a[2] = qz[0]; b[0] = qx[1]; b[1] = ys; b[2] = qz[1]; c[0] = qx[2]; c[1] = ys; c[2] = qz[2]; d[0] = qx[3]; d[1] = ys; d[2] = qz[3];
+        q4c(a, b, c, d, col, mat, r, r);
+        a[0] = qx[0]; a[2] = qz[0]; b[0] = qx[3]; b[2] = qz[3]; c[0] = qx[4]; c[2] = qz[4]; d[0] = qx[7]; d[2] = qz[7];
+        q4c(a, b, c, d, col, mat, r, r);
+        a[0] = qx[4]; a[2] = qz[4]; b[0] = qx[5]; b[2] = qz[5]; c[0] = qx[6]; c[2] = qz[6]; d[0] = qx[7]; d[2] = qz[7];
+        q4c(a, b, c, d, col, mat, r, r);
+    }
+}
+static void buildCart(void)
+{
+    static const u8 cFrame[3] = { 92, 98, 104 }, cBed[3] = { 120, 112, 96 }, cWheel[3] = { 34, 34, 36 }, cHandle[3] = { 150, 40, 30 };
+    static const u8 cCyl[2][3] = { { 92, 128, 112 }, { 104, 120, 150 } }, cValve[3] = { 196, 176, 90 }, cBand[3] = { 210, 210, 200 };
+    f32 x = E.cx, z = E.cz, hx = FACEND_ESC_CART_HX, hz = FACEND_ESC_CART_HZ, fy = HALL;
+    s32 i, j;
+    /* wheels (castors), the chassis rails, the bed */
+    for (i = 0; i < 4; i++) {
+        f32 wx = x + ((i & 1) ? hx - 4.0f : -hx + 4.0f), wz = z + ((i & 2) ? hz - 2.5f : -hz + 2.5f);
+        box(wx - 2.6f, wx + 2.6f, fy, fy + 5.0f, wz - 1.2f, wz + 1.2f, cWheel, EM_SHADE);
+        box(wx - 1.0f, wx + 1.0f, fy + 5.0f, fy + 7.0f, wz - 1.0f, wz + 1.0f, cFrame, EM_STEEL);
+    }
+    box(x - hx, x + hx, fy + 7.0f, fy + 9.0f, z - hz, z + hz, cFrame, EM_STEEL);
+    box(x - hx + 0.5f, x + hx - 0.5f, fy + 9.0f, fy + 10.0f, z - hz + 0.5f, z + hz - 0.5f, cBed, EM_STEEL);
+    /* the low side rails that hold the cylinders */
+    box(x - hx, x + hx, fy + 10.0f, fy + 18.0f, z - hz, z - hz + 1.2f, cFrame, EM_STEEL);
+    box(x - hx, x + hx, fy + 10.0f, fy + 18.0f, z + hz - 1.2f, z + hz, cFrame, EM_STEEL);
+    box(x - hx, x - hx + 1.2f, fy + 10.0f, fy + 18.0f, z - hz, z + hz, cFrame, EM_STEEL);
+    /* the push handle at the east end (the side Bond pushes from) */
+    box(x + hx - 1.5f, x + hx, fy + 10.0f, fy + 30.0f, z - hz, z - hz + 1.5f, cFrame, EM_STEEL);
+    box(x + hx - 1.5f, x + hx, fy + 10.0f, fy + 30.0f, z + hz - 1.5f, z + hz, cFrame, EM_STEEL);
+    box(x + hx - 0.5f, x + hx + 2.5f, fy + 28.0f, fy + 31.0f, z - hz, z + hz, cHandle, EM_SHADE);
+    /* six gas cylinders, two rows of three, banded, brass valves */
+    for (i = 0; i < 3; i++) for (j = 0; j < 2; j++) {
+        f32 px = x - hx + 7.0f + i * 10.5f, pz = z + (j ? 4.8f : -4.8f);
+        const u8 *cc = cCyl[(i + j) & 1];
+        cyl(px, pz, 4.4f, fy + 10.0f, fy + 32.0f, cc, EM_STEEL);
+        cyl(px, pz, 4.5f, fy + 24.0f, fy + 25.5f, cBand, EM_SHADE);
+        box(px - 0.9f, px + 0.9f, fy + 33.5f, fy + 36.5f, pz - 0.9f, pz + 0.9f, cValve, EM_SHADE);
+        box(px - 2.0f, px + 2.0f, fy + 36.5f, fy + 37.3f, pz - 0.5f, pz + 0.5f, cValve, EM_SHADE);
+    }
+    /* the strap across the cylinders */
+    box(x - hx + 1.0f, x + hx - 2.0f, fy + 21.0f, fy + 22.6f, z - hz + 0.2f, z - hz + 0.8f, cHandle, EM_SHADE);
+    box(x - hx + 1.0f, x + hx - 2.0f, fy + 21.0f, fy + 22.6f, z + hz - 0.8f, z + hz - 0.2f, cHandle, EM_SHADE);
+}
+static void buildPanel(void)
+{   /* a free-standing control pedestal (the south wall's tiles stand proud of the floor's edge): post, console, face north */
+    static const u8 cBox[3] = { 120, 124, 120 }, cDark[3] = { 40, 40, 44 }, cYel[3] = { 220, 180, 30 }, cRed[3] = { 210, 30, 24 }, cGrn[3] = { 40, 200, 60 }, cLamp0[3] = { 70, 30, 20 };
+    f32 x = FACEND_ESC_BTN_X, zc = FACEND_ESC_BTN_Z, fy = HALL, zb = zc - 4.0f, zf = zc + 3.0f;
+    u8 lamp[3]; s32 on = E.btnPressed, blink = !on && facend_p4_exit_mode() == 2 && ((E.absT / 20) & 1);
+    box(x - 7.5f, x + 7.5f, fy, fy + 1.5f, zb - 1.0f, zf + 1.0f, cDark, EM_SHADE);                    /* the foot plate */
+    box(x - 2.5f, x + 2.5f, fy + 1.5f, fy + 28.0f, zc - 2.5f, zc + 1.5f, cBox, EM_STEEL);              /* the post */
+    box(x - 6.5f, x + 6.5f, fy + 28.0f, fy + 43.0f, zb, zf, cBox, EM_STEEL);                           /* the console */
+    box(x - 5.5f, x + 5.5f, fy + 29.0f, fy + 42.0f, zf, zf + 0.3f, cYel, EM_SHADE);                    /* the yellow face */
+    box(x - 3.8f, x + 3.8f, fy + 31.0f, fy + 39.0f, zf + 0.3f, zf + 0.6f, cDark, EM_SHADE);            /* the black ring */
+    box(x - 2.6f, x + 2.6f, fy + 32.2f, fy + 37.8f, zf + 0.6f, zf + (on ? 1.0f : 2.4f), on ? cGrn : cRed, EM_SHADE);   /* the mushroom button (pressed in) */
+    memcpy(lamp, on ? cGrn : blink ? cRed : cLamp0, 3);
+    box(x - 1.4f, x + 1.4f, fy + 43.0f, fy + 45.4f, zc - 1.4f, zc + 1.4f, lamp, EM_SHADE);             /* the status lamp on top */
+    box(x - 0.8f, x + 0.8f, fy + 1.5f, fy + 28.0f, zb - 0.6f, zb + 1.0f, cDark, EM_SHADE);            /* the cable conduit */
+}
+static s16 s16c(f32 v) { if (v > 32767.0f) v = 32767.0f; if (v < -32768.0f) v = -32768.0f; return (s16)(v + (v >= 0 ? 0.5f : -0.5f)); }
+static Gfx *emit(Gfx *gdl, const f32 o[3], f32 k, s32 mat)
+{
+    s32 i = 0;
+    while (i < s_nq) {
+        s32 idx[4], n = 0, j, v, m;
+        Vtx *vt;
+        for (; i < s_nq && n < 4; i++) if (s_q[i].mat == mat) idx[n++] = i;
+        if (!n) break;
+        if (!(vt = dynAllocateVertices(n * 4))) break;
+        for (j = 0; j < n; j++) for (v = 0; v < 4; v++) {
+            Vtx *q = &vt[j * 4 + v];
+            const EsQuad *s = &s_q[idx[j]];
+            s32 a;
+            for (a = 0; a < 3; a++) q->v.ob[a] = s16c((s->p[v][a] * k - o[a]) * ES_FXS);
+            q->v.flag = 0;
+            q->v.tc[0] = s16c(s->st[v][0] * 32.0f); q->v.tc[1] = s16c(s->st[v][1] * 32.0f);
+            q->v.cn[0] = s->c[v][0]; q->v.cn[1] = s->c[v][1]; q->v.cn[2] = s->c[v][2]; q->v.cn[3] = 0xff;
+        }
+        gSPVertex(gdl++, osVirtualToPhysical(vt), n * 4, 0);
+        for (m = 0; m < n; m++) gSP2Triangles(gdl++, m * 4, m * 4 + 1, m * 4 + 2, 0, m * 4, m * 4 + 2, m * 4 + 3, 0);
+    }
+    return gdl;
+}
+Gfx *facend_esc_draw(Gfx *gdl, s32 room)
+{
+    f32 o[3], k, mf[4][4];
+    s32 i, j, mat, cart = 0, panel = 0, cartRoom = FACEND_ROOM(66);
+    Mtx *m;
+    if (!live() || facend_phase() == FACEND_PHASE_IDLE) return gdl;
+    { StandTile *t = tileAt(E.cx, HALL, E.cz, NULL); if (t) cartRoom = t->room; }
+    if (room != cartRoom && room != FACEND_ROOM(66)) return gdl;
+    k = get_room_data_float2() * get_room_data_float1();
+    if (k <= 0.0f) return gdl;
+    s_nq = 0;
+    if (room == cartRoom) { buildCart(); cart = 1; }
+    if (room == FACEND_ROOM(66)) { buildPanel(); panel = 1; }
+    if (s_nq >= ES_MAXQ && !E.qFullLog) { E.qFullLog = 1; printf(FE ": WARNING: the quad buffer is full (%d)\n", s_nq); }
+    if (cart && !E.qLog) { E.qLog = 1; printf(FE ": draw: %d quads (cart%s)\n", s_nq, panel ? " + panel" : ""); }
+    if (!s_nq) return gdl;
+    if (!s_tex[EM_STEEL].index) { s_tex[EM_STEEL].index = 915; s_tex[EM_STEEL].width = s_tex[EM_STEEL].height = 64; s_tex[EM_STEEL].format = G_IM_FMT_RGBA; s_tex[EM_STEEL].depth = G_IM_SIZ_16b; s_texLod[EM_STEEL] = 0; }
+    o[0] = ptr_bgdata_room_fileposition_list[room].pos.x; o[1] = ptr_bgdata_room_fileposition_list[room].pos.y; o[2] = ptr_bgdata_room_fileposition_list[room].pos.z;
+    if (!(m = dynAllocateMatrix())) return gdl;
+    for (i = 0; i < 4; i++) for (j = 0; j < 4; j++) mf[i][j] = i == j ? 1.0f : 0.0f;
+    mf[0][0] = mf[1][1] = mf[2][2] = 1.0f / ES_FXS;
+    matrix_4x4_f32_to_s32(mf, (s32 (*)[4])m);
+    gdl = bgScissorCurrentPlayerViewDefault(gdl);
+    gdl = applyRoomMatrixToDisplayList(gdl, room);
+    gSPMatrix(gdl++, osVirtualToPhysical(m), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_NOPUSH);
+    for (mat = EM_N - 1; mat >= 0; mat--) {
+        for (i = 0; i < s_nq; i++) if (s_q[i].mat == mat) break;
+        if (i >= s_nq) continue;
+        gDPPipeSync(gdl++);
+        if (mat == EM_STEEL) {
+            if (!s_texLod[mat]) {
+                struct tex *t;
+                texLoad((s32 *)&s_tex[mat], NULL);
+                t = texFindInPool(915, NULL);
+                if (t) { s_tex[mat].width = t->width; s_tex[mat].height = t->height; s_tex[mat].format = t->gbiformat; s_tex[mat].depth = t->depth; if (t->maxlod > 1) s_tex[mat].level = (u8)t->maxlod; }
+                s_texLod[mat] = 1;
+                printf(FE ": texture 915 %s\n", t ? "in the stage pool" : "NOT in the pool");
+            }
+            texSelect(&gdl, &s_tex[mat], 1, 1, 0);
+            gDPSetCombineLERP(gdl++, TEXEL0, 0, SHADE, 0, 0, 0, 0, SHADE, TEXEL0, 0, SHADE, 0, 0, 0, 0, SHADE);
+            gDPSetTextureFilter(gdl++, G_TF_BILERP);
+            gDPSetTexturePersp(gdl++, G_TP_PERSP);
+        } else {
+            gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
+            gDPSetCombineLERP(gdl++, 0, 0, 0, SHADE, 0, 0, 0, SHADE, 0, 0, 0, SHADE, 0, 0, 0, SHADE);
+        }
+        gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
+        gSPClearGeometryMode(gdl++, G_LIGHTING | G_TEXTURE_GEN | G_CULL_BOTH | G_FOG);
+        gSPSetGeometryMode(gdl++, G_SHADE | G_SHADING_SMOOTH | G_ZBUFFER);
+        gdl = emit(gdl, o, k, mat);
+    }
+    gDPPipeSync(gdl++);
+    gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
+    gSPSetGeometryMode(gdl++, G_CULL_BACK);
+    gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
+    if (cart) E.cartDraws++;
+    if (panel) E.btnDraws++;
+    return gdl;
+}

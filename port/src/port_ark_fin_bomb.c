@@ -325,6 +325,13 @@ void facend_bomb_on_press(struct WeaponObjRecord *w, s32 before, s32 after)
         printf(FB ": Bond sets the bomb to 03.00 (%d -> %d ticks)%s\n", before, after, B.countdown ? " during Ourumov's countdown" : "");
     }
 }
+s32 facend_bomb_test_set_remain(s32 ticks)   /* GM-20 tests: the planted bomb to ticks left */
+{
+    extern s32 portBomb6mSetRemain(const struct WeaponObjRecord *w, s32 ticks);
+    if (!B.planted || !B.w) return 0;
+    B.remain = ticks;
+    return portBomb6mSetRemain(B.w, ticks);
+}
 s32 facend_bomb_timer(s32 *remain, s32 *switched)
 {
     if (remain) *remain = B.planted ? B.remain : -1;

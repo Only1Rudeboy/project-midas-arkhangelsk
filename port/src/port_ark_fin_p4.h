@@ -85,4 +85,10 @@ struct ChrRecord *facend_p4_ourumov(void);
 s32 facend_p4_test_bond_kills(s32 n);                        /* What-If: Bond kills up to n live storm soldiers */
 struct DoorRecord *facend_p4_exit(s32 k);                    /* door 57 (k 0) / 58 (k 1) as last seen, NULL before */
 s32 facend_p4_shutter_centre(f32 *x, f32 *y, f32 *z);         /* auth: the mouth centre on the hall floor side */
+/* GM-20 (5.9, port_ark_fin_esc.c) */
+s32 facend_p4_open_shutter(const char *why);                  /* the conveyor panel: roll the unlocked shutter up; returns its state */
+f32 facend_p4_shutter_frac(void);
+s32 facend_p4_cart_free(void);                                 /* 1 from the cease fire after the shot on */
+s32 facend_p4_distract(s32 on, f32 x, f32 z);                  /* the hall soldiers look round at (x, z) / fight again */
+s32 facend_p4_firing(void);                                    /* hall soldiers firing at Bond right now */
 #endif
