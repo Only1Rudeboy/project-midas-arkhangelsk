@@ -98,7 +98,7 @@ s32  facend_p2_alec_spare(struct ChrRecord *self, struct ChrRecord *victim);    
 
 /* read-only state for the smoke spec / console */
 typedef struct FacendP2Info {
-    s32 armed, doorSeen, alecIn, bondIn, calls, waitTicks, doorAssist;
+    s32 armed, doorSeen, alecIn, bondIn, calls, waitTicks, doorAssist, chrDoorBlocked;
     s32 sealed, placed, alarm, stage, sprintTicks, sprintAssist, trigger, trigForced;
     s32 g1Num, g2Num, blind[2], woke[2], out[2], arrived[2], hits[2], forced[2], killer[2], dead[2];
     s32 fall[2];               /* 0 none, 1 running, 2 landed */

@@ -9488,6 +9488,10 @@ void chrlvTravelTick(ChrRecord *self, coord3d *arg1, StandTile *arg2, struct way
                 extern s32 portSurbunkDoorLocked(PropRecord *who, DoorRecord *door);
                 if (!(obj->flags2 & PROPFLAG_DOOR_OPENTOFRONT) && portSurbunkDoorLocked(self_prop, phi_s3->door)) obj = NULL;
             }
+            {   /* Arkhangelsk GM-25: the decoder door waits for Bond's decoder (port_ark_fin_p2.c) */
+                extern s32 facend_p2_chr_door_blocked(PropRecord *who, DoorRecord *door);
+                if (obj && !(obj->flags2 & PROPFLAG_DOOR_OPENTOFRONT) && facend_p2_chr_door_blocked(self_prop, phi_s3->door)) obj = NULL;
+            }
             if (obj && !(obj->flags2 & PROPFLAG_DOOR_OPENTOFRONT))
 #else
             if (!(obj->flags2 & PROPFLAG_DOOR_OPENTOFRONT))

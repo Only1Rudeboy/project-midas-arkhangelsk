@@ -111,6 +111,7 @@ static struct {
     s32 cartOn; f32 cx, cz, cx0, cz0, lbx, lbz; s32 haveLast, pushes, pushTicks, grabbed, grabs, blocked, blockT, bondOut, hint, pushLog;
     s32 coverChecks, coverBlocks, coverPass, coverFx, lastFxT;
     s32 cartDraws, btnDraws;
+    s32 rollOn, rollT, rollDone, rollDoneT, rollStuckT, rollCarry, rollSteer, rollStarts, rollBy; f32 rollX0, rollMin, rollMax, rollLastD;   /* GM-25 (t920u): the B roll */
     /* the panel, the belt */
     s32 btnPressed, btnPressT, btnLocked, lastLockMsgT, useOwned, useOwnedT, beltOn, beltOnT;
     DoorRecord *tunnelDoor; s32 tunnelDoorOpen, tunnelKey0, tunnelKeySaved, tunnelLocked;
@@ -313,6 +314,62 @@ static s32 cartAimed(f32 bx, f32 bz)
     cang = d > 0.01f ? (vx * lx + vz * lz) / d : 1.0f;
     return cang > 0.35f;
 }
+/* GM-25 (Rudi t920u): B on the cart (from the cease fire on) sets it rolling by itself toward the conveyor at an even
+ * FACEND_ESC_ROLL_SPEED; Bond close behind it is carried along (his cover stays: the cover ray is the cart's box),
+ * he may step away. A soldier / body in the lane: it steers round (z), a stall ends the roll (logged). */
+static void rollStart(const char *by)
+{
+    E.rollOn = 1; E.rollT = 0; E.rollStuckT = 0; E.rollX0 = E.cx; E.rollStarts++; E.rollMin = 1e9f; E.rollMax = 0.0f; E.rollLastD = -1.0f;
+    E.grabbed = 0;
+    HUDMESSAGEBOTTOM("The cart rolls toward the conveyor.");
+    printf(FE ": ROLL: %s - the cart rolls by itself from %.1f %.1f toward the conveyor (to x %.1f, %.2f auth/tick)\n", by, E.cx, E.cz, FACEND_ESC_ROLL_END_X, FACEND_ESC_ROLL_SPEED);
+}
+static void rollTick(s32 dt)
+{
+    f32 bx, by, bz, ox = E.cx, oz = E.cz, step, dz, moved, ex, ez;
+    s32 k, carry;
+    if (!E.rollOn) return;
+    E.rollT += dt;
+    carry = 0;
+    if (bondAuth(&bx, &by, &bz) && bondFeet() < HALL + 8.0f && bondFeet() > HALL - 8.0f) {
+        ex = fabsf(bx - E.cx) - FACEND_ESC_CART_HX; ez = fabsf(bz - E.cz) - FACEND_ESC_CART_HZ;
+        if (ex < 0) ex = 0;
+        if (ez < 0) ez = 0;
+        carry = bx > E.cx && ex * ex + ez * ez <= (FACEND_ESC_BOND_R + 14.0f) * (FACEND_ESC_BOND_R + 14.0f);   /* close behind it (east) */
+    }
+    for (k = 0; k < dt; k++) {
+        step = FACEND_ESC_ROLL_SPEED;
+        if (E.cx - step < FACEND_ESC_ROLL_END_X) step = E.cx - FACEND_ESC_ROLL_END_X;
+        if (step <= 0.001f) break;
+        dz = (E.cz0 - E.cz) * 0.05f;   /* back onto its line after a steer */
+        if (dz > 0.6f) dz = 0.6f;
+        if (dz < -0.6f) dz = -0.6f;
+        if (cartFits(E.cx - step, E.cz + dz)) { E.cx -= step; E.cz += dz; continue; }
+        if (cartFits(E.cx - step, E.cz + 0.9f)) { E.cx -= step; E.cz += 0.9f; E.rollSteer++; continue; }
+        if (cartFits(E.cx - step, E.cz - 0.9f)) { E.cx -= step; E.cz -= 0.9f; E.rollSteer++; continue; }
+        break;
+    }
+    moved = sqrtf((E.cx - ox) * (E.cx - ox) + (E.cz - oz) * (E.cz - oz));
+    if (E.rollT > dt && moved > 0.001f && E.cx > FACEND_ESC_ROLL_END_X + 0.01f) { f32 v = moved / (f32)dt;   /* (the last, shortened step not counted) */ if (v < E.rollMin) E.rollMin = v; if (v > E.rollMax) E.rollMax = v; }
+    if (carry && moved > 0.001f) { if (!moveBond(bx + (E.cx - ox), bz + (E.cz - oz))) carry = 0; else E.rollCarry += dt; }
+    if (E.cx <= FACEND_ESC_ROLL_END_X + 0.01f) {
+        E.rollOn = 0; E.rollDone = 1; E.rollDoneT = E.absT;
+        printf(FE ": ROLL: the cart is at the conveyor (%.1f %.1f) after %d ticks (%.1f auth, speed %.2f .. %.2f, steered %d, Bond carried %d ticks)\n",
+               E.cx, E.cz, E.rollT, E.rollX0 - E.cx, E.rollMin < 1e8f ? E.rollMin : 0.0f, E.rollMax, E.rollSteer, E.rollCarry);
+        return;
+    }
+    if (moved < 0.001f) {
+        if ((E.rollStuckT += dt) > 90) {
+            E.rollOn = 0; E.rollDone = 2; E.rollDoneT = E.absT;
+            printf(FE ": ROLL: WARNING: the cart is stuck at %.1f %.1f after %d ticks - the roll ends there\n", E.cx, E.cz, E.rollT);
+        }
+    } else E.rollStuckT = 0;
+}
+s32 facend_esc_cart_roll(s32 *ticks)
+{
+    if (ticks) *ticks = E.rollT;
+    return E.rollOn ? 1 : E.rollDone ? 2 : 0;
+}
 static void cartTick(s32 dt, s32 bPress)
 {
     f32 bx, by, bz, dx, dz, px, pz, sx, sz, rx = FACEND_ESC_CART_HX + FACEND_ESC_BOND_R, rz = FACEND_ESC_CART_HZ + FACEND_ESC_BOND_R;
@@ -329,6 +386,11 @@ static void cartTick(s32 dt, s32 bPress)
         if (ex * ex + ez * ez < 90.0f * 90.0f) { E.hint = 1; HUDMESSAGEBOTTOM("Push the cart: walk into it or press B."); printf(FE ": hint: push the cart\n"); }
     }
     /* B: grab / let go */
+    if (bPress && freeNow && !E.rollOn && !E.rollDone && cartAimed(bx, bz)) { E.useOwned = 1; rollStart("B on the cart"); bPress = 0; }
+    if (E.rollOn) {   /* rolling by itself (rollTick): Bond only kept out of it (no pushes / grabs) */
+        dx = dz = 0.0f;
+        freeNow = 0;
+    }
     if (bPress && freeNow && (E.grabbed || cartAimed(bx, bz))) {
         E.grabbed = !E.grabbed; E.useOwned = 1;
         if (E.grabbed) { E.grabs++; HUDMESSAGEBOTTOM("You grab the cart."); } else HUDMESSAGEBOTTOM("You let go of the cart.");
@@ -755,6 +817,7 @@ void facend_esc_tick(s32 dt)
     if (!lvlGetControlsLockedFlag() && joyGetButtonsPressedThisFrame(0, B_BUTTON)) bPress = 1;
     if (bPress && bondAuth(&bx, &by, &bz) && btnAimed(bx, by, bz)) { E.useOwned = 1; panelPress(); bPress = 0; }
     if (bondAuth(&bx, &by, &bz)) { E.mdx = E.haveMv ? bx - E.mpx : 0.0f; if (fabsf(E.mdx) > 30.0f) E.mdx = 0.0f; }
+    rollTick(dt);
     cartTick(dt, bPress && !E.useOwned);
     if (bondAuth(&bx, &by, &bz) && bondFeet() < HALL + 8.0f && bondFeet() > HALL - 8.0f) {   /* the pedestal is solid (Bond slides off it) */
         f32 rx = 6.5f + FACEND_ESC_BOND_R, rz = 4.0f + FACEND_ESC_BOND_R, px = rx - fabsf(bx - FACEND_ESC_BTN_X), pz = rz - fabsf(bz - (FACEND_ESC_BTN_Z - 0.5f));
@@ -809,6 +872,8 @@ void facend_esc_info(FacendEscInfo *o)
     memset(o, 0, sizeof *o);
     o->cartOn = E.cartOn; o->cartDraws = E.cartDraws; o->pushable = facend_p4_cart_free(); o->pushes = E.pushes; o->pushTicks = E.pushTicks;
     o->grabbed = E.grabbed; o->grabs = E.grabs; o->blocked = E.blocked; o->bondOut = E.bondOut; o->hintCart = E.hint;
+    o->rollOn = E.rollOn; o->rollT = E.rollT; o->rollDone = E.rollDone; o->rollStarts = E.rollStarts; o->rollCarry = E.rollCarry; o->rollSteer = E.rollSteer;
+    o->rollMin = E.rollMin < 1e8f ? E.rollMin : 0.0f; o->rollMax = E.rollMax; o->rollDist = E.rollStarts ? E.rollX0 - E.cx : 0.0f;
     o->cartX = E.cx; o->cartZ = E.cz; o->cartX0 = E.cx0; o->cartZ0 = E.cz0; o->cartMoved = sqrtf((E.cx - E.cx0) * (E.cx - E.cx0) + (E.cz - E.cz0) * (E.cz - E.cz0));
     o->coverChecks = E.coverChecks; o->coverBlocks = E.coverBlocks; o->coverPass = E.coverPass; o->coverFx = E.coverFx;
     o->btnDraws = E.btnDraws; o->btnPressed = E.btnPressed; o->btnPressT = E.btnPressT; o->btnLocked = E.btnLocked; o->tunnelLocked = E.tunnelDoor && (E.tunnelDoor->keyflags & 0x80u) != 0;

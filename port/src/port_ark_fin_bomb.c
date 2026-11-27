@@ -211,9 +211,237 @@ void portArkPropdefFixTankPad(ObjectRecord *o)
         if (t) { bp->stan = t; s_fixedTanks++; }
     }
 }
+
+/* ------------------------------------------------------------------ GM-25 (Rudi t919u): the plant view */
+/* Bond at the green marker presses Z with the bomb: a short locked first-person view on the tank (FP_LEN ticks).
+ * He steps up to the tank face and looks at the marker; his own hand (a drawn sleeve / cuff / hand, no ROM model -
+ * the stock gun model is hidden meanwhile) carries the bomb case onto the marker, the stock placement sets the real
+ * bomb there (the plant: the decoder door blows - package 4 forces the hostage tableau behind him at once), then his
+ * index finger presses the red button: 06:00. Stick, buttons and mouse look are locked for it (bondview2.c hooks). */
+#define FP_LEN      150
+#define FP_BLEND    18     /* ticks: the step up to the tank and the look onto the marker */
+#define FP_REACH_T  76     /* the case is on the marker */
+#define FP_PLACE_T  78     /* the stock placement (one Z) */
+#define FP_PRESS_T0 92     /* the finger goes to the red button */
+#define FP_PRESS_T  106    /* ... and presses it: 06:00 */
+#define FP_BACK_T   118    /* the hand withdraws */
+#define FP_STAND    15.0f  /* auth from the tank face */
+#define FP_RIGHT    (-1.0f)   /* screen right = this sign of (fz, -fx) (measured in the plant shots) */
+static struct {
+    s32 on, t, done, fireT, allow, placeTries, pressed, pressT, placedT, hideGun, draws, blocked, noThrow, absStart;
+    f32 x0, z0, x1, z1, th0, vt0, th1, vt1, th, vt, eyeUp;
+    StandTile *t1;
+} V;
+extern s32 g_PortTrainFire;
+static f32 angWrap(f32 a) { while (a >= 360.0f) a -= 360.0f; while (a < 0.0f) a += 360.0f; return a; }
+static f32 angLerp(f32 a, f32 b, f32 u) { f32 d = b - a; while (d > 180.0f) d -= 360.0f; while (d < -180.0f) d += 360.0f; return angWrap(a + d * u); }
+static f32 ease(f32 u) { if (u < 0.0f) u = 0.0f; if (u > 1.0f) u = 1.0f; return u * u * (3.0f - 2.0f * u); }
+static StandTile *fpTile(f32 x, f32 yAuth, f32 z, f32 *fy)
+{
+    coord3d q; f32 s = sc();
+    q.x = x * s; q.y = (yAuth + 40.0f) * s; q.z = z * s;
+    return stanFindTileBelowPos(&q, NULL, fy);
+}
+static void fpPutBond(f32 x, f32 z)
+{
+    f32 s = sc(), fy = 0, bx, by, bz;
+    StandTile *t;
+    coord3d eye;
+    if (!bondAuth(&bx, &by, &bz) || !(t = fpTile(x, g_CurrentPlayer->field_70 / s, z, &fy))) return;
+    eye.x = x * s; eye.y = fy + g_CurrentPlayer->eyeheight; eye.z = z * s;
+    change_player_pos_to_target(&g_CurrentPlayer->field_488, &eye, t);
+    g_CurrentPlayer->prop->pos = eye;
+    g_CurrentPlayer->prop->stan = t;
+    g_CurrentPlayer->field_70 = fy;
+}
+static void fpStart(void)
+{
+    f32 bx, by, bz, ey, dx, dz, d, fy = 0;
+    if (!bondAuth(&bx, &by, &bz)) return;
+    memset(&V, 0, sizeof V);
+    V.on = 1; V.absStart = B.absT; V.hideGun = 1;
+    V.x0 = bx; V.z0 = bz;
+    V.x1 = B.mx + B.nx * FP_STAND; V.z1 = B.mz + B.nz * FP_STAND;
+    if (!(V.t1 = fpTile(V.x1, g_CurrentPlayer->field_70 / sc(), V.z1, &fy)) || fabsf(fy / sc() - g_CurrentPlayer->field_70 / sc()) > 6.0f) { V.x1 = bx; V.z1 = bz; }
+    V.th0 = g_CurrentPlayer->vv_theta; V.vt0 = g_CurrentPlayer->vv_verta;
+    ey = by;
+    dx = B.mx - V.x1; dz = B.mz - V.z1; d = sqrtf(dx * dx + dz * dz);
+    V.th1 = angWrap(360.0f - atan2f(dx, dz) * 360.0f / M_TAU_F);
+    V.vt1 = atan2f(B.my + 0.6f - ey, d > 1.0f ? d : 1.0f) * 57.29578f;
+    V.th = V.th0; V.vt = V.vt0;
+    printf(FB ": PLANT VIEW: Bond at %.1f %.1f steps to %.1f %.1f (%.1f from the tank face), view %.1f/%.1f -> %.1f/%.1f on the marker, %d ticks locked\n",
+           bx, bz, V.x1, V.z1, FP_STAND, V.th0, V.vt0, V.th1, V.vt1, FP_LEN);
+}
+s32 facend_bomb_plant_view(void) { return V.on; }
+s32 facend_bomb_plant_view_t(void) { return V.on ? V.t : -1; }
+/* bondview2.c, before MoveBond: the stick / buttons of a locked tick (the stock placement's Z gets through) */
+s32 portArkViewLockInput(s8 *sx, s8 *sy, u16 *buttons)
+{
+    if (!V.on) return 0;
+    if (sx) *sx = 0;
+    if (sy) *sy = 0;
+    if (buttons) *buttons = V.fireT > 0 ? Z_TRIG : 0;
+    V.blocked++;
+    return 1;
+}
+s32 portArkViewLocked(void) { return V.on; }
+s32 portArkHideFpGun(void) { return V.on && V.hideGun; }
+/* bondview2.c, after MoveBond: the locked view / spot */
+void portArkViewLockApply(void)
+{
+    f32 u;
+    if (!V.on || !g_CurrentPlayer || !g_CurrentPlayer->prop) return;
+    u = ease((f32)V.t / (f32)FP_BLEND);
+    if (V.t <= FP_BLEND + 1) fpPutBond(V.x0 + (V.x1 - V.x0) * u, V.z0 + (V.z1 - V.z0) * u);
+    else {
+        f32 bx, by, bz;
+        if (bondAuth(&bx, &by, &bz) && ((bx - V.x1) * (bx - V.x1) + (bz - V.z1) * (bz - V.z1)) > 0.04f) fpPutBond(V.x1, V.z1);
+    }
+    V.th = angLerp(V.th0, V.th1, u); V.vt = V.vt0 + (V.vt1 - V.vt0) * u;
+    g_CurrentPlayer->vv_theta = V.th; g_CurrentPlayer->vv_verta = V.vt;
+}
+static void fpTick(s32 dt)
+{
+    if (!V.on) return;
+    V.t += dt;
+    portArkViewLockApply();
+    if (V.fireT > 0) { V.fireT -= dt; if (V.fireT <= 0) { V.fireT = 0; g_PortTrainFire = 0; } }
+    if (!B.thrown && V.t >= FP_PLACE_T && V.placeTries < 3 && V.t >= FP_PLACE_T + 18 * V.placeTries) {   /* the stock placement */
+        V.allow = 1; V.fireT = 4; g_PortTrainFire = 1; V.placeTries++;
+        printf(FB ": plant view t %d: the hand sets the case on the marker - the stock placement (try %d)\n", V.t, V.placeTries);
+    }
+    if (B.thrown && !V.placedT) V.placedT = V.t;
+    if (!V.pressed && V.t >= FP_PRESS_T) {
+        V.pressed = 1; V.pressT = V.t;
+        HUDMESSAGEBOTTOM("Timer set: 06:00");
+        if (g_musicSfxBufferPtr) sndPlaySfx((struct ALBankAlt_s *)g_musicSfxBufferPtr, (s16)ALARM_SWITCH_SFX, NULL);
+        printf(FB ": plant view t %d: Bond presses the red button - 06:00 (bomb %s)\n", V.t, B.planted ? "set" : B.thrown ? "on its way" : "NOT placed");
+    }
+    if (V.t >= FP_LEN) {
+        if (!B.thrown) { V.noThrow = 1; printf(FB ": plant view: WARNING: the stock placement did not happen - the view ends, Z places it as before\n"); }
+        V.on = 0; V.done = 1; V.allow = !B.thrown; V.fireT = 0; g_PortTrainFire = 0;
+        printf(FB ": PLANT VIEW over after %d ticks: placed at t %d, pressed at t %d, input ticks blocked %d, hand drawn %d frame(s)\n", V.t, V.placedT, V.pressT, V.blocked, V.draws);
+    }
+}
+
+/* the hand: own boxes in the world pass (z-tested), in front of Bond's eye */
+static void v3(f32 *o, f32 x, f32 y, f32 z) { o[0] = x; o[1] = y; o[2] = z; }
+static void v3add(f32 *o, const f32 *a, const f32 *b, f32 k) { o[0] = a[0] + b[0] * k; o[1] = a[1] + b[1] * k; o[2] = a[2] + b[2] * k; }
+static void v3norm(f32 *a) { f32 l = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); if (l > 1e-6f) { a[0] /= l; a[1] /= l; a[2] /= l; } }
+static void v3cross(f32 *o, const f32 *a, const f32 *b) { f32 x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0]; o[0] = x; o[1] = y; o[2] = z; }
+#define FP_MAXV 288
+static Vtx s_fpv[2][FP_MAXV];
+static s32 s_fpBuf, s_fpN;
+static f32 s_fpK, s_fpO[3];
+/* a box: centre c, unit axes u (side) v (up) w (along), half sizes, colour; 6 quads, the faces shaded by their normal */
+static void fpBox(const f32 *c, const f32 *u, const f32 *v, const f32 *w, f32 hu, f32 hv, f32 hw, u8 r, u8 g, u8 b)
+{
+    static const s32 kF[6][4] = { { 0, 1, 3, 2 }, { 4, 6, 7, 5 }, { 0, 4, 5, 1 }, { 2, 3, 7, 6 }, { 0, 2, 6, 4 }, { 1, 5, 7, 3 } };
+    static const f32 kShade[6] = { 0.62f, 0.80f, 0.70f, 1.00f, 0.55f, 0.88f };
+    f32 c8[8][3];
+    s32 i, j, e;
+    Vtx *vb = s_fpv[s_fpBuf];
+    if (s_fpN + 24 > FP_MAXV) return;
+    for (i = 0; i < 8; i++) {
+        f32 su = (i & 1) ? hu : -hu, sv = (i & 2) ? hv : -hv, sw = (i & 4) ? hw : -hw;
+        for (e = 0; e < 3; e++) c8[i][e] = c[e] + u[e] * su + v[e] * sv + w[e] * sw;
+    }
+    for (j = 0; j < 6; j++) for (i = 0; i < 4; i++) {
+        Vtx *q = &vb[s_fpN++];
+        const f32 *p = c8[kF[j][i]];
+        for (e = 0; e < 3; e++) { f32 x = (p[e] * s_fpK - s_fpO[e]) * FB_FXS; if (x > 32767.0f) x = 32767.0f; if (x < -32768.0f) x = -32768.0f; q->v.ob[e] = (s16)x; }
+        q->v.flag = 0; q->v.tc[0] = q->v.tc[1] = 0;
+        q->v.cn[0] = (u8)(r * kShade[j]); q->v.cn[1] = (u8)(g * kShade[j]); q->v.cn[2] = (u8)(b * kShade[j]); q->v.cn[3] = 255;
+    }
+}
+static Gfx *fpDraw(Gfx *gdl)
+{
+    f32 s = sc(), eye[3], F[3], R[3], U[3], up[3] = { 0, 1, 0 }, yaw, pit, mk[3], n[3], side[3], cse[3], wrist[3], w[3], wu[3], wv[3], tmp[3], tip[3], btn[3];
+    f32 u, hold[3], press[3], off[3], fe = 0.0f;
+    s32 room, i;
+    coord3d *rp;
+    Mtx *m;
+    f32 mf[4][4];
+    if (!V.on || !gdl || !g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return gdl;
+    room = g_CurrentPlayer->prop->stan->room;
+    if (!(rp = getRoomPositionByIndex(room))) return gdl;
+    s_fpK = s * get_room_data_float1(); s_fpO[0] = rp->x; s_fpO[1] = rp->y; s_fpO[2] = rp->z;
+    s_fpBuf ^= 1; s_fpN = 0;
+    v3(eye, g_CurrentPlayer->prop->pos.x / s, g_CurrentPlayer->prop->pos.y / s, g_CurrentPlayer->prop->pos.z / s);
+    yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f); pit = g_CurrentPlayer->vv_verta * (M_TAU_F / 360.0f);
+    v3(F, -sinf(yaw) * cosf(pit), sinf(pit), cosf(yaw) * cosf(pit));
+    v3(R, FP_RIGHT * cosf(yaw), 0.0f, FP_RIGHT * sinf(yaw));   /* (fz, -fx) of the flat forward (-sin, cos) */
+    v3cross(U, R, F); if (U[1] < 0) { U[0] = -U[0]; U[1] = -U[1]; U[2] = -U[2]; }
+    v3(mk, B.mx, B.my, B.mz); v3(n, B.nx, 0.0f, B.nz); v3cross(side, up, n); v3norm(side);
+    /* the case: off-screen low right -> carried in -> on the marker */
+    v3add(off, eye, F, 9.0f); v3add(off, off, R, 9.0f); v3add(off, off, U, -13.0f);
+    v3add(hold, eye, F, 10.0f); v3add(hold, hold, R, 4.5f); v3add(hold, hold, U, -5.5f);
+    v3add(press, mk, n, 0.38f + 0.05f);
+    if (V.t < 16) { u = ease(V.t / 16.0f); for (i = 0; i < 3; i++) cse[i] = off[i] + (hold[i] - off[i]) * u; }
+    else if (V.t < FP_REACH_T) { u = ease((V.t - 16) / (f32)(FP_REACH_T - 16)); for (i = 0; i < 3; i++) cse[i] = hold[i] + (mk[i] - hold[i]) * u; }
+    else for (i = 0; i < 3; i++) cse[i] = mk[i];
+    /* the arm: from low right behind the eye toward the case */
+    v3add(tmp, eye, R, 11.0f); v3add(tmp, tmp, U, -20.0f); v3add(tmp, tmp, F, -2.0f);
+    v3(btn, press[0] + up[0] * 0.55f, press[1] + 0.55f, press[2] + up[2] * 0.55f);
+    if (V.t >= FP_PRESS_T0) {   /* the index finger to the red button */
+        f32 a = V.t < FP_PRESS_T ? ease((V.t - FP_PRESS_T0) / (f32)(FP_PRESS_T - FP_PRESS_T0)) : 1.0f;
+        fe = a;
+        if (V.t >= FP_BACK_T) fe = 1.0f - ease((V.t - FP_BACK_T) / 16.0f);
+    }
+    for (i = 0; i < 3; i++) w[i] = cse[i] - tmp[i];
+    v3norm(w);
+    v3cross(wu, w, up); v3norm(wu); v3cross(wv, wu, w); v3norm(wv);
+    if (wv[1] < 0) { for (i = 0; i < 3; i++) { wv[i] = -wv[i]; wu[i] = -wu[i]; } }
+    /* the wrist: holding = above / behind the case; pressing = the fingertip on the button */
+    for (i = 0; i < 3; i++) wrist[i] = cse[i] - w[i] * 2.2f + wv[i] * 1.5f;
+    if (fe > 0.0f) {
+        f32 pw[3], ext = 2.6f + 1.4f * fe;
+        for (i = 0; i < 3; i++) pw[i] = btn[i] - w[i] * (ext + 0.15f) - wu[i] * 0.55f + wv[i] * 0.2f;
+        for (i = 0; i < 3; i++) wrist[i] = wrist[i] + (pw[i] - wrist[i]) * fe;
+    }
+    if (V.t >= FP_BACK_T) { u = ease((V.t - FP_BACK_T) / (f32)(FP_LEN - FP_BACK_T)); for (i = 0; i < 3; i++) wrist[i] = wrist[i] + (off[i] - wrist[i]) * u; }
+    /* the case + its red button (drawn until the real bomb is on the tank; the button glows from the press) */
+    if (!B.planted) fpBox(cse, side, up, n, 0.8f, 1.2f, 0.38f, 64, 66, 62);
+    {   f32 bc[3]; s32 lit = V.pressed && ((V.t - V.pressT) / 8) % 2 == 0;
+        for (i = 0; i < 3; i++) bc[i] = (B.planted ? press[i] + n[i] * 0.06f : cse[i] + n[i] * 0.43f) + up[i] * 0.55f;
+        fpBox(bc, side, up, n, 0.28f, 0.22f, 0.12f, lit ? 255 : 170, lit ? 70 : 16, lit ? 40 : 12); }
+    /* sleeve, cuff, hand, fingers, index, thumb */
+    v3add(tmp, wrist, w, -6.6f); fpBox(tmp, wu, wv, w, 1.15f, 1.0f, 6.0f, 34, 38, 58);
+    v3add(tmp, wrist, w, -0.4f); fpBox(tmp, wu, wv, w, 1.22f, 1.08f, 0.38f, 232, 232, 226);
+    v3add(tmp, wrist, w, 1.3f); fpBox(tmp, wu, wv, w, 1.1f, 0.42f, 1.25f, 226, 172, 140);
+    v3add(tmp, wrist, w, 2.85f); v3add(tmp, tmp, wv, -0.35f * (1.0f - fe)); v3add(tmp, tmp, wu, -0.25f); fpBox(tmp, wu, wv, w, 0.82f, 0.36f, 0.5f, 214, 160, 130);
+    v3add(tip, wrist, w, 2.6f + 0.7f * (1.0f + fe)); v3add(tip, tip, wu, 0.55f); fpBox(tip, wu, wv, w, 0.26f, 0.26f, 0.7f + 0.7f * fe, 222, 166, 136);
+    v3add(tmp, wrist, w, 1.1f); v3add(tmp, tmp, wu, -1.25f); v3add(tmp, tmp, wv, -0.2f); fpBox(tmp, wu, wv, w, 0.3f, 0.3f, 0.8f, 214, 160, 130);
+    if (!(m = dynAllocateMatrix())) return gdl;
+    memset(mf, 0, sizeof mf);
+    mf[0][0] = mf[1][1] = mf[2][2] = 1.0f / FB_FXS; mf[3][3] = 1.0f;
+    matrix_4x4_f32_to_s32(mf, (s32 (*)[4])m);
+    gdl = applyRoomMatrixToDisplayList(gdl, room);
+    gSPMatrix(gdl++, osVirtualToPhysical(m), G_MTX_MODELVIEW | G_MTX_MUL | G_MTX_PUSH);
+    gDPPipeSync(gdl++);
+    gSPTexture(gdl++, 0, 0, 0, G_TX_RENDERTILE, G_OFF);
+    gSPClearGeometryMode(gdl++, G_LIGHTING | G_FOG | G_TEXTURE_GEN | G_CULL_BOTH);
+    gSPSetGeometryMode(gdl++, G_SHADE | G_SHADING_SMOOTH | G_ZBUFFER);
+    gDPSetCycleType(gdl++, G_CYC_1CYCLE);
+    gDPSetCombineMode(gdl++, G_CC_SHADE, G_CC_SHADE);
+    gDPSetRenderMode(gdl++, G_RM_ZB_OPA_SURF, G_RM_ZB_OPA_SURF2);
+    for (i = 0; i < s_fpN; i += 16) {
+        s32 k = s_fpN - i < 16 ? s_fpN - i : 16, q;
+        gSPVertex(gdl++, osVirtualToPhysical(&s_fpv[s_fpBuf][i]), k, 0);
+        for (q = 0; q + 3 < k; q += 4) gSP2Triangles(gdl++, q, q + 1, q + 2, 0, q, q + 2, q + 3, 0);
+    }
+    gDPPipeSync(gdl++);
+    gSPSetGeometryMode(gdl++, G_CULL_BACK);
+    gSPPopMatrix(gdl++, G_MTX_MODELVIEW);
+    if (!V.draws++) printf(FB ": plant view: the hand first drawn (room %d, %d vertices)\n", room, s_fpN);
+    return gdl;
+}
+
 void facend_bomb_reset(void)
 {
     memset(&B, 0, sizeof B);
+    if (V.on) g_PortTrainFire = 0;
+    memset(&V, 0, sizeof V);
 }
 void facend_bomb_forget(void) { B.tank = NULL; B.w = NULL; B.hitTank = NULL; B.tankOk = 0; }
 s32 facend_bomb_active(void) { return B.armed && live() && portBomb6mOn() && facend_phase() != FACEND_PHASE_IDLE; }
@@ -300,6 +528,8 @@ s32 facend_bomb_place_gate(void)
 {
     f32 d = 0, c = 0;
     if (!facend_bomb_active()) return 1;
+    if (V.on) return V.allow && !B.thrown;   /* GM-25: the plant view's own placement only */
+    if (V.allow && !B.thrown) return 1;      /* (the view ended without it: Z places it as before) */
     if (B.planted || B.thrown) { hint("The bomb is already set."); return 0; }
     if (!B.markerOn) {
         B.blockEarly++;
@@ -314,8 +544,9 @@ s32 facend_bomb_place_gate(void)
         return 0;
     }
     B.allowed++;
-    printf(FB ": gate: Bond at the green marker (%.1f from the tank face, facing cos %.2f) - the bomb goes on\n", d, c);
-    return 1;
+    printf(FB ": gate: Bond at the green marker (%.1f from the tank face, facing cos %.2f) - the plant view\n", d, c);
+    fpStart();   /* GM-25 (t919u): the hand sets it - the stock placement comes from the view */
+    return 0;
 }
 void facend_bomb_on_thrown(struct WeaponObjRecord *w)
 {
@@ -442,6 +673,7 @@ void facend_bomb_tick(s32 dt)
     if (!B.armed || dt <= 0) return;
     B.absT += dt;
     tickLines(dt);
+    fpTick(dt);
     tankFxTick(dt);
     if (!B.tankOk && B.glassDown) resolveTank();
     if (B.tank && !propListed(B.tank)) { printf(FB ": the target tank left the prop list\n"); B.tank = NULL; B.tankOk = 0; B.markerOn = 0; }
@@ -483,7 +715,14 @@ void facend_bomb_tick(s32 dt)
 /* ------------------------------------------------------------------ the green ghost (world pass) */
 /* a bomb-case-sized box (auth 9 x 7 x 3.6) on the tank face, its handle on top, semi-transparent green,
  * pulsing softly; drawn after the opaque room / prop pass (portArkWorldDraw), z-tested, no z write */
+static Gfx *fpDraw(Gfx *gdl);
+static Gfx *markerDraw(Gfx *gdl);
 Gfx *facend_bomb_draw(Gfx *gdl)
+{
+    if (!V.on) gdl = markerDraw(gdl);   /* (the ghost is off while the hand sets the real case) */
+    return fpDraw(gdl);
+}
+static Gfx *markerDraw(Gfx *gdl)
 {
     static Vtx sv[2][64];
     static s32 buf;
@@ -563,6 +802,8 @@ void facend_bomb_info(FacendBombInfo *o)
     o->thrown = B.thrown; o->thrownT = B.thrownT; o->planted = B.planted; o->plantT = B.plantT; o->plantOnTank = B.onTank; o->plantParentTank = B.parentTank; o->plantDist = B.plantDist;
     o->remain = B.planted ? B.remain : -1; o->switched = B.switched; o->switchT = B.switchT; o->switchDuringCountdown = B.switchCd; o->pressBlocked = B.pressBlocked; o->countdownOn = B.countdown;
     o->tankHits = B.tankHits; o->tankDamaged = B.hitTank != NULL; o->tankDamagedIdx = B.tankIdx; o->tankFx = B.tankFx > 1 ? B.tankFx - 1 : 0;
+    o->fpOn = V.on; o->fpDone = V.done; o->fpT = V.t; o->fpPlacedT = V.placedT; o->fpPressT = V.pressT; o->fpPressed = V.pressed; o->fpBlocked = V.blocked; o->fpDraws = V.draws; o->fpNoThrow = V.noThrow; o->fpTries = V.placeTries; o->fpStartT = V.absStart;
+    o->fpX1 = V.x1; o->fpZ1 = V.z1; o->fpTh1 = V.th1; o->fpVt1 = V.vt1;
     o->tanksLive = countTanks(); o->tanksStart = B.tanksStart; o->tanksForced = s_fixedTanks; o->tanksBlocked = B.tankBlocked; o->shieldHits = B.shieldHits;
     o->nLines = B.nOrder;
     for (i = 0; i < B.nOrder && i < 24; i++) o->lineOrder[i] = B.order[i];

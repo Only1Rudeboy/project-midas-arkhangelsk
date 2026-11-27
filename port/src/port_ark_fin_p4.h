@@ -41,15 +41,17 @@ struct DoorRecord;
 #define FACEND_P4_SQ_ENGLAND       10         /* Alec's last line */
 #define FACEND_P4_SQ_SHOT          70         /* Ourumov shoots Alec */
 #define FACEND_P4_SQ_UNLOCK        90         /* exits unlocked (still shut); the brief volley at Bond */
-#define FACEND_P4_SQ_HOLD          140        /* Ourumov: cease fire (the tanks) */
-#define FACEND_P4_SQ_LAST          290        /* Ourumov: last warning - guns up */
-#define FACEND_P4_SQ_WAIT          440        /* Ourumov: Wait! */
-#define FACEND_P4_SQ_NERVOUS       480        /* one soldier fires at Bond anyway (his round clips a tank) */
-#define FACEND_P4_SQ_TANKHIT       492
-#define FACEND_P4_SQ_EXECUTE       520        /* Ourumov turns and shoots him */
-#define FACEND_P4_SQ_EXEC_HIT      536
-#define FACEND_P4_SQ_CANTWIN       600
-#define FACEND_P4_SQ_FIGHT         660        /* everyone fights, Ourumov mortal, phase DONE */
+#define FACEND_P4_SQ_HOLD          116        /* Ourumov: cease fire (the tanks) - GM-25: at once, a brief volley */
+#define FACEND_P4_SQ_LAST          290        /* Ourumov: last warning - guns up (at once when the cart rolls earlier) */
+/* GM-25 (Rudi t920u): the rest keyed to the cart roll (B on the cart; ticks after it starts) */
+#define FACEND_P4_ROLL_WAIT        (20 * 60)  /* no roll this long after the cease fire: the beat goes on without it */
+#define FACEND_P4_RL_WAIT          24         /* Ourumov: Wait! */
+#define FACEND_P4_RL_NERVOUS       60         /* one soldier fires at Bond anyway (his round clips a tank) */
+#define FACEND_P4_RL_TANKHIT       72
+#define FACEND_P4_RL_EXECUTE       100        /* Ourumov turns and shoots him */
+#define FACEND_P4_RL_EXEC_HIT      116
+#define FACEND_P4_RL_CANTWIN       180
+#define FACEND_P4_RL_FIGHT         240        /* everyone fights, Ourumov mortal, phase DONE (once the cart is at the belt) */
 
 void facend_p4_reset(void);
 void facend_p4_enter_blast(void);
@@ -77,6 +79,8 @@ typedef struct FacendP4Info {
     s32 bondRoom61, bondRoom65, clampsBelt;
     s32 jumpersFight;
     /* GM-19 (5.8) */
+    s32 tableau, tableauT, tableauOnLock;   /* GM-25: the plant view's tableau */
+    s32 rollAt, rollByB, rollFallback, holdFiredAfter, holdChecks, nervRoll, execRoll;   /* GM-25: the cart-roll beat */
     s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
     /* GM-25 */
     s32 ouruMid, surSt, surAssist, kneelT, firstSpawnT, spawnBeforeBlast; f32 ouruX, ouruZ, kneelX, kneelZ, alecToOuru;

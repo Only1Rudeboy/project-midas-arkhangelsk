@@ -145,6 +145,7 @@ typedef struct P2Guard {
 static struct {
     s32 armed, stage, stT, repath, legT;
     s32 doorSeen, doorAssist, alecIn, bondIn, calls, lastCall, waitTicks;
+    s32 chrDoorBlocked;
     s32 sealed, placed, alarm, sprintTicks, sprintAssist, trigger, trigForced;
     s32 fireIdx, fireT, door69Opened, cover, coverTicks, line, ambushT, timeoutKill;
     s32 inOwn;
@@ -765,6 +766,21 @@ void portArkFinDecoderApplied(ObjectRecord *obj, s32 item)
         printf(P2 ": decoder applied to the door at t %d (door %.2f open) - seated in the room-61 plate at once\n", g_GlobalTimer, portArkFacendDoorOpenPos());
     }
 }
+/* GM-25 (chraction.c door-on-path hook): while Alec waits at the decoder door for Bond's decoder, a character
+ * pathing past it does not swing it open - only the decoder (or package 2's door handling, P.doorSeen) opens it.
+ * Seen 1 in ~40 finp2 legs: Alec's run back to his wait spot after Bond walked off brushed the door open. */
+s32 facend_p2_chr_door_blocked(PropRecord *who, DoorRecord *door)
+{
+    extern s32 portArkFacendIsDecoderDoor(ObjectRecord *o);
+    static s32 said;
+    if (!door || !who || who == (g_CurrentPlayer ? g_CurrentPlayer->prop : NULL)) return 0;
+    if (P.doorSeen || facend_phase() != FACEND_PHASE_WAIT_DECODER) return 0;
+    if (door->openstate == DOORSTATE_OPENING || door->openPosition > 0.05f) return 0;
+    if (!portArkFacendIsDecoderDoor((ObjectRecord *)door)) return 0;
+    P.chrDoorBlocked++;
+    if (said++ < 4) printf(P2 ": a character on its path did not open the decoder door (Bond's decoder opens it)\n");
+    return 1;
+}
 s32 facend_p2_wait_tick(ChrRecord *a, s32 dt)
 {
     if (!P.armed || !a) return 0;
@@ -1355,7 +1371,7 @@ void facend_p2_info(FacendP2Info *o)
     s32 i;
     if (!o) return;
     memset(o, 0, sizeof *o);
-    o->armed = P.armed; o->doorSeen = P.doorSeen; o->alecIn = P.alecIn; o->bondIn = P.bondIn; o->calls = P.calls; o->waitTicks = P.waitTicks; o->doorAssist = P.doorAssist;
+    o->armed = P.armed; o->doorSeen = P.doorSeen; o->alecIn = P.alecIn; o->bondIn = P.bondIn; o->calls = P.calls; o->waitTicks = P.waitTicks; o->doorAssist = P.doorAssist; o->chrDoorBlocked = P.chrDoorBlocked;
     o->sealed = P.sealed; o->placed = P.placed; o->alarm = P.alarm; o->stage = P.stage; o->sprintTicks = P.sprintTicks; o->sprintAssist = P.sprintAssist;
     o->trigger = P.trigger; o->trigForced = P.trigForced;
     o->g1Num = P.g[0].bound ? (s32)(u16)P.g[0].num : -1; o->g2Num = P.g[1].bound ? (s32)(u16)P.g[1].num : -1;

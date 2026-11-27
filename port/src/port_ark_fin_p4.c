@@ -132,6 +132,8 @@ static struct {
     /* What-Ifs / clamps */
     s32 bondRoom61, bondRoom65, clampsBelt, lastRoom;
     /* GM-19 (5.8): the bomb-triggered blast, the storm on Bond's "Alec?", the post-shot film beat */
+    s32 tableau, tableauT, tableauOnLock;   /* GM-25 (t919u): the plant view's tableau */
+    s32 rollAt, rollByB, rollFallback, holdFiredAfter, holdChecks, nervRoll, execRoll;   /* GM-25 (t920u): the beat after the cease fire keyed to the cart roll */
     s32 draftT, blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervIdx, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
 } R;
 
@@ -218,7 +220,7 @@ const char *facend_p4_stage_name(s32 st) { return (st >= 0 && st <= P4S_DONE) ? 
 void facend_p4_reset(void)
 {
     memset(&R, 0, sizeof R);
-    R.ouruIdx = -1; R.lastRoom = -1; R.nervIdx = -1; R.nervNum = -1;
+    R.ouruIdx = -1; R.lastRoom = -1; R.nervIdx = -1; R.nervNum = -1; R.rollAt = -1;
     facend_p4geo_reset();
 }
 
@@ -738,6 +740,66 @@ s32 facend_p4_test_bond_kills(s32 n)
 }
 
 /* ------------------------------------------------------------------ phases */
+/* GM-25 (Rudi t919u): the plant view - the bomb is on the tank while Bond looks at it, locked: the door blows and
+ * the hostage tableau stands behind him when the view lets go (no storm walk): Ourumov in the middle in front of his
+ * men's line aiming at Alec, Alec on his knees in front of him, the glass survivors at their hall slots, the jumpers
+ * lined up. The countdown of the hostage moment starts at once. */
+static void forceTableau(const char *why)
+{
+    ChrRecord *a = alecC(), *o;
+    f32 ox, oy, oz, bx, by, bz, dx, dz, l;
+    s32 i, n = 0;
+    FacendP3Info q3;
+    if (R.tableau) return;
+    R.tableau = 1; R.tableauT = R.absT;
+    if (!R.stormOn) {
+        R.stormOn = 1; R.stormOnT = R.stT;
+        facend_bomb_shield(0, "the plant view: the tableau");
+        stormStart();
+    }
+    jumpersToBond();
+    while (stormLive() < FACEND_P4_STORM_N && R.spawned < FACEND_P4_STORM_SPAWNS && facend_slot_claimable() >= 0) {   /* the squad through the blown door */
+        s32 from, idx, r; ChrRecord *c = spawnOne(BODY_Russian_Soldier, claimNum(), &from);
+        if (!c) break;
+        R.spawned++; if (!R.firstSpawnT) R.firstSpawnT = R.absT;
+        idx = addMember(c, SRC_SPAWN, from);
+        for (r = FACEND_ROLE_STORM_0; r <= FACEND_ROLE_STORM_LAST; r++) if (!facend_role_chr((FacendRole)r)) { facend_role_bind((FacendRole)r, c, "package 4: the plant view's tableau"); break; }
+        if (idx < 0) break;
+    }
+    if (R.ouruIdx >= 0 && (o = ouruC())) {
+        P4Storm *m = &R.s[R.ouruIdx];
+        ouruSpot();
+        placeChr(o, R.hx, P4_HALL_FLOOR, R.hz);
+        m->nLeg = 0; addLeg(m, R.hx, R.hz); m->leg = 0; m->slot = 1; m->arrived = 1; m->st = SS_HOLD; R.ouruArrived = 1;
+        standStill(o); setAi(o, kP4Sleep); o->chrflags |= CHRFLAG_INVINCIBLE;
+        if (a) { faceXZ(o, a->prop->pos.x / sc(), a->prop->pos.z / sc()); actor_aim_at_actor(o, TARGET_CHR | TARGET_AIM_ONLY, a->chrnum); }
+    }
+    for (i = 0; i < R.nS; i++) {
+        P4Storm *m = &R.s[i]; f32 sx, sz;
+        if (i == R.ouruIdx || m->st == SS_DEAD || !liveChr(m->c) || m->c->chrnum != m->num) continue;
+        pickSlot(i, &sx, &sz);
+        if (!placeChr(m->c, sx, P4_HALL_FLOOR, sz)) continue;
+        m->nLeg = 0; addLeg(m, sx, sz); m->leg = 0; m->slot = 1; m->arrived = 1; m->st = SS_HOLD; m->hostageHold = 1;
+        standStill(m->c); setAi(m->c, kP4Sleep); holdAim(m->c); n++;
+    }
+    if (a && (o = ouruC())) {
+        authOf(o, &ox, &oy, &oz); bondAuth(&bx, &by, &bz);
+        dx = bx - ox; dz = bz - oz; l = sqrtf(dx * dx + dz * dz); if (l < 1.0f) { dx = 0; dz = -1; l = 1; }
+        R.kx = ox + dx / l * P4_KNEEL_FRONT; R.kz = oz + dz / l * P4_KNEEL_FRONT;
+        if (!hallSpot(R.kx, R.kz)) { R.kx = ox + dx / l * (P4_KNEEL_FRONT - 6.0f); R.kz = oz + dz / l * (P4_KNEEL_FRONT - 6.0f); }
+        R.kneelSet = 1;
+        chrStopFiring(a); setAi(a, kP4Sleep);
+        placeChr(a, R.kx, P4_HALL_FLOOR, R.kz);
+        standStill(a); faceXZ(a, R.kx + dx, R.kz + dz);
+        a->chrflags |= CHRFLAG_INVINCIBLE;
+        check_if_able_to_then_kneel(a);
+        R.surSt = a->actiontype == ACT_KNEEL ? 3 : 2; R.surT = 0;
+    }
+    facend_p3_info(&q3);
+    printf(P4 ": TABLEAU (%s): Ourumov at %.1f %.1f aiming at Alec, Alec kneels at %.1f %.1f (act %d), %d storm soldier(s) at their slots, %d jumper(s) lined up\n",
+           why, R.hx, R.hz, R.kx, R.kz, a ? a->actiontype : -1, n, q3.lined);
+    facend_set_phase(FACEND_PHASE_HOSTAGE_FACILITY_X, "the plant view: the hostage tableau behind Bond");
+}
 void facend_p4_enter_blast(void)
 {
     ChrRecord *a = alecC();
@@ -765,6 +827,13 @@ void facend_p4_tick_blast(s32 dt)
         }
         blast();
         facend_bomb_say(FBL_DRAFT, NULL, 0, "the door blast");
+        if (facend_bomb_plant_view()) {   /* GM-25: blown while Bond looks at the bomb - the tableau stands when he turns */
+            R.tableauOnLock = 1;
+            facend_bomb_say(FBL_ALECQ, NULL, FACEND_P4_ALEC_BEAT, "the plant view is over: Alec?");
+            stage(P4S_STORM, "the bomb is set in the plant view: the door is down");
+            forceTableau("the plant view");
+            return;
+        }
         stage(P4S_STORM, R.blastByBomb ? "the bomb is set: the door is down" : "the door is down (timed)");
         return;
     }
@@ -827,7 +896,7 @@ void facend_p4_enter_hostage(void)
     }
     for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) { R.s[i].hostageHold = 1; holdAim(R.s[i].c); }
     jumpersToBond();
-    R.surSt = 0; R.surT = 0; R.kneelSet = 0;
+    if (!R.tableau) { R.surSt = 0; R.surT = 0; R.kneelSet = 0; }   /* GM-25: the plant view's tableau keeps Alec down */
     printf(P4 ": HOSTAGE: Ourumov holds Alec at gunpoint (storm in place %d of %d live), Facility X\n", stormArrived(), stormLive());
 }
 static void execute(const char *why)
@@ -899,39 +968,55 @@ static void shotBeat(s32 dt)
         if (o) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_BOND | TARGET_AIM_ONLY, 0); }
         printf(P4 ": cease fire - everyone holds his aim on Bond\n");
     }
+    /* GM-25 (Rudi t920u): from the cease fire on the beat waits for Bond: B on the gas-tank cart sets it rolling, and the
+     * nervous soldier's shot, Ourumov's execution of him and his last line come while it rolls (a fallback if Bond never
+     * sets it rolling: FACEND_P4_ROLL_WAIT ticks after the cease fire). */
+    if (R.seq >= 3 && R.rollAt < 0) {
+        s32 rt = 0;
+        if (facend_esc_cart_roll(&rt)) { R.rollAt = R.seqT - rt; R.rollByB = 1; printf(P4 ": the cart rolls (B, %d ticks after the cease fire) - the nervous soldier's beat runs with it\n", R.rollAt - FACEND_P4_SQ_HOLD); }
+        else if (R.seqT >= FACEND_P4_SQ_HOLD + FACEND_P4_ROLL_WAIT) { R.rollAt = R.seqT; R.rollFallback = 1; printf(P4 ": no cart roll %d s after the cease fire - the beat goes on without it\n", FACEND_P4_ROLL_WAIT / TPS); }
+    }
+    if (R.seq >= 3 && R.seq < 6 && R.seqT % 10 < dt) {   /* the hold: nobody fires (sampled) */
+        s32 f = 0;
+        for (i = 0; i < R.nS; i++) { ChrRecord *c = R.s[i].c; if (R.s[i].st != SS_DEAD && liveChr(c) && c->chrnum == R.s[i].num && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) f++; }
+        for (i = 0; i < FACEND_P3_JUMPERS; i++) { ChrRecord *c = facend_p3_jumper(i); if (liveChr(c) && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) f++; }
+        if (o && liveChr(o) && o->actiontype == ACT_ATTACK && !(o->act_attack.attacktype & TARGET_AIM_ONLY)) f++;
+        R.holdChecks++;
+        if (f && R.seqT > FACEND_P4_SQ_HOLD + 10) { if (!R.holdFiredAfter++) printf(P4 ": WARNING: %d soldier(s) still firing in the hold (t %d)\n", f, R.seqT); }
+    }
     if (R.seq >= 3 && R.seq < 6 && R.seqT % 20 < dt) {   /* keep them holding */
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && i != (R.seq >= 5 ? R.nervIdx : -1) && R.s[i].st != SS_DEAD) holdAim(R.s[i].c);
         for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
     }
-    if (R.seq < 4 && R.seqT >= FACEND_P4_SQ_LAST) { R.seq = 4; facend_bomb_say(FBL_LASTCHANCE, NULL, 0, "the last warning - guns up"); R.nervIdx = pickNervous(); R.nervNum = (n = nervC()) ? n->chrnum : -1; }
-    if (R.seq < 5 && R.seqT >= FACEND_P4_SQ_WAIT) { R.seq = 5; facend_bomb_say(FBL_WAIT, NULL, 0, "Ourumov"); }
+    if (R.seq < 4 && (R.seqT >= FACEND_P4_SQ_LAST || R.rollAt >= 0)) { R.seq = 4; facend_bomb_say(FBL_LASTCHANCE, NULL, 0, "the last warning - guns up"); R.nervIdx = pickNervous(); R.nervNum = (n = nervC()) ? n->chrnum : -1; }
+    if (R.seq < 5 && R.seq >= 4 && R.rollAt >= 0 && R.seqT >= R.rollAt + FACEND_P4_RL_WAIT) { R.seq = 5; facend_bomb_say(FBL_WAIT, NULL, 0, "Ourumov"); }
     n = nervC();
-    if (R.seq < 6 && R.seqT >= FACEND_P4_SQ_NERVOUS) {
+    if (R.seq < 6 && R.seq >= 5 && R.seqT >= R.rollAt + FACEND_P4_RL_NERVOUS) {
         R.seq = 6;
         if (n && liveChr(n)) {
             f32 bx, by, bz;
-            chrStopFiring(n); setAi(n, kP4Sleep); actor_aim_at_actor(n, TARGET_BOND, 0); R.nervFired = 1;
+            chrStopFiring(n); setAi(n, kP4Sleep); actor_aim_at_actor(n, TARGET_BOND, 0); R.nervFired = 1; R.nervRoll = facend_esc_cart_roll(NULL) == 1;
             bondAuth(&bx, &by, &bz);
             printf(P4 ": the nervous soldier %d (chr 0x%x) fires at Bond anyway (%.1f away)\n", R.nervIdx, (u32)(u16)n->chrnum, distTo(n, bx, bz));
         } else printf(P4 ": WARNING: no soldier left for the nervous shot\n");
     }
-    if (R.seq < 7 && R.seqT >= FACEND_P4_SQ_TANKHIT) {
+    if (R.seq < 7 && R.seq >= 6 && R.seqT >= R.rollAt + FACEND_P4_RL_TANKHIT) {
         f32 bx, by, bz;
         R.seq = 7;
         bondAuth(&bx, &by, &bz);
         if (R.nervFired) { facend_bomb_tank_hit(n, bx, bz, "his round goes wide"); R.nervHitTank = 1; }
     }
-    if (R.seq < 8 && R.seqT >= FACEND_P4_SQ_EXECUTE) {   /* Ourumov turns on him */
+    if (R.seq < 8 && R.seq >= 7 && R.seqT >= R.rollAt + FACEND_P4_RL_EXECUTE) {   /* Ourumov turns on him */
         R.seq = 8;
         if (n) { chrStopFiring(n); actor_aim_at_actor(n, TARGET_BOND | TARGET_AIM_ONLY, 0); }
         if (o && n && liveChr(n)) {
             chrStopFiring(o); faceXZ(o, n->prop->pos.x / sc(), n->prop->pos.z / sc());
             o->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
-            actor_aim_at_actor(o, TARGET_CHR, n->chrnum); R.ouruTurned = 1;
+            actor_aim_at_actor(o, TARGET_CHR, n->chrnum); R.ouruTurned = 1; R.execRoll = facend_esc_cart_roll(NULL) == 1;
             printf(P4 ": Ourumov turns on the nervous soldier (chr 0x%x) and shoots him\n", (u32)(u16)n->chrnum);
         }
     }
-    if (R.seq < 9 && R.seqT >= FACEND_P4_SQ_EXEC_HIT) {   /* his round: lethal (the stock death) */
+    if (R.seq < 9 && R.seq >= 8 && R.seqT >= R.rollAt + FACEND_P4_RL_EXEC_HIT) {   /* his round: lethal (the stock death) */
         R.seq = 9;
         if (n && liveChr(n)) {
             coord3d dir;
@@ -944,10 +1029,11 @@ static void shotBeat(s32 dt)
             printf(P4 ": Ourumov's round drops the nervous soldier\n");
         } else if (!n || dying(n)) R.nervShotBy = R.nervShotBy ? R.nervShotBy : 2;
     }
-    if (R.seq >= 9 && !R.nervDead && (!n || dying(n))) { R.nervDead = 1; printf(P4 ": the nervous soldier is down (%d ticks after Ourumov turned)\n", R.seqT - FACEND_P4_SQ_EXECUTE); }
-    if (R.seq >= 8 && R.seq < 10 && o && R.seqT >= FACEND_P4_SQ_EXEC_HIT + 20) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_BOND | TARGET_AIM_ONLY, 0); o->chrflags &= ~CHRFLAG_CAN_SHOOT_CHRS; }
-    if (R.seq < 10 && R.seqT >= FACEND_P4_SQ_CANTWIN) { R.seq = 10; facend_bomb_say(FBL_CANTWIN, NULL, 0, "Ourumov to Bond"); }
-    if (R.seq < 11 && R.seqT >= FACEND_P4_SQ_FIGHT) {
+    if (R.seq >= 9 && !R.nervDead && (!n || dying(n))) { R.nervDead = 1; printf(P4 ": the nervous soldier is down (%d ticks after Ourumov turned)\n", R.seqT - (R.rollAt + FACEND_P4_RL_EXECUTE)); }
+    if (R.seq >= 8 && R.seq < 10 && o && R.seqT >= R.rollAt + FACEND_P4_RL_EXEC_HIT + 20) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_BOND | TARGET_AIM_ONLY, 0); o->chrflags &= ~CHRFLAG_CAN_SHOOT_CHRS; }
+    if (R.seq < 10 && R.seq >= 9 && R.seqT >= R.rollAt + FACEND_P4_RL_CANTWIN) { R.seq = 10; facend_bomb_say(FBL_CANTWIN, NULL, 0, "Ourumov to Bond"); }
+    if (R.seq < 11 && R.seq >= 10 && R.seqT >= R.rollAt + FACEND_P4_RL_FIGHT && (facend_bomb_said(FBL_CANTWIN) || R.seqT >= R.rollAt + FACEND_P4_RL_FIGHT + 6 * TPS)
+        && (facend_esc_cart_roll(NULL) != 1 || R.seqT >= R.rollAt + FACEND_P4_RL_FIGHT + 10 * TPS)) {   /* his last line is on screen, the cart at the belt */
         R.seq = 11;
         facend_bomb_shield(0, "the film beat is over: the escape");
         if (o) { o->chrflags &= ~CHRFLAG_INVINCIBLE; printf(P4 ": Ourumov is mortal now\n"); }
@@ -1094,4 +1180,6 @@ void facend_p4_info(FacendP4Info *o)
     o->blastByBomb = R.blastByBomb; o->blastFallback = R.blastFallback; o->stormOn = R.stormOn; o->stormOnT = R.stormOnT; o->shotT = R.shotT;
     o->seq = R.seq; o->seqT = R.seqT; o->nervNum = R.nervNum; o->nervFired = R.nervFired; o->nervHitTank = R.nervHitTank; o->nervDead = R.nervDead;
     o->nervShotBy = R.nervShotBy; o->ouruTurned = R.ouruTurned; o->volley = R.volley;
+    o->tableau = R.tableau; o->tableauT = R.tableauT; o->tableauOnLock = R.tableauOnLock;
+    o->rollAt = R.rollAt; o->rollByB = R.rollByB; o->rollFallback = R.rollFallback; o->holdFiredAfter = R.holdFiredAfter; o->holdChecks = R.holdChecks; o->nervRoll = R.nervRoll; o->execRoll = R.execRoll;
 }

@@ -39,6 +39,8 @@ struct ChrRecord;
 #define FACEND_ESC_BELT_Z0       (-1056.0f) /* the hall part starts south of the stock end roller */
 #define FACEND_ESC_BELT_END      (-1468.0f) /* the belt ends: the drop onto the runway */
 #define FACEND_ESC_BELT_SPEED    80.0f      /* auth per second */
+#define FACEND_ESC_ROLL_SPEED    1.2f       /* GM-25 (t920u): auth per tick, the cart rolling by itself after B */
+#define FACEND_ESC_ROLL_END_X    (FACEND_ESC_BELT_X + FACEND_ESC_BELT_HW + 6.0f + FACEND_ESC_CART_HX + 2.0f)   /* it stops just short of the belt */
 #define FACEND_ESC_DISTRACT      180        /* ticks: the soldiers look round at the conveyor mouth */
 #define FACEND_ESC_PURSUE_MAX    6          /* live pursuers at most */
 #define FACEND_ESC_PURSUE_GAP    150        /* ticks between two fresh pursuers (after the first burst) */
@@ -52,9 +54,11 @@ s32  facend_esc_cover_ray(f32 sx, f32 sz);            /* the cover geometry for 
 Gfx *facend_esc_draw(Gfx *gdl, s32 room);             /* portArkRoomPreDraw */
 /* tests */
 s32  facend_esc_test_place_behind(f32 back);          /* Bond back auth east of the cart, facing west (1 = placed) */
-s32  facend_esc_test_set_remain(s32 ticks);           /* the bomb (and the shadow clock) to ticks left */
+s32  facend_esc_test_set_remain(s32 ticks);
+s32  facend_esc_cart_roll(s32 *ticks);                 /* GM-25: 0 = not set rolling, 1 = rolling (ticks since B), 2 = done */           /* the bomb (and the shadow clock) to ticks left */
 
 typedef struct FacendEscInfo {
+    s32 rollOn, rollT, rollDone, rollStarts, rollCarry, rollSteer; f32 rollMin, rollMax, rollDist;   /* GM-25: the B roll */
     s32 cartOn, cartDraws, pushable, pushes, pushTicks, grabbed, grabs, blocked, bondOut, hintCart;
     f32 cartX, cartZ, cartX0, cartZ0, cartMoved;
     s32 coverChecks, coverBlocks, coverPass, coverFx;

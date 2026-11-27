@@ -68,9 +68,12 @@ typedef struct FacendBombInfo {
     s32 gateBlockedEarly, gateBlockedSpot, gateAllowed, thrown, thrownT, planted, plantT, plantOnTank, plantParentTank; f32 plantDist;
     s32 remain, switched, switchT, switchDuringCountdown, pressBlocked, countdownOn;
     s32 tankHits, tankDamaged, tankDamagedIdx, tankFx, tanksLive, tanksStart, tanksBlocked, shieldHits;
+    s32 fpOn, fpDone, fpT, fpPlacedT, fpPressT, fpPressed, fpBlocked, fpDraws, fpNoThrow, fpTries, fpStartT; f32 fpX1, fpZ1, fpTh1, fpVt1;   /* GM-25: the plant view */
     s32 tanksForced;   /* GM-25: tank bound pads that got their missing stand tile (007: the 10th tank) */
     s32 lineOrder[24], nLines, lineT[FBL_N];
 } FacendBombInfo;
+s32  facend_bomb_plant_view(void);     /* GM-25 (t919u): 1 while the locked plant view runs */
+s32  facend_bomb_plant_view_t(void);   /* its tick (-1 = off) */
 void facend_bomb_info(FacendBombInfo *o);
 /* port_bomb6m.c: the finale bomb's use point (its visible case on the tank face; the prop origin sits ~33 auth deeper).
  * 1 = the x, y, z out-params (world) are set for this bomb */

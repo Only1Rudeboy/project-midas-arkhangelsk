@@ -6252,6 +6252,7 @@ static s32 portMouseLookPermitted(void)
         gate = (e == NULL || e[0] != '0');
     }
     if (lvlGetControlsLockedFlag() != 0) return 0;
+    { extern s32 portArkViewLocked(void); if (portArkViewLocked()) return 0; }   /* GM-25: the Arkhangelsk plant view */
     if (g_CurrentPlayer->cameramode != 0) return 0;           /* swirl / death cam / cutscene (mode 0 = FP play) */
     { /* No mouse, Port binds or pointer capture during demo playback: the
        * demo replays a recorded pad, and live mouse input would steer and
@@ -11582,7 +11583,18 @@ void bondviewMovePlayerUpdateViewport(s8 stick_x, s8 stick_y, u16 buttons)
             mission_timer += g_ClockTimer;
         }
 
+#ifndef TARGET_N64
+        {   /* GM-25 (Arkhangelsk finale, port_ark_fin_bomb.c): the locked plant view - no stick / buttons (its own Z
+             * placement aside), then its view and spot over whatever the tick did; a no-op everywhere else */
+            extern s32 portArkViewLockInput(s8 *sx, s8 *sy, u16 *buttons);
+            extern void portArkViewLockApply(void);
+            s32 lk = portArkViewLockInput(&stick_x, &stick_y, &buttons);
+            MoveBond(stick_x, stick_y, buttons, (u16) g_CurrentPlayer->buttons_pressed);
+            if (lk) portArkViewLockApply();
+        }
+#else
         MoveBond(stick_x, stick_y, buttons, (u16) g_CurrentPlayer->buttons_pressed);
+#endif
     }
     else
     {
@@ -12934,7 +12946,14 @@ Gfx *maybe_mp_interface(Gfx *gdl)
 
     gunUpdateAndFireBothHands();
     gunRenderCasings(&gdl);
+#ifndef TARGET_N64
+    {   /* GM-25: the Arkhangelsk plant view draws Bond's own hand instead (port_ark_fin_bomb.c) */
+        extern s32 portArkHideFpGun(void);
+        if (!portArkHideFpGun()) gunRenderFirstPersonGunModels(&gdl);
+    }
+#else
     gunRenderFirstPersonGunModels(&gdl);
+#endif
 #ifndef TARGET_N64
     {   /* flood_v20: underwater tint over the world and the gun, under the HUD (no-op elsewhere) */
         extern Gfx *portFlood26ScreenTint(Gfx *g);   /* flood_v26 (was v20) */
