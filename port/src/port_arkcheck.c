@@ -128,7 +128,7 @@ static struct {
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
     s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
-    s32 arkai, arkaim2;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer; GE_ARK_ARKAI_M2: batch M2 (perception, stealth, surroundings) */
+    s32 arkai, arkaim2, arkaim3;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer; GE_ARK_ARKAI_M2: batch M2 (perception, stealth, surroundings) */
     s32 finshot, shStep, shT, shDetK;   /* GM-26 GE_ARK_FINSHOT: Bond shoots the planted bomb (on the finp4 spec, leg 1) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
@@ -176,7 +176,7 @@ enum { MS_GEN, MS_FROZEN, MS_PAUSED, MS_ST, MS_PHASE, MS_QUEUED, MS_VOL, MS_NBEA
 static struct {
     s32 gen, lives, resetsOk, idBadT, idBad, gapT, gapMax, gapBad, dblBad, beatPlayT, beatPlayBad, owner, ownTicks, ownStillT;
     s32 sBeat, sFacX, sRun, sRunX, sBridge, sBlocked, aborts, abortOk;
-    s32 pz, pzT, pzVol, pzT3, pzOk, pzBeatT0;
+    s32 pz, pzT, pzF, pzVol, pzT3, pzOk, pzBeatT0;
     s32 last[MS_N];
 } MM;
 static s32 mmVol(s32 tr) { return tr == 1 ? (s32)musicTrack1GetVolume() : tr == 2 ? (s32)musicTrack2GetVolume() : (s32)musicTrack3GetVolume(); }
@@ -223,19 +223,20 @@ static void musMon(void)
     /* the watch pause / resume, once: finp2 flow, leg 1, the beat running for 3 s */
     if (K.finp2 && K.p2Leg == 0 && MM.pz < 3 && !S[MS_FROZEN] && !(getenv("GE_ARK_MUSPAUSETEST") && getenv("GE_ARK_MUSPAUSETEST")[0] == '0')) {
         s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
+        MM.pzF++;   /* frames since the last pause-test step */
         if (MM.pz == 0 && mst == 4 && since >= 3 * TPS && ms == MISSION_STATE_1) {
-            MM.pzVol = mmVol(3); MM.pzT = K.total; MM.pz = 1;
+            MM.pzVol = mmVol(3); MM.pzT = K.total; MM.pzF = 0; MM.pz = 1;
             lg("music: pause test: the watch opens during the beat (beat %.1f s, track3 vol %d, track1 %d vol %d)", since / 60.0f, MM.pzVol, g_musicXTrack1CurrentTrackNum, mmVol(1));
             sub_GAME_7F0C1310();
-        } else if (MM.pz == 1 && K.total - MM.pzT >= 45) {
+        } else if (MM.pz == 1 && K.total - MM.pzT >= 45 && MM.pzF >= 45) {   /* 45 ticks and 45 frames: the fades step per frame (low fps runs stepped over them) */
             s32 ok = 1;
             if (mmVol(3) != 0) { ok = 0; issue("music: pause test: the beat still sounds under the watch (track3 vol %d)", mmVol(3)); }
             if (g_musicXTrack2CurrentTrackNum != M_WATCH) { ok = 0; issue("music: pause test: no watch music on Track 2 (track %d)", g_musicXTrack2CurrentTrackNum); }
             if (!S[MS_PAUSED] || mst != 4) { ok = 0; issue("music: pause test: the machine did not hold (paused %d, state %d)", S[MS_PAUSED], mst); }
             if (ok) lg("music: pause test: beat faded out with the watch, watch music on Track 2, machine holds (state %d)", mst);
             MM.pzT3 = musicTrack3GetTicks(); MM.pzOk = ok;
-            sub_GAME_7F0C1340(); MM.pzT = K.total; MM.pz = 2;
-        } else if (MM.pz == 2 && K.total - MM.pzT >= 90) {
+            sub_GAME_7F0C1340(); MM.pzT = K.total; MM.pzF = 0; MM.pz = 2;
+        } else if (MM.pz == 2 && K.total - MM.pzT >= 90 && MM.pzF >= 90) {
             s32 ok = MM.pzOk, t3 = musicTrack3GetTicks();
             if (mmVol(3) * 10 < MM.pzVol * 9) { ok = 0; issue("music: pause test: the beat did not come back after the watch (vol %d of %d)", mmVol(3), MM.pzVol); }
             if (mmOn(1)) { ok = 0; issue("music: pause test: the Facility theme came back under the beat after the watch (track1 %d vol %d)", g_musicXTrack1CurrentTrackNum, mmVol(1)); }
@@ -372,7 +373,8 @@ void portArkCheckInit(int argc, char **argv)
     {   const char *sb = getenv("GE_ARK_FINBELT"); K.finbelt = (sb && sb[0] && sb[0] != '0');
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *sa = getenv("GE_ARK_ARKAI"), *sm = getenv("GE_ARK_ARKAI_M2"); K.arkai = (sa && sa[0] && sa[0] != '0');
-        K.arkaim2 = (sm && sm[0] && sm[0] != '0'); if (K.arkaim2) { K.arkai = 1; lg("arkai_m2 spec (GM-27 M2): 3D sight over heights, noise -> approach -> fight, a hit from hiding, body, glass / camera, crouch / partial cover / weapon / periphery, steps, impact, glass line, open door, traces, noise priority, smoke + COOLING + room warning, the switch"); }
+        K.arkaim2 = (sm && sm[0] && sm[0] != '0');
+        { const char *s3 = getenv("GE_ARK_ARKAI_M3"); K.arkaim3 = (s3 && s3[0] && s3[0] != '0'); if (K.arkaim3) { K.arkaim2 = 1; lg("arkai_m3 spec (GM-27 M3): cover reload, wounded fall-back + flank, arm's-length evasion, blind fire, grenade / mine flight, SMG push / rifle range, pursuit, the switch"); } } if (K.arkaim2) { K.arkai = 1; lg("arkai_m2 spec (GM-27 M2): 3D sight over heights, noise -> approach -> fight, a hit from hiding, body, glass / camera, crouch / partial cover / weapon / periphery, steps, impact, glass line, open door, traces, noise priority, smoke + COOLING + room warning, the switch"); }
         if (K.arkai) { b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("arkai spec (GM-27): difficulty 007, Dam start, the tactical combat layer per zone (Dam / Facility / Runway): Bond behind a soldier, a far sighting (SUSP -> COMBAT), the fight (bursts / pauses / reloads, no round into cover or a comrade), Bond's rounds beside him (suppression), Bond out of sight (search at the last known spot), a close pop-up (startle, smooth turn), two soldiers on one line (fan out); the switch ark_combat_ai 0 / 1, call-outs, the overlay"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
@@ -3507,7 +3509,7 @@ static struct {
     s32 z, step, k, g1, g2, g3, t0, suspT, combatT, searchT, surpT, rb0, fireOn, shotDone, zonesRun;
     f32 old[3], dmin, d0, suppMax, ang0, lk[2];
     s32 ducks0, spreads0, steps0;
-    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp, lkMoved, lkMovedT;
+    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp, lkMoved, lkMovedT, lkCoverT;
     s32 tried[64], nTried, zTries, hearBad, quietOk, see5, magSet;
 } AQ = { .g1 = -1, .g2 = -1, .g3 = -1 };
 static ChrRecord *aqChr(s32 i) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; return (i >= 0 && i < g_NumChrSlots) ? &g_ChrSlots[i] : NULL; }
@@ -3597,7 +3599,8 @@ static void arkaiSpec(void)
                 if (K.t - AQ.fireOn < 70) return;
                 g_PortTrainFire = 0; AQ.fireOn = 0; arkTacInfo(&ti);
                 lg("arkai %s: two silenced rounds behind him: state %s, heard quiet %d loud %d", aqZn(AQ.z), arkTacStateName(o.st), ti.hearQuiet - AQ.rb0, ti.hearLoud - AQ.ducks0);
-                if (AQ.hearBad) issue("arkai %s: silenced rounds behind an idle soldier sent him straight to %s", aqZn(AQ.z), arkTacStateName(AQ.hearBad));
+                if (AQ.hearBad && ti.hearQuiet == AQ.rb0 && ti.hearLoud == AQ.ducks0) lg("arkai %s: he went to %s, but he heard none of the rounds (quiet 0, loud 0) - another cue (comrade / alarm), not judged", aqZn(AQ.z), arkTacStateName(AQ.hearBad));
+                else if (AQ.hearBad) issue("arkai %s: silenced rounds behind an idle soldier sent him straight to %s", aqZn(AQ.z), arkTacStateName(AQ.hearBad));
                 if (ti.hearQuiet > AQ.rb0) AQ.quietOk++;
                 AQ.hearBad = 0;
             }
@@ -3679,14 +3682,15 @@ static void arkaiSpec(void)
             }
             if (AQ.k >= 1 && AQ.k < 40) {   /* find a hiding spot: a candidate, then 3 ticks to test the line */
                 static const f32 kr[4] = { 160, 260, 360, 480 };
-                if (AQ.k > 1 && K.t >= 3 && !arkTacRawSee(c)) { AQ.k = 100; K.t = 0; AQ.searchT = -1; AQ.lkMoved = 0; AQ.d0 = aqDist2(c, AQ.old[0], AQ.old[2]); AQ.dmin = AQ.d0;
+                if (AQ.k > 1 && K.t >= 3 && !arkTacRawSee(c)) { AQ.k = 100; K.t = 0; AQ.searchT = -1; AQ.lkMoved = 0; AQ.lkCoverT = 0; AQ.d0 = aqDist2(c, AQ.old[0], AQ.old[2]); AQ.dmin = AQ.d0;
                     bondAuth(b); lg("arkai %s: Bond hides at %.0f %.0f (old spot %.0f %.0f, the soldier %.0f auth from it)", aqZn(AQ.z), b[0], b[2], AQ.old[0], AQ.old[2], AQ.d0);
                     if (AQ.d0 >= 300.0f) { lg("arkai %s: the soldier is %.0f auth from the last seen spot (>= 300, no fair 7 s move-up) - LKP check skipped", aqZn(AQ.z), AQ.d0); AQ.step = 7; AQ.k = 0; K.t = 0; }
                     return; }
                 if (AQ.k > 1 && K.t >= 3) bondAuth(AQ.old);   /* he could see Bond on this candidate: the last seen spot moves here */
                 if (AQ.k == 1 || K.t >= 3) {
                     f32 a = (AQ.k % 8) * (M_TAU_F / 8), r = kr[(AQ.k / 8) % 4], fl = 0;
-                    if (!placeAt(AQ.old[0] + r * sinf(a), AQ.old[1] + 40.0f, AQ.old[2] + r * cosf(a), &fl) || fabsf(fl - AQ.old[1]) > 60.0f) { /* try next */ }
+                    if (arkTacM3On() && aqDist2(c, AQ.old[0] + r * sinf(a), AQ.old[2] + r * cosf(a)) > 280.0f) { /* M3 soldiers move about: a hiding spot too far from him would push the last seen spot out of a fair move-up - next */ }
+                    else if (!placeAt(AQ.old[0] + r * sinf(a), AQ.old[1] + 40.0f, AQ.old[2] + r * cosf(a), &fl) || fabsf(fl - AQ.old[1]) > 60.0f) { /* try next */ }
                     AQ.k++; K.t = 0;
                 }
                 if (AQ.k >= 40) { lg("arkai %s: no hiding spot - LKP check skipped", aqZn(AQ.z)); AQ.step = 7; AQ.k = 0; K.t = 0; }
@@ -3700,9 +3704,15 @@ static void arkaiSpec(void)
             if (AQ.searchT >= 0 && o.hasLk && (fabsf(o.lkx - AQ.lk[0]) > 1.0f || fabsf(o.lkz - AQ.lk[1]) > 1.0f)) {   /* a newer cue (comrade's gunfire, radio...) replaced his search spot: judge the move-up against the current one */
                 f32 e = sqrtf((o.lkx - AQ.lk[0]) * (o.lkx - AQ.lk[0]) + (o.lkz - AQ.lk[1]) * (o.lkz - AQ.lk[1]));
                 lg("arkai %s: LKP: his search spot moved %.0f auth (a newer cue) - measuring against the new spot %.0f %.0f", aqZn(AQ.z), e, o.lkx, o.lkz);
-                AQ.lk[0] = o.lkx; AQ.lk[1] = o.lkz; AQ.d0 = aqDist2(c, AQ.lk[0], AQ.lk[1]); AQ.dmin = AQ.d0; AQ.lkMoved = 1; AQ.lkMovedT = K.t;
+                if (o.pursued && AQ.dmin < 45.0f) {   /* GM-27 M3 #24: he reached the spot, then went on along Bond's course - the move-up is done */
+                    lg("arkai %s: LKP: reached the spot (%.0f auth), then pursued along Bond's course", aqZn(AQ.z), AQ.dmin);
+                    AQ.lk[0] = o.lkx; AQ.lk[1] = o.lkz; AQ.lkMoved = 1;
+                } else {
+                    AQ.lk[0] = o.lkx; AQ.lk[1] = o.lkz; AQ.d0 = aqDist2(c, AQ.lk[0], AQ.lk[1]); AQ.dmin = AQ.d0; AQ.lkMoved = 1; AQ.lkMovedT = K.t;
+                }
             }
             if (AQ.searchT >= 0) { f32 d = aqDist2(c, AQ.lk[0], AQ.lk[1]); if (d < AQ.dmin) AQ.dmin = d; }
+            if (AQ.searchT >= 0 && o.st == ARK_TAC_SEARCH && o.cover) AQ.lkCoverT++;   /* suppressed: he ran to cover / went down first (M2 search cover), the careful move-up comes after */
             if (K.t < 7 * TPS) return;
             bondAuth(b);
             lg("arkai %s: LKP: state %s, search at %d, soldier %.0f -> %.0f auth from the spot, %.0f auth from Bond now, rounds blocked %d",
@@ -3713,6 +3723,7 @@ static void arkaiSpec(void)
                 f32 e = sqrtf((AQ.lk[0] - AQ.old[0]) * (AQ.lk[0] - AQ.old[0]) + (AQ.lk[1] - AQ.old[2]) * (AQ.lk[1] - AQ.old[2]));
                 if (e > 40.0f && !AQ.lkMoved) issue("arkai %s: the last known spot is %.0f auth off Bond's last seen spot (X-ray?)", aqZn(AQ.z), e);
                 else if (AQ.dmin < 40.0f || AQ.d0 - AQ.dmin > 20.0f || AQ.d0 < 40.0f) AQ.lkpOk++;
+                else if (AQ.lkCoverT > 4 * TPS) lg("arkai %s: LKP: he spent %d frames of the search in cover (suppressed) - move-up not judged", aqZn(AQ.z), AQ.lkCoverT);
                 else if (AQ.lkMoved && 7 * TPS - AQ.lkMovedT < 2 * TPS) lg("arkai %s: LKP: the newer search spot came %d ticks before the end - move-up not judged", aqZn(AQ.z), 7 * TPS - AQ.lkMovedT);
                 else if (o.st == ARK_TAC_COMBAT && o.seeNow) { AQ.lkpOk++; lg("arkai %s: LKP: he found Bond again on the way (COMBAT, in sight) - moving up no longer needed", aqZn(AQ.z)); }
                 else issue("arkai %s: the soldier did not move up to the last known spot (%.0f -> %.0f auth)", aqZn(AQ.z), AQ.d0, AQ.dmin);
@@ -3831,6 +3842,7 @@ static void arkaiSpec(void)
     finish("arkai complete");
 }
 #include "port_arkcheck_m2.inc"
+#include "port_arkcheck_m3.inc"
 
 static void fincartSpec(void)
 {
@@ -4552,7 +4564,11 @@ void portArkCheckTick(void)
     if (g_CurrentPlayer->bonddead && !K.esLetDie) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     musMon();   /* 5.2 music-transition monitor */
     st = portArkRtState(&L, done);
+    {   static s32 lastN = -1, lastT;   /* GM-27 M3: the arkai_m3 probe teleports Bond up to 12 times a frame - the drawn list of such a frame is not the camera room's (no route check for 12 ticks after a harness placement there) */
+        if (s_placeN != lastN) { lastN = s_placeN; lastT = K.total; }
+        if (!(K.arkaim3 && K.total - lastT < 12))
     if (portArkLive() && K.phase != P_WAIT && K.total % 6 < (g_ClockTimer > 0 ? g_ClockTimer : 1) && !getenv("GE_ARK_STOCKVIEW") && !getenv("GE_ARK_SHAFTSHOTS")) isoCheck("route", 0);
+    }
     if (K.full) {   /* v0.3: log every objective status change (phase, tick, Bond) and the plane's state */
         extern OBJECTIVESTATUS get_status_of_objective(s32 objectiveNum);
         static s32 ost[16] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 }; static s32 pst = -1;
@@ -4625,7 +4641,7 @@ void portArkCheckTick(void)
     case P_FINBELT: finbeltSpec(); return;
     case P_FINCART: fincartSpec(); return;
     case P_FINLASER: finlaserSpec(); return;
-    case P_ARKAI: if (K.arkaim2) arkaiM2Spec(); else arkaiSpec(); return;
+    case P_ARKAI: if (K.arkaim3) arkaiM3Spec(); else if (K.arkaim2) arkaiM2Spec(); else arkaiSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

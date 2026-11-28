@@ -50,12 +50,17 @@ struct ChrRecord;
 /* M2: COOL = ALERT_COOLING (yellow): after a search / a serious stimulus the guard patrols on but stays sharp for a
  * while; SECURE = a radio warning from a neighbouring room: he moves toward the alarm and covers the way in */
 enum { ARK_TAC_IDLE = 0, ARK_TAC_SUSP, ARK_TAC_SURPRISE, ARK_TAC_COMBAT, ARK_TAC_SEARCH, ARK_TAC_COOL, ARK_TAC_SECURE, ARK_TAC_STATES };
-enum { ARK_TACT_NONE = 0, ARK_TACT_RELOAD, ARK_TACT_DUCK, ARK_TACT_SPREAD, ARK_TACT_SIDESTEP, ARK_TACT_LOOK, ARK_TACT_N };
+enum { ARK_TACT_NONE = 0, ARK_TACT_RELOAD, ARK_TACT_DUCK, ARK_TACT_SPREAD, ARK_TACT_SIDESTEP, ARK_TACT_LOOK,
+       ARK_TACT_COVER, ARK_TACT_RETREAT, ARK_TACT_FLEE, ARK_TACT_PUSH,   /* M3: run to cover (then reload), fall back wounded, away from a grenade / mine, push up (SMG) */
+       ARK_TACT_CLIMB,   /* M3 #47: up to a higher spot (route) */
+       ARK_TACT_N };
 enum { ARK_CALL_CONTACT = 0, ARK_CALL_WHAT, ARK_CALL_RELOAD, ARK_CALL_FIRE, ARK_CALL_MOVE, ARK_CALL_FLANKL, ARK_CALL_FLANKR,
        ARK_CALL_LOST, ARK_CALL_CLEAR, ARK_CALL_THERE,
        /* M2 */
        ARK_CALL_DOWN, ARK_CALL_UNDER, ARK_CALL_GLASS, ARK_CALL_CAMERA, ARK_CALL_DOOR, ARK_CALL_STEPS, ARK_CALL_IMPACT,
        ARK_CALL_TRACE, ARK_CALL_BOOM, ARK_CALL_RADIO, ARK_CALL_SECURE, ARK_CALL_SMOKE, ARK_CALL_COOL, ARK_CALL_BEHINDGLASS,
+       /* M3 */
+       ARK_CALL_COVERME, ARK_CALL_HIT, ARK_CALL_GRENADE, ARK_CALL_MINE, ARK_CALL_FLANKED, ARK_CALL_PUSH, ARK_CALL_FLUSH, ARK_CALL_HIGH, ARK_CALL_HAZARD, ARK_CALL_PURSUE, ARK_CALL_DOORCHK, ARK_CALL_CLIMB,
        ARK_CALL_N };
 
 /* ---- switches ---- */
@@ -95,6 +100,8 @@ typedef struct ArkTacChrInfo {
     s32 stimKind, stimPrio, flinches, coolT, cover, secures, sightClear, fireClear, smokeT, roundsSmoke, bodies, alarms;
     f32 lastT_see;   /* T (s) of the last perception step: 0 = no sight */
     s32 periph, posture, partial;   /* the last perception step: 1 = peripheral / Bond crouching / partly covered */
+    /* M3 */
+    s32 inCover, retreated, pursued, gunCls, m3Moves, m3Last, doorChecks, doorCloses, highNoRoute, sentToBond;   /* sentToBond: stock "go to Bond" orders turned into a walk (SUSP); highNoRoute: #47 pad found, no route up; m3Last: the last M3 move (ARK_TACT_*, 133 = an evasion, 111 = a rifle back-off) */
 } ArkTacChrInfo;
 s32 arkTacChrInfo(const struct ChrRecord *c, ArkTacChrInfo *o);    /* 0 = not enrolled */
 typedef struct ArkTacInfo {
@@ -113,6 +120,9 @@ typedef struct ArkTacInfo {
     s32 stepsHeard, stepsSilent, roundsHeldGlass, roundsSmoke, smokeLost, periphCapped, partialCover, crouchSeen, extAnims;
     s32 line3d[3];   /* the 3D sight / fire line: blocked, clear, not traceable (floor-line fallback) */
     s32 hitsBlind, senseFrames, hudCoolRows;   /* hudCoolRows: overlay rows drawn in the yellow COOLING state */
+    /* M3 */
+    s32 coverReloads, coverNone, retreats, evades, blindRounds, fireRests, pushes, rangeBacks, holdsHigh, reCovers, pursuits;
+    s32 flees, threatsSeen, flushes, hazardSkips, hazardMoves, objCovers, doorChecks, doorCloses, climbs, climbNone;
 } ArkTacInfo;
 void arkTacInfo(ArkTacInfo *o);
 const char *arkTacStateName(s32 st);
@@ -129,4 +139,15 @@ void arkTacTestQuiet(s32 on);                            /* tests: no alarm wave
 s32  arkTacFloorSee(struct ChrRecord *c);   /* tests: the floor-tile line only (oracle) */
 s32  arkTacSeeWhy(struct ChrRecord *c, f32 *offDeg, f32 *rangeAuth);   /* tests: 0 = sees, 1 invisible, 2 cone, 3 range, 4 fog, 5 line, 6 smoke */                         /* tests: the weapon Bond is seen with (-1 = the one in hand) */
 s32  arkTacTestCalmAll(void);                            /* tests: every soldier of the layer back to IDLE (between checks) */   /* tests: 1 = a free line of fire (glass / grates block it) */
+/* ---- M3 (combat, cover, tactics, movement; 007 only, env GE_ARK_TAC_M3=0 = M2 behaviour) ---- */
+s32  arkTacM3On(void);
+s32  arkTacTestForceCombat(struct ChrRecord *c);            /* tests: he has seen Bond (COMBAT, last known spot = Bond) */
+void arkTacTestWound(struct ChrRecord *c, f32 frac);         /* tests: damage = frac x maxdamage */
+void arkTacTestSupp(struct ChrRecord *c, f32 supp, s32 lostT);   /* tests: suppression + ticks without sight */
+s32  arkTacTestThreat(f32 x, f32 y, f32 z, s32 mine);         /* tests: a live grenade (0) / a mine he can see (1) at the point, read like a scanned one */
+void arkTacTestGunClass(struct ChrRecord *c, s32 cls);       /* tests: treat his gun as class cls (2 SMG, 3 rifle; 0 = his own) */
+s32  arkTacTestHoldFire(struct ChrRecord *c);                /* tests: the layer's fire hold now (1 = no round) */
+s32  arkTacTestSearch(struct ChrRecord *c, f32 x, f32 y, f32 z, f32 vx, f32 vz);   /* tests: search the spot, Bond last seen moving (vx, vz) auth/tick */
+s32  arkTacTestHighSpot(struct ChrRecord *c);               /* tests: a higher spot he would climb to against Bond now (1 = yes) */
+s32  arkTacHazardNear(f32 x, f32 z, f32 r);                   /* an explosive object (drums / gas tanks) this close */
 #endif

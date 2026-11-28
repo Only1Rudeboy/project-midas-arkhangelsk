@@ -42,11 +42,15 @@ ArkEnvEv *arkEnvById(s32 id);
 s32  arkEnvPrio(s32 kind);
 const char *arkEnvName(s32 kind);
 s32  arkEnvSmokeBlocks(f32 ax, f32 ay, f32 az, f32 bx, f32 by, f32 bz);   /* 1 = a live cloud on the line (auth) */
-s32  arkEnvDoorOpen(s32 ref, f32 *x, f32 *y, f32 *z);                    /* 1 = that door still stands open */
+s32  arkEnvDoorOpen(s32 ref, f32 *x, f32 *y, f32 *z);
+s32  arkEnvDoorOpener(s32 ref, s32 *openT);                              /* M3 #43: chrnum of the soldier who opened door ref and it stands open, else -1 */
+void arkEnvDoorClose(s32 ref);                                          /* M3 #43: the door swings shut (stock doorActivate CLOSING) */
+s32  arkEnvDoorCount(void);                                               /* M3: doors tracked */
+s32  arkEnvDoorAt(s32 ref, f32 *x, f32 *y, f32 *z, f32 *frac);          /* M3: door ref's position (auth) + open share; 0 = none */                    /* 1 = that door still stands open */
 void arkEnvBond(f32 *speed, f32 *vx, f32 *vz);             /* auth per tick (smoothed), heading (unit, 0 when still) */
 
 typedef struct ArkEnvInfo {
-    s32 pushed[ARK_EV_N], smokes, smokeLive, smokeBlocks, doorsTracked, doorOpens;
+    s32 pushed[ARK_EV_N], smokes, smokeLive, smokeBlocks, doorsTracked, doorOpens, doorCloses;
     f32 bondSpeed, bondSpeedMax;
 } ArkEnvInfo;
 void arkEnvInfo(ArkEnvInfo *o);

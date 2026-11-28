@@ -29,12 +29,14 @@ extern float cosf(float);
 #include "port_ark_ai_env.h"
 #include "port_ark_finale_sm.h"
 #include "port_animext.h"
+#include "game/lv.h"
 
 extern f32 get_room_data_float2(void);
 extern s32 g_GlobalTimer;
 extern s32 g_ClockTimer;
 extern ChrRecord *g_ChrSlots;
 extern s32 g_NumChrSlots;
+extern PropRecord *g_ActivePropsHead;
 extern s32 display_statusbar;
 extern void hudmsgBottomShow(char *string);
 extern s32 bondviewGetVisibleToGuardsFlag(void);
@@ -115,9 +117,6 @@ extern s16 viGetY(void);
 #define FOCUS_DEG        20.0f    /* straight ahead: quick */
 #define PERIPH_CAP       0.95f    /* the corner of his eye alone never confirms: SUSP, he turns first */
 #define STEP_RUN_V 1.3f     /* Bond auth per tick: a run (heard) */
-#define STEP_WALK_V 0.55f     /* a brisk walk (heard close by); slower / crouching = silent */
-#define STEP_RUN_R       320.0f
-#define STEP_WALK_R      110.0f
 #define IMPACT_NOTICE    90.0f    /* one of Bond's impacts this close: a flinch */
 #define BODY_RANGE       600.0f
 #define COMRADE_RANGE    700.0f
@@ -129,13 +128,28 @@ extern s16 viGetY(void);
 #define TRACE_R          450.0f
 #define DOOR_R           320.0f
 #define EYE_UP           38.0f    /* pelvis -> eyes */
+/* ---- M3 ---- */
+#define M3_WOUND         0.5f     /* damage share: he falls back (once) */
+#define M3_RETREAT_MIN   150.0f
+#define M3_EVADE_R       55.0f    /* Bond this close in a fight: out of his reach */
+#define M3_PUSH_FAR      260.0f   /* an SMG farther than this from Bond in view pushes up ... */
+#define M3_PUSH_TO       170.0f   /* ... to about this */
+#define M3_RIFLE_NEAR    110.0f   /* a rifle closer than this backs off */
+#define M3_HIGH          90.0f    /* feet this far above Bond's: a high post (tower / gallery) */
+#define M3_FLANK_DEG     65.0f
+#define M3_GRENADE_R     220.0f
+#define M3_MINE_R        150.0f
+#define M3_FLEE_TO       230.0f
+#define M3_HAZ_R         70.0f
+#define M3_BLIND_SUPP    0.45f
+#define M3_PURSUE        220.0f
 
 typedef struct {
     s16 num; u8 used, st, act, look, walk, reloadPending, surprisedFrom, kneelAct;
     s32 lastT, stT, actT, lookT, perT, lostT, blockedT, sinceConfirm, lkT;
     f32 aware, supp, lkx, lky, lkz, sx, sy, sz, gx, gz; s32 hasLk, seeNow, blockKind, goalOn;
     s32 burstN, burstMax, magN, magMax, pauseT, lastRoundT;
-    s32 stepCd, duckCd, spreadCd, ownAtkT, backT, comFireT;
+    s32 stepCd, duckCd, spreadCd, ownAtkT, backT, comFireT, atkStallT, srProgT, doorN; u32 doorMask; f32 srPx, srPz, actD0;
     s32 arghs, nearFlagLast;
     struct patrol_path *path;
     s32 surpriseLen;
@@ -146,6 +160,9 @@ typedef struct {
     s32 stimKind, stimPrio, evSeen, flinch, flinchT, coolT, cover, coverT, secT, smokeT, envT, bodyT, stepT, extT, turnFast, senseT, engageT;
     f32 cx, cz, lkvx, lkvz, lastTsee;
     s32 flinches, secures, roundsSmoke, bodies, alarms, periph, posture, partial, sightClear, fireClear;
+    /* M3 */
+    s32 doorT, doorRef, doorChecks, doorCloses, m3Moves, m3Last, m3Cover, retreated, pursued, evadeT, pushT, rangeT, flankT, flushT, threatT, hazT, holdT, ownT, m3Retry, highT, highNoRoute, sentToBond, combatT0, burstRow, testCls, afterAct;
+    f32 cfx, cfz, thx, thz;
 } Tac;
 
 static struct {
@@ -159,12 +176,16 @@ static struct {
     s16 bodyNum[TSLOTS]; s32 radioT;
 } G = { .combat = -1, .debug = -1, .envCombat = -2, .envDebug = -2 };
 
+static s32 m3Blind(const Tac *t);
+static s32 isHazardObj(s32 obj);
 static const char *const kState[] = { "IDLE", "SUSP", "ALERT", "COMBAT", "ALERT", "COOLING", "SECURE" };
 static const char *const kCall[ARK_CALL_N] = { "Contact!", "What was that?", "Reloading!", "Taking fire!", "Moving up!",
     "Flanking left!", "Flanking right!", "Lost him!", "Must have been nothing.", "There he is!",
     "Man down!", "He's under fire!", "Did you hear that glass?", "The camera's gone dead!", "Who left this door open?",
     "Footsteps!", "Where did that come from?", "Someone's been shooting here.", "Explosion! Check it out!",
-    "Intruder! He's heading your way!", "Covering the door!", "I can't see him!", "Stay sharp.", "He's behind the glass!" };
+    "Intruder! He's heading your way!", "Covering the door!", "I can't see him!", "Stay sharp.", "He's behind the glass!",
+    "Cover me, reloading!", "I'm hit! Falling back!", "Grenade! Take cover!", "Mine! Stay back!", "He's flanking us!", "Pushing up!",
+    "Fire in the hole!", "Holding the high ground!", "Get away from those barrels!", "He's running - after him!", "Checking the door.", "Taking the high ground!" };
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
 static s32 rnd(s32 lo, s32 hi) { return hi <= lo ? lo : lo + (s32)(randomGetNext() % (u32)(hi - lo + 1)); }
@@ -348,6 +369,10 @@ static s32 comradeOnLine(ChrRecord *c)
         px = o->prop->pos.x / s - ax; py = o->prop->pos.y / s + 10.0f - ay; pz = o->prop->pos.z / s - az;
         k = px * dx + py * dy + pz * dz;
         if (k < 10.0f || k > l - 10.0f) continue;
+        {   /* he must be nearer to Bond than the shooter (floor distance): two men side by side at point blank each saw the other "on the line" (eye vs feet heights) and side-stepped each other for seconds - m3s16 dam noise */
+            f32 ox = o->prop->pos.x / s - bx, oz = o->prop->pos.z / s - bz, cx = ax - bx, cz = az - bz;
+            if (ox * ox + oz * oz >= (sqrtf(cx * cx + cz * cz) - 10.0f) * (sqrtf(cx * cx + cz * cz) - 10.0f) && sqrtf(cx * cx + cz * cz) > 10.0f) continue;
+        }
         qx = px - dx * k; qy = (py - dy * k) * 0.5f; qz = pz - dz * k;   /* a body is tall: vertical misses count half */
         if (qx * qx + qy * qy + qz * qz < 22.0f * 22.0f) { s_lineMate = o; s_lineMateK = k; s_lineMateL = l; return 1; }
     }
@@ -483,12 +508,15 @@ static void say(ChrRecord *c, s32 k)
 
 /* ------------------------------------------------------------------ state changes */
 static s32 calm(const Tac *t);
+static s32 m3High(ChrRecord *c, f32 yFeet);
+static s32 m3Run(ChrRecord *c, f32 x, f32 z);
 static void broadcast(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 kind, const char *why);
 static void setSt(ChrRecord *c, Tac *t, s32 st, const char *why)
 {
     if (t->st == st) return;
     if (G.st.trans[st] < 0x7fffffff) G.st.trans[st]++;
     printf(TAC ": chr 0x%x %s -> %s (%s)\n", (u32)(u16)c->chrnum, kState[t->st], kState[st], why);
+    if (st == ARK_TAC_COMBAT) t->combatT0 = g_GlobalTimer;   /* this fight started now (M3: role moves after his first round in it) */
     t->st = (u8)st; t->stT = 0; t->look = 0; t->lookT = 0; t->walk = 0; t->goalOn = 0;
 }
 static void armGun(Tac *t, ChrRecord *c)
@@ -537,6 +565,11 @@ static void enterSearch(ChrRecord *c, Tac *t, s32 call, const char *why)
     setSt(c, t, ARK_TAC_SEARCH, why);
     t->act = ARK_TACT_NONE; t->searches++; G.st.searches++;
     if (call >= 0) say(c, call);
+    if (arkTacM3On() && m3High(c, t->lky) && !reacting(c)) {   /* M3 #11 #47: from a high post he watches the spot, no run down */
+        chrStopFiring(c); stand(c); t->cover = 2; t->coverT = 0;
+        printf(TAC ": chr 0x%x on a high post - watches the spot from up there\n", (u32)(u16)c->chrnum);
+        return;
+    }
     if (!reacting(c)) {
         chrStopFiring(c);
         if (distTo(c, t->lkx, t->lkz) > 25.0f && plotTo(c, t->lkx, t->lky, t->lkz, SPEED_RUN)) { t->goalOn = 1; t->gx = t->lkx; t->gz = t->lkz; }
@@ -556,7 +589,7 @@ static void confirm(ChrRecord *c, Tac *t, s32 allowSurprise, const char *why)
     chrlvSetTargetToPlayer(c);
     setSeenBondTimeToNow(c);
     chrlvAlertGuardToPlayerPosition(c);
-    t->aware = 1.0f; t->confirms++; t->sinceConfirm = 0;
+    t->aware = 1.0f; t->confirms++; t->sinceConfirm = 0; t->pursued = 0;
     if (allowSurprise && (prev == ARK_TAC_IDLE || (prev == ARK_TAC_SUSP && t->stT < 40)) && d < SURPRISE_NEAR && !reacting(c) && c->actiontype != ACT_ANIM) {
         setSt(c, t, ARK_TAC_SURPRISE, why);
         t->surprises++; t->surpriseLen = rnd(20, 30); t->maxTurnSurprise = 0; t->surpriseTicks = 0;
@@ -751,6 +784,7 @@ static s32 backOff(ChrRecord *c, Tac *t)
     }
     return 0;
 }
+static void m3Arrive(ChrRecord *c, Tac *t, s32 act);
 static void endAct(ChrRecord *c, Tac *t)
 {
     if (t->act == ARK_TACT_RELOAD) { t->magN = 0; t->reloadPending = 0; t->pauseT = 8; }
@@ -786,6 +820,26 @@ static void tickAct(ChrRecord *c, Tac *t, s32 dt)
             bondFeet(&bx, &by, &bz);
             turnToward(c, bx, bz, PI_F);
             endAct(c, t);
+        }
+        break;
+    case ARK_TACT_COVER: case ARK_TACT_RETREAT: case ARK_TACT_FLEE: case ARK_TACT_PUSH: case ARK_TACT_CLIMB:   /* M3 moves */
+        if (!moving(c) && t->actT > 15 && distTo(c, t->gx, t->gz) >= 15.0f && !t->m3Retry && t->actT < 60) {   /* the run did not take (a call / reaction in the way): once more */
+            t->m3Retry = 1;
+            if (!reacting(c) && m3Run(c, t->gx, t->gz)) break;
+        }
+        if (t->act == ARK_TACT_PUSH && (t->m3Last == 100 + 11 || t->m3Last == 100 + 33) && haveBond()) {   /* backing off / evading: once the run (the stock turns a blocked straight run into a waypoint route) leads back toward Bond, he stops and fights from the best range he had */
+            f32 db = distBond(c);
+            if (db > t->actD0) t->actD0 = db;
+            if (t->actT > 30 && db < t->actD0 - 12.0f) {
+                printf(TAC ": chr 0x%x the way back turns toward Bond (%.0f -> %.0f auth) - stops and fights\n", (u32)(u16)c->chrnum, t->actD0, db);
+                stand(c); endAct(c, t);
+                break;
+            }
+        }
+        if (distTo(c, t->gx, t->gz) < 15.0f || t->actT > (t->act == ARK_TACT_PUSH ? 100 : t->act == ARK_TACT_CLIMB ? 420 : 220) || (!moving(c) && t->actT > 15 && (t->m3Retry || t->actT >= 60))) {
+            s32 a = t->act;
+            stand(c); endAct(c, t);
+            m3Arrive(c, t, a);
         }
         break;
     default: t->act = ARK_TACT_NONE; break;
@@ -831,7 +885,7 @@ static void suspAt(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 call, f32 awar
 /* move up to a spot and search there (a new spot while searching) */
 static void searchAt(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 call, const char *why)
 {
-    t->lkx = x; t->lky = y; t->lkz = z; t->hasLk = 1; t->lkT = g_GlobalTimer;
+    t->lkx = x; t->lky = y; t->lkz = z; t->hasLk = 1; t->lkT = g_GlobalTimer; t->doorRef = 0; t->doorT = 0; t->doorMask = 0; t->doorN = 0;
     if (t->aware < 0.7f) t->aware = 0.7f;
     if (t->st == ARK_TAC_SEARCH) {
         t->look = 0; t->stT = 0; t->cover = 0; t->walk = 0;
@@ -843,6 +897,21 @@ static void searchAt(ChrRecord *c, Tac *t, f32 x, f32 y, f32 z, s32 call, const 
     enterSearch(c, t, call, why);
 }
 /* a spot near him the threat cannot see (a wall between): 1 = found */
+/* M3 #1: a solid object (not a drum / gas tank) 12..60 auth in front of the spot on the line to the threat, within 28 auth of the line */
+static s32 m3ObjBetween(f32 fx, f32 fz, f32 x, f32 z)
+{
+    PropRecord *p; f32 s = sc(), dx = fx - x, dz = fz - z, l = sqrtf(dx * dx + dz * dz);
+    if (l < 40.0f) return 0;
+    dx /= l; dz /= l;
+    for (p = g_ActivePropsHead; p; p = p->next) {
+        f32 ox, oz, along, side;
+        if (p->type != PROP_TYPE_OBJ || !p->obj || isHazardObj(p->obj->obj)) continue;
+        ox = p->pos.x / s - x; oz = p->pos.z / s - z;
+        along = ox * dx + oz * dz; side = fabsf(ox * dz - oz * dx);
+        if (along > 12.0f && along < 60.0f && side < 28.0f) return 1;
+    }
+    return 0;
+}
 static s32 findCover(ChrRecord *c, f32 fx, f32 fy, f32 fz, f32 *cx, f32 *cz)
 {
     static const f32 kr[3] = { 70.0f, 110.0f, 150.0f };
@@ -855,12 +924,14 @@ static s32 findCover(ChrRecord *c, f32 fx, f32 fy, f32 fz, f32 *cx, f32 *cz)
         coord3d o, d;
         s32 room = 0;
         if (!arkAiCanStep(c, x, z)) continue;
+        if (arkTacM3On() && arkTacHazardNear(x, z, M3_HAZ_R)) { G.st.hazardSkips++; continue; }   /* M3 #36: never cover beside a drum / gas tank */
         o.x = fx * s; o.y = (fy + 40.0f) * s; o.z = fz * s;
         d.x = (x - fx) * s; d.y = (ay - 22.0f + 40.0f - (fy + 40.0f)) * s; d.z = (z - fz) * s;
         l = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
         if (l < 1e-3f) continue;
         d.x /= l; d.y /= l; d.z /= l;
         if (portCav15BgRay(&o, &d, l, &dist, &room) && dist < l - 10.0f * s) { *cx = x; *cz = z; return 1; }
+        if (arkTacM3On() && m3ObjBetween(fx, fz, x, z)) { *cx = x; *cz = z; G.st.objCovers++; return 1; }   /* M3 #1: a crate / pillar / machine (an object, not the BG) between him and the threat */
     }
     return 0;
 }
@@ -871,8 +942,9 @@ static void startCover(ChrRecord *c, Tac *t, f32 fx, f32 fy, f32 fz)
     t->coverT = 0;
     if (findCover(c, fx, fy, fz, &t->cx, &t->cz)) {
         authOf(c, &ax, &ay, &az);
-        if (plotTo(c, t->cx, ay - 22.0f, t->cz, SPEED_RUN)) { t->cover = 1; t->goalOn = 1; t->gx = t->cx; t->gz = t->cz; return; }
+        if (plotTo(c, t->cx, ay - 22.0f, t->cz, SPEED_RUN)) { t->cover = 1; t->goalOn = 1; t->gx = t->cx; t->gz = t->cz; printf(TAC ": chr 0x%x runs to cover %.0f auth away\n", (u32)(u16)c->chrnum, distTo(c, t->cx, t->cz)); return; }
     }
+    printf(TAC ": chr 0x%x down in cover where he is\n", (u32)(u16)c->chrnum);
     t->cover = 2;   /* nothing near: down on one knee where he is */
     if (!reacting(c) && c->actiontype != ACT_ANIM) { chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c); }
 }
@@ -951,9 +1023,9 @@ static void shotFrom(ChrRecord *c, Tac *t)
 {
     f32 ax, ay, az, bx, by, bz, a, d, r;
     authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
-    a = atan2f(bx - ax, bz - az) + ((f32)rnd(-200, 200) / 1000.0f) * 0.35f;   /* +-20 deg */
+    a = atan2f(bx - ax, bz - az) + (rnd(0, 1) ? 1.0f : -1.0f) * ((f32)rnd(6, 20) / 57.29578f);   /* 6..20 deg off: the direction of the round, never Bond's exact bearing */
     d = sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az));
-    r = d * ((f32)rnd(60, 125) / 100.0f); if (r < 80.0f) r = 80.0f; if (r > 900.0f) r = 900.0f;
+    r = d * ((f32)(rnd(0, 1) ? rnd(60, 88) : rnd(112, 125)) / 100.0f);   /* never his exact distance */ if (r < 80.0f) r = 80.0f; if (r > 900.0f) r = 900.0f;
     G.st.hitsBlind++;
     printf(TAC ": chr 0x%x hit from hiding - turns to the shot (%.0f deg off Bond's bearing, guess %.0f of %.0f auth)\n", (u32)(u16)c->chrnum,
            fabsf(wrapPi(a - atan2f(bx - ax, bz - az))) * DEG, r, d);
@@ -1063,26 +1135,6 @@ static void bodyScan(ChrRecord *c, Tac *t)
         return;
     }
 }
-/* M2 #21: footsteps - running is heard (also right behind him), a slow walk / crouching is not */
-static void hearSteps(ChrRecord *c, Tac *t)
-{
-    f32 v = 0.0f, r = 0.0f, d, bx, by, bz, ax, ay, az, j;
-    if (!haveBond()) return;
-    arkEnvBond(&v, NULL, NULL);
-    if (v < 0.05f) return;
-    if (currentPlayerGetCrouchPos() == CROUCH_STAND) r = v >= STEP_RUN_V ? STEP_RUN_R : v >= STEP_WALK_V ? STEP_WALK_R : 0.0f;
-    d = distBond(c);
-    authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
-    if (fabsf(by - (ay - 22.0f)) > 80.0f) return;
-    if (r <= 0.0f || d >= r) { if (d < STEP_RUN_R) G.st.stepsSilent++; return; }
-    if (d > r * 0.5f && !seePoint(c, bx, by + 20.0f, bz)) { G.st.stepsSilent++; return; }   /* through a wall: only close */
-    if (t->st == ARK_TAC_SUSP && t->stimKind == ARK_EV_STEP && t->stT < 45) return;   /* already turning to it */
-    G.st.stepsHeard++;
-    j = d * 0.12f;
-    bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
-    bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
-    stim(c, t, ARK_EV_STEP, bx, by, bz, v >= STEP_RUN_V ? "running footsteps" : "footsteps");
-}
 /* the per-frame senses (t961u-t963u: live every other frame, also while he walks / runs to a noise) */
 static void sense(ChrRecord *c, Tac *t, s32 dt)
 {
@@ -1112,7 +1164,7 @@ static void sense(ChrRecord *c, Tac *t, s32 dt)
     perceive(c, t, dt);
     if (t->st == ARK_TAC_COMBAT || t->st == ARK_TAC_SURPRISE) return;
     if ((t->envT += dt) >= 12) { t->envT = 0; envScan(c, t); if (t->st == ARK_TAC_COMBAT) return; bodyScan(c, t); }
-    if ((calm(t) || t->st == ARK_TAC_SUSP) && (t->stepT += dt) >= 6) { t->stepT = 0; hearSteps(c, t); }
+    /* no footstep hearing (Rudi 28.11.2026, t968u): as stock, Bond's steps - walking, running, crouched - are never heard; shots, explosions, alarms, calls and hits stay */
 }
 
 /* ------------------------------------------------------------------ the per-chr tick */
@@ -1120,12 +1172,379 @@ s32 portArkTacSkip(ChrRecord *c)
 {
     Tac *t = tacOf(c);
     if (!t || dying(c)) return 0;
+    if (t->act == ARK_TACT_FLEE) return 1;   /* M3 #10: running from a grenade / mine in any state - no patrol re-plan */
     if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SURPRISE || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SECURE) return 1;
     if (t->st == ARK_TAC_COMBAT && t->act != ARK_TACT_NONE) return 1;
     if (t->st == ARK_TAC_COMBAT && t->ownAtkT > 0 && t->seeNow) return 1;
     return 0;
 }
 /* a clip of the layer's still running: wait (1), or it ended (0, back to standing) */
+/* ------------------------------------------------------------------ M3: combat, cover, tactics & movement (007 only) */
+static s32 s_m3Env = -2;
+static struct { f32 x, y, z; s32 mine, t; } s_testThreat;
+s32 arkTacM3On(void)
+{
+    if (s_m3Env == -2) { const char *e = getenv("GE_ARK_TAC_M3"); s_m3Env = (e && e[0]) ? (e[0] != '0') : 1; }
+    return s_m3Env && lvlGetSelectedDifficulty() == DIFFICULTY_007;   /* the lower difficulties keep the M2 behaviour for now */
+}
+static s32 m3Cls(ChrRecord *c, Tac *t) { s32 lo, hi, mag; if (t->testCls) return t->testCls; return gunClass(chrItem(c), &lo, &hi, &mag); }
+static s32 m3High(ChrRecord *c, f32 yFeet) { f32 ax, ay, az; authOf(c, &ax, &ay, &az); return (ay - 22.0f) - yFeet > M3_HIGH; }
+static s32 isHazardObj(s32 obj)
+{
+    switch (obj) {
+    case PROP_OIL_DRUM1: case PROP_OIL_DRUM2: case PROP_OIL_DRUM3: case PROP_OIL_DRUM5: case PROP_OIL_DRUM6: case PROP_OIL_DRUM7:
+    case PROP_GASBARREL: case PROP_GASBARRELS: case PROP_GASTANK: return 1;
+    default: return 0;
+    }
+}
+s32 arkTacHazardNear(f32 x, f32 z, f32 r)
+{
+    PropRecord *p; f32 s = sc();
+    for (p = g_ActivePropsHead; p; p = p->next) {
+        f32 dx, dz;
+        if (p->type != PROP_TYPE_OBJ || !p->obj || !isHazardObj(p->obj->obj)) continue;
+        dx = p->pos.x / s - x; dz = p->pos.z / s - z;
+        if (dx * dx + dz * dz < r * r) return 1;
+    }
+    return 0;
+}
+/* a spot r0..r1 auth away from the point (fx, fz) on his side, walkable in a straight line, not next to a hazard */
+static s32 m3SpotAway(ChrRecord *c, f32 fx, f32 fz, f32 r0, f32 r1, f32 *ox, f32 *oz)
+{
+    static const f32 ka[7] = { 0.0f, 0.5f, -0.5f, 1.0f, -1.0f, 1.5f, -1.5f };
+    f32 ax, ay, az, base, d0;
+    s32 i, k;
+    authOf(c, &ax, &ay, &az);
+    d0 = sqrtf((ax - fx) * (ax - fx) + (az - fz) * (az - fz));
+    base = d0 > 1.0f ? atan2f(ax - fx, az - fz) : getsubroty(c->model) + PI_F;
+    for (i = 0; i < 3; i++) {
+        f32 r = r0 + (r1 - r0) * (f32)i * 0.5f;
+        for (k = 0; k < 7; k++) {
+            f32 x = ax + r * sinf(base + ka[k]), z = az + r * cosf(base + ka[k]);
+            if ((x - fx) * (x - fx) + (z - fz) * (z - fz) < (d0 + r * 0.5f) * (d0 + r * 0.5f)) continue;   /* really away from it */
+            if (!arkAiCanStep(c, x, z) || arkTacHazardNear(x, z, M3_HAZ_R)) continue;
+            *ox = x; *oz = z; return 1;
+        }
+    }
+    return 0;
+}
+/* #10: a live grenade (fuse running) or an armed mine he can see, close by */
+static s32 m3Threat(ChrRecord *c, f32 *tx, f32 *tz, s32 *mine, s32 own)
+{
+    PropRecord *p; f32 s = sc(), ax, ay, az, best = 1e9f;
+    s32 got = 0;
+    authOf(c, &ax, &ay, &az);
+    if (s_testThreat.t && g_GlobalTimer - s_testThreat.t < 120) {
+        f32 d = sqrtf((s_testThreat.x - ax) * (s_testThreat.x - ax) + (s_testThreat.z - az) * (s_testThreat.z - az));
+        if (d < (s_testThreat.mine ? M3_MINE_R : M3_GRENADE_R) && fabsf(s_testThreat.y - (ay - 22.0f)) < 150.0f) { *tx = s_testThreat.x; *tz = s_testThreat.z; *mine = s_testThreat.mine; best = d; got = 1; }
+    }
+    for (p = g_ActivePropsHead; p; p = p->next) {
+        s32 w, isMine; f32 x, y, z, d;
+        if (p->type != PROP_TYPE_WEAPON || !p->weapon || p->weapon->timer <= 0) continue;   /* a pickup lying about has no fuse running */
+        w = p->weapon->weaponnum;
+        if (w != ITEM_GRENADE && w != ITEM_TIMEDMINE && w != ITEM_PROXIMITYMINE && w != ITEM_REMOTEMINE) continue;
+        isMine = w != ITEM_GRENADE;
+        if (!isMine && own) continue;   /* his own grenade just thrown: he does not run from it */
+        x = p->pos.x / s; y = p->pos.y / s; z = p->pos.z / s;
+        if (fabsf(y - ay) > 150.0f) continue;
+        d = sqrtf((x - ax) * (x - ax) + (z - az) * (z - az));
+        if (d > (isMine ? M3_MINE_R : M3_GRENADE_R) || d >= best) continue;
+        if (isMine ? !seePoint(c, x, y, z) : (d > 110.0f && !seePoint(c, x, y, z))) continue;   /* a grenade landing close by is heard */
+        *tx = x; *tz = z; *mine = isMine; best = d; got = 1;
+    }
+    return got;
+}
+/* he has fired in this fight lately: the role moves (push / back-off / gun evasion) come after his first burst, not instead of it */
+/* #47: a stock pad 120..320 auth off him, 50..250 auth higher, 80+ from Bond and not much farther from him; best = high and near */
+static s32 m3HighSpot(ChrRecord *c, f32 bx, f32 bz, f32 d, f32 *ox, f32 *oy, f32 *oz)
+{
+    f32 s = sc(), ax, ay, az, best = -1e9f;
+    s32 i, got = 0;
+    if (!g_CurrentSetup.pads) return 0;
+    authOf(c, &ax, &ay, &az);
+    for (i = 0; i < 4096 && g_CurrentSetup.pads[i].plink; i++) {
+        PadRecord *p = &g_CurrentSetup.pads[i];
+        f32 x = p->pos.x / s, y = p->pos.y / s, z = p->pos.z / s, fy = 0, dh, dd, db, sc2;
+        if (!tileAt(x, y, z, &fy) && !tileAt(x, y + 40.0f, z, &fy)) continue;
+        dh = fy / s - (ay - 22.0f);
+        if (dh < 50.0f || dh > 250.0f) continue;
+        dd = sqrtf((x - ax) * (x - ax) + (z - az) * (z - az));
+        if (dd < 120.0f || dd > 320.0f) continue;
+        db = sqrtf((x - bx) * (x - bx) + (z - bz) * (z - bz));
+        if (db < 80.0f || db > d + 150.0f || arkTacHazardNear(x, z, M3_HAZ_R)) continue;
+        sc2 = dh - dd * 0.3f;
+        if (sc2 > best) { best = sc2; *ox = x; *oy = fy / s; *oz = z; got = 1; }
+    }
+    return got;
+}
+s32 arkTacTestHighSpot(ChrRecord *c)
+{
+    f32 bx, by, bz, x, y, z;
+    if (!c || !c->prop) return 0;
+    bondFeet(&bx, &by, &bz);
+    return m3HighSpot(c, bx, bz, distBond(c), &x, &y, &z);
+}
+static s32 m3Fired(Tac *t) { return t->lastRoundT && g_GlobalTimer - t->lastRoundT < 300; }
+static s32 m3Melee(void) { s32 w = getCurrentPlayerWeaponId(GUNRIGHT); return w == ITEM_UNARMED || w == ITEM_KNIFE; }
+static void m3Act(ChrRecord *c, Tac *t, s32 act, f32 x, f32 z)
+{
+    if (t->act != ARK_TACT_NONE) endAct(c, t);
+    chrStopFiring(c);
+    t->act = (u8)act; t->actT = 0; t->gx = x; t->gz = z; t->goalOn = 1;
+    t->m3Moves++; t->m3Last = act; t->m3Retry = 0; t->actD0 = haveBond() ? distBond(c) : 0.0f;
+}
+static s32 m3Run(ChrRecord *c, f32 x, f32 z)
+{   /* a short tactical move on open floor: straight (a waypoint route can lead past Bond); else the route */
+    f32 ax, ay, az, fy = 0; coord3d to; StandTile *tl;
+    authOf(c, &ax, &ay, &az);
+    if (distTo(c, x, z) > 12.0f && arkAiCanStep(c, x, z) && (tl = tileAt(x, ay - 22.0f, z, &fy)) != NULL) { to.x = x * sc(); to.y = fy; to.z = z * sc(); sub_GAME_7F024CF8(c, &to); G.st.straightRuns++; return 1; }
+    return plotTo(c, x, ay - 22.0f, z, SPEED_RUN);
+}
+/* every state: grenades / mines first (runs, all timers) - 1 = the tick is his */
+static s32 m3Pre(ChrRecord *c, Tac *t, s32 dt)
+{
+    f32 x, z, gx, gz; s32 mine;
+    if (t->evadeT > 0) t->evadeT -= dt;
+    if (t->pushT > 0) t->pushT -= dt;
+    if (t->rangeT > 0) t->rangeT -= dt;
+    if (t->flankT > 0) t->flankT -= dt;
+    if (t->flushT > 0) t->flushT -= dt;
+    if (t->threatT > 0) t->threatT -= dt;
+    if (t->hazT > 0) t->hazT -= dt;
+    if (t->holdT > 0) t->holdT -= dt;
+    if (t->ownT > 0) t->ownT -= dt;
+    if (t->highT > 0) t->highT -= dt;
+    if (c->actiontype == ACT_THROWGRENADE) t->ownT = 300;
+    if (t->act == ARK_TACT_FLEE) { if (t->st != ARK_TAC_COMBAT) { tickAct(c, t, dt); return 1; } return 0; }
+    if (t->threatT > 0 || reacting(c) || c->actiontype == ACT_ANIM) return 0;
+    if (((g_GlobalTimer + (s32)t->num) & 7) != 0 && !(s_testThreat.t && g_GlobalTimer - s_testThreat.t < 120)) return 0;
+    if (!m3Threat(c, &x, &z, &mine, t->ownT > 0)) return 0;
+    t->threatT = 90; G.st.threatsSeen++;
+    t->thx = x; t->thz = z;
+    if (m3SpotAway(c, x, z, M3_FLEE_TO * 0.6f, M3_FLEE_TO, &gx, &gz) && m3Run(c, gx, gz)) {
+        m3Act(c, t, ARK_TACT_FLEE, gx, gz);
+        G.st.flees++;
+        say(c, mine ? ARK_CALL_MINE : ARK_CALL_GRENADE);
+        printf(TAC ": chr 0x%x %s %.0f auth away - runs clear\n", (u32)(u16)c->chrnum, mine ? "sees a mine" : "a live grenade", distTo(c, x, z));
+        return 1;
+    }
+    printf(TAC ": chr 0x%x %s close by - no room to run\n", (u32)(u16)c->chrnum, mine ? "a mine" : "a grenade");
+    return 0;
+}
+/* an M3 move ended: what he does there */
+static void m3Arrive(ChrRecord *c, Tac *t, s32 act)
+{
+    f32 bx, by, bz, ax, ay, az;
+    bondFeet(&bx, &by, &bz); authOf(c, &ax, &ay, &az);
+    switch (act) {
+    case ARK_TACT_COVER:
+        t->m3Cover = 1; t->cfx = bx; t->cfz = bz;
+        turnToward(c, bx, bz, PI_F);
+        if (t->afterAct && t->reloadPending) startReload(c, t);   /* down behind it, the reload */
+        else { chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c); }
+        t->afterAct = 0;
+        break;
+    case ARK_TACT_RETREAT:
+        t->m3Cover = 1; t->cfx = bx; t->cfz = bz; t->holdT = 300;   /* holds there, no push */
+        turnToward(c, bx, bz, PI_F);
+        chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c);
+        break;
+    case ARK_TACT_FLEE:
+        if (distTo(c, t->thx, t->thz) < M3_FLEE_TO * 0.6f) { t->threatT = 0; printf(TAC ": chr 0x%x flight ended short (%.0f auth) - looks again\n", (u32)(u16)c->chrnum, distTo(c, t->thx, t->thz)); }   /* blocked on the way: if it is still live he runs on */
+        turnToward(c, t->thx, t->thz, PI_F);
+        if (calm(t) || t->st == ARK_TAC_SUSP) enterSusp(c, t, t->thx, ay - 22.0f, t->thz, "after the grenade / mine");
+        break;
+    case ARK_TACT_PUSH:
+        turnToward(c, bx, bz, PI_F);
+        if (t->seeNow) { actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90; }
+        break;
+    case ARK_TACT_CLIMB:   /* up there: he holds the height and fights from it */
+        turnToward(c, bx, bz, PI_F); t->holdT = 360;
+        if (t->seeNow) { actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90; }
+        break;
+    default: break;
+    }
+}
+/* COMBAT: 1 = he started an M3 move */
+static s32 m3Combat(ChrRecord *c, Tac *t, s32 dt)
+{
+    f32 d, ax, ay, az, bx, by, bz, gx, gz, cx, cz;
+    s32 cls;
+    (void)dt;
+    if (t->act != ARK_TACT_NONE || reacting(c) || c->actiontype == ACT_ANIM) return 0;
+    authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+    d = distBond(c); cls = m3Cls(c, t);
+    if (t->m3Cover && moving(c)) t->m3Cover = 0;
+    /* #19 wounded: falls back once, then holds there */
+    if (!t->retreated && c->maxdamage > 0.0f && c->damage >= M3_WOUND * c->maxdamage) {
+        t->retreated = 1; G.st.retreats++;
+        say(c, ARK_CALL_HIT);
+        if ((findCover(c, bx, by, bz, &gx, &gz) && (gx - bx) * (gx - bx) + (gz - bz) * (gz - bz) > d * d) || m3SpotAway(c, bx, bz, M3_RETREAT_MIN, M3_RETREAT_MIN + 120.0f, &gx, &gz)) {
+            if (m3Run(c, gx, gz)) { m3Act(c, t, ARK_TACT_RETREAT, gx, gz); printf(TAC ": chr 0x%x wounded (%.1f of %.1f) - falls back %.0f auth\n", (u32)(u16)c->chrnum, c->damage, c->maxdamage, distTo(c, gx, gz)); return 1; }
+        }
+        printf(TAC ": chr 0x%x wounded - nowhere to fall back, goes down where he is\n", (u32)(u16)c->chrnum);
+        t->m3Cover = 1; t->cfx = bx; t->cfz = bz; t->holdT = 300;
+        chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c);
+        return 1;
+    }
+    /* #1 the reload behind cover (crates / pillars / door frames: anything the BG ray hits between him and Bond) */
+    if (t->reloadPending && d > 90.0f && !t->m3Cover) {
+        if (findCover(c, bx, by, bz, &cx, &cz) && m3Run(c, cx, cz)) {
+            m3Act(c, t, ARK_TACT_COVER, cx, cz); t->afterAct = 1;
+            G.st.coverReloads++; say(c, ARK_CALL_COVERME);
+            printf(TAC ": chr 0x%x reloads behind cover %.0f auth away\n", (u32)(u16)c->chrnum, distTo(c, cx, cz));
+            return 1;
+        }
+        G.st.coverNone++;
+        return 0;   /* no cover near: the reload where he stands (as M2) */
+    }
+    /* #33 Bond in arm's reach: out of his reach first */
+    if (d < M3_EVADE_R && t->evadeT <= 0 && (m3Melee() || m3Fired(t) || t->blockKind == 2)) {   /* gun: after a burst, or a comrade on his line; cover in the line = the M2 side step (no evasion instead of the round) */
+        s32 w = getCurrentPlayerWeaponId(GUNRIGHT);
+        t->evadeT = 200;
+        if (m3SpotAway(c, bx, bz, 50.0f, 95.0f, &gx, &gz) && m3Run(c, gx, gz)) { m3Act(c, t, ARK_TACT_PUSH, gx, gz); t->m3Last = 100 + 33; G.st.evades++; printf(TAC ": chr 0x%x Bond in arm's reach (%s) - evades\n", (u32)(u16)c->chrnum, (w == ITEM_UNARMED || w == ITEM_KNIFE) ? "hand to hand" : "gun"); return 1; }
+        if (c->actiontype != ACT_SIDESTEP) {
+            t->act = ARK_TACT_SIDESTEP; t->actT = 0;
+            chrlvSideStepAnimationRelated(c, (randomGetNext() & 1) ? GUNLEFT : GUNRIGHT);
+            t->m3Moves++; t->m3Last = 100 + 33;
+            G.st.evades++; printf(TAC ": chr 0x%x Bond in arm's reach - side step\n", (u32)(u16)c->chrnum);
+            return 1;
+        }
+    }
+    /* #31 flanked in cover: Bond came round it - new cover against his new side */
+    if (t->m3Cover && t->seeNow && t->flankT <= 0) {
+        f32 a1 = atan2f(t->cfx - ax, t->cfz - az), a2 = atan2f(bx - ax, bz - az);
+        if (fabsf(wrapPi(a2 - a1)) * DEG > M3_FLANK_DEG) {
+            t->flankT = 240; G.st.reCovers++;
+            say(c, ARK_CALL_FLANKED);
+            t->m3Cover = 0;
+            if (findCover(c, bx, by, bz, &cx, &cz) && m3Run(c, cx, cz)) {
+                m3Act(c, t, ARK_TACT_COVER, cx, cz); t->afterAct = 0;
+                printf(TAC ": chr 0x%x flanked in cover (%.0f deg) - new cover\n", (u32)(u16)c->chrnum, fabsf(wrapPi(a2 - a1)) * DEG);
+                return 1;
+            }
+            printf(TAC ": chr 0x%x flanked in cover (%.0f deg) - no new cover, turns to fight\n", (u32)(u16)c->chrnum, fabsf(wrapPi(a2 - a1)) * DEG);
+            return 0;
+        }
+    }
+    /* #11 weapon roles: an SMG pushes up, a rifle keeps the middle range; a high post never comes down to push */
+    if (t->seeNow && !t->blockKind && t->holdT <= 0) {
+        if (cls == 2 && d > M3_PUSH_FAR && t->pushT <= 0 && m3Fired(t) && !m3High(c, by)) {
+            f32 st = d - M3_PUSH_TO, ux = (bx - ax) / d, uz = (bz - az) / d;
+            if (st > 140.0f) st = 140.0f;
+            t->pushT = 360;
+            gx = ax + ux * st; gz = az + uz * st;
+            if (arkAiCanStep(c, gx, gz) && !arkTacHazardNear(gx, gz, M3_HAZ_R) && m3Run(c, gx, gz)) {
+                m3Act(c, t, ARK_TACT_PUSH, gx, gz); G.st.pushes++; say(c, ARK_CALL_PUSH);
+                printf(TAC ": chr 0x%x SMG at %.0f auth - pushes up %.0f\n", (u32)(u16)c->chrnum, d, st);
+                return 1;
+            }
+        }
+        if ((cls == 3 || cls == 5) && d < M3_RIFLE_NEAR && t->rangeT <= 0 && m3Fired(t)) {
+            t->rangeT = 300;
+            if (m3SpotAway(c, bx, bz, 60.0f, 130.0f, &gx, &gz) && m3Run(c, gx, gz)) { m3Act(c, t, ARK_TACT_PUSH, gx, gz); t->m3Last = 100 + 11; G.st.rangeBacks++; printf(TAC ": chr 0x%x rifle at %.0f auth - keeps the middle range\n", (u32)(u16)c->chrnum, d); return 1; }
+        }
+    }
+    /* #47 the high ground: a higher stock pad close by and not past Bond - he climbs there by route (then holds it) */
+    if (t->highT <= 0 && t->seeNow && t->lastRoundT && t->lastRoundT >= t->combatT0 && !m3High(c, by) && (by - (ay - 22.0f)) < 40.0f && d > 120.0f) {   /* after his first round in this fight (not only within 5 s of it: a comrade on his line for long is a reason to go up), not instead of it */
+        t->highT = 90;   /* no pad / no route from here: he looks again shortly (positions change in a fight) */
+        f32 hy = 0;
+        if (m3HighSpot(c, bx, bz, d, &gx, &hy, &gz)) {
+            if (plotTo(c, gx, hy, gz, SPEED_RUN)) {
+                t->highT = 900;
+                m3Act(c, t, ARK_TACT_CLIMB, gx, gz); G.st.climbs++; say(c, ARK_CALL_CLIMB);
+                printf(TAC ": chr 0x%x takes the high ground %.0f auth off, %.0f up\n", (u32)(u16)c->chrnum, distTo(c, gx, gz), hy - (ay - 22.0f));
+                return 1;
+            }
+            t->highT = 300; t->highNoRoute++; printf(TAC ": chr 0x%x high pad %.0f auth off - no route up\n", (u32)(u16)c->chrnum, distTo(c, gx, gz));
+        }
+        G.st.climbNone++;
+    }
+    /* #36 standing at a drum / gas tank in a fight: away from it */
+    if (t->seeNow && t->hazT <= 0 && arkTacHazardNear(ax, az, 60.0f)) {
+        t->hazT = 300;
+        if (findCover(c, bx, by, bz, &cx, &cz) && m3Run(c, cx, cz)) {
+            m3Act(c, t, ARK_TACT_COVER, cx, cz); t->afterAct = 0; G.st.hazardMoves++; say(c, ARK_CALL_HAZARD);
+            printf(TAC ": chr 0x%x next to an explosive object - moves off\n", (u32)(u16)c->chrnum);
+            return 1;
+        }
+    }
+    /* #34 Bond holed up out of sight close to his last known spot: a grenade to flush him (only a soldier the setup gave grenades) */
+    if (!t->seeNow && t->hasLk && t->lostT > 30 && t->flushT <= 0 && c->grenadeprob > 0) {
+        f32 dl = distTo(c, t->lkx, t->lkz), bl = sqrtf((bx - t->lkx) * (bx - t->lkx) + (bz - t->lkz) * (bz - t->lkz));
+        if (dl > 150.0f && dl < 600.0f && bl < 150.0f) {
+            u8 gp = c->grenadeprob;
+            t->flushT = 900; c->grenadeprob = 255;
+            if (actor_draws_throws_grenade_at_player_if_possible(c)) {
+                c->grenadeprob = gp; G.st.flushes++; say(c, ARK_CALL_FLUSH);
+                printf(TAC ": chr 0x%x flushes Bond out with a grenade (%.0f auth)\n", (u32)(u16)c->chrnum, dl);
+                return 1;
+            }
+            c->grenadeprob = gp;
+        }
+    }
+    return 0;
+}
+/* #43 calm: a door he opened himself and walked through is pulled shut behind him (not with Bond near it, not on a comrade) */
+static void m3CloseBehind(ChrRecord *c, Tac *t)
+{
+    s32 i, n, ot, now = g_GlobalTimer;
+    f32 ax, ay, az, bx, by, bz, s = sc();
+    if (((now + (s32)t->num) & 15) != 0 || reacting(c)) return;
+    authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+    n = arkEnvDoorCount();
+    for (i = 0; i < n; i++) {
+        f32 x, y, z, d; s32 j, busy = 0;
+        if (arkEnvDoorOpener(i, &ot) != c->chrnum || now - ot < 45) continue;
+        if (!arkEnvDoorAt(i, &x, &y, &z, NULL) || fabsf(y - (ay - 22.0f)) > 100.0f) continue;
+        d = distTo(c, x, z);
+        if (d < 30.0f || d > 75.0f) continue;
+        if ((bx - x) * (bx - x) + (bz - z) * (bz - z) < 250.0f * 250.0f) continue;
+        for (j = 0; j < g_NumChrSlots && !busy; j++) {
+            ChrRecord *o = &g_ChrSlots[j]; f32 ox, oz;
+            if (o == c || !o->model || !o->prop || chrIsDead(o)) continue;
+            ox = o->prop->pos.x / s - x; oz = o->prop->pos.z / s - z;
+            busy = ox * ox + oz * oz < 45.0f * 45.0f;
+        }
+        if (busy) continue;
+        arkEnvDoorClose(i); t->doorCloses++; G.st.doorCloses++;
+        printf(TAC ": chr 0x%x pulls the door shut behind him (%.0f auth)\n", (u32)(u16)c->chrnum, d);
+        return;
+    }
+}
+/* #17 a search route through a door: he stops at the frame (the door between him and the spot), looks it over, then goes in carefully */
+static s32 m3Door(ChrRecord *c, Tac *t, s32 dt)
+{
+    s32 i, n;
+    f32 ax, ay, az;
+    if (t->doorT > 0) {
+        t->doorT -= dt;
+        turnToward(c, t->lkx, t->lkz, TURN_SUSP * dt);
+        if (t->doorT > 0) return 1;
+        if (plotTo(c, t->lkx, t->lky, t->lkz, SPEED_WALK)) { t->goalOn = 1; t->gx = t->lkx; t->gz = t->lkz; }
+        t->stT = 0;
+        return 1;
+    }
+    if (!moving(c) || reacting(c) || ((g_GlobalTimer + (s32)t->num) % 6) != 0) return 0;
+    authOf(c, &ax, &ay, &az);
+    n = arkEnvDoorCount();
+    for (i = 0; i < n; i++) {
+        f32 x, y, z, fr, dd, dl;
+        if (t->doorRef == i + 1 || (i < 32 && (t->doorMask >> i) & 1u) || t->doorN >= 3 || !arkEnvDoorAt(i, &x, &y, &z, &fr)) continue;   /* each door once per search spot, at most 3 (two doors on a back-and-forth route checked in turn kept the search alive for ever) */
+        if (fabsf(y - ay) > 120.0f) continue;
+        dd = distTo(c, x, z);
+        if (dd > 70.0f || dd < 20.0f) continue;
+        dl = distTo(c, t->lkx, t->lkz);
+        if (dl < dd + 40.0f || fabsf(offAngle(c, x, z)) * DEG > 60.0f) continue;   /* the spot lies beyond the door, the door ahead of him */
+        t->doorRef = i + 1; t->doorT = 50; t->doorChecks++; G.st.doorChecks++; t->doorN++; if (i < 32) t->doorMask |= 1u << i;
+        chrStopFiring(c); stand(c);
+        say(c, ARK_CALL_DOORCHK);
+        printf(TAC ": chr 0x%x door %d on the way (%.0f auth, open %.2f) - stops at the frame and checks it\n", (u32)(u16)c->chrnum, i, dd, fr);
+        return 1;
+    }
+    return 0;
+}
+static s32 s_tacDbg = -1;   /* GE_ARK_TACDBG=1: search diagnostics */
 static s32 extWait(ChrRecord *c, Tac *t, s32 dt)
 {
     if (!t->extT) return 0;
@@ -1167,6 +1586,8 @@ void portArkTacTick(ChrRecord *c)
     if (t->supp > 1.0f) t->supp = 1.0f;
     if (t->supp > G.st.suppMax) G.st.suppMax = t->supp;
     bondFeet(&bx, &by, &bz);
+    if (arkTacM3On() && m3Pre(c, t, dt)) return;   /* M3 #10: a grenade / mine first */
+    if (arkTacM3On() && calm(t)) m3CloseBehind(c, t);   /* M3 #43 */
 
     /* t964u: hit without seeing Bond - the shot's direction, no X-ray (anything but a fight in view) */
     if (hitNow && t->st != ARK_TAC_SURPRISE && !(t->st == ARK_TAC_COMBAT && t->seeNow)) {
@@ -1246,7 +1667,7 @@ void portArkTacTick(ChrRecord *c)
             chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90; t->engageT = 0;
             break;
         }
-        if (t->seeNow && !t->blockKind && !reacting(c) && c->actiontype != ACT_ATTACK && c->actiontype != ACT_ATTACKWALK && c->actiontype != ACT_ATTACKROLL &&
+        if (t->seeNow && !t->blockKind && !reacting(c) && t->act < ARK_TACT_COVER && c->actiontype != ACT_ATTACK && c->actiontype != ACT_ATTACKWALK && c->actiontype != ACT_ATTACKROLL &&   /* M3 moves (cover / fall back / evade / push) run to the end, then he aims */
             c->actiontype != ACT_ANIM && c->actiontype != ACT_SIDESTEP && c->actiontype != ACT_JUMPOUT) {
             if ((t->engageT += dt) > (distBond(c) < 120.0f ? 12 : 40)) {   /* close: no long wait */
                 t->engageT = 0;
@@ -1256,15 +1677,29 @@ void portArkTacTick(ChrRecord *c)
                 t->ownAtkT = 90;   /* the stock script kept walking him to the heard spot (into Bond, no round): it rests while he fights */
             }
         } else if (!t->seeNow || c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL) t->engageT = 0;   /* a comrade / cover flickering across the line no longer restarts the count (he stood beside Bond without a round) */
+        /* the stock attack stalls (aim held, no round) with Bond in sight and a free line: restart it (seen over heights / at close range on the Dam) */
+        if (c->actiontype == ACT_ATTACK && t->seeNow && !t->blockKind && t->fireClear && t->act == ARK_TACT_NONE && t->pauseT <= 0 && !t->reloadPending && now - t->lastRoundT > 75) {
+            if ((t->atkStallT += dt) > 75) {
+                t->atkStallT = 0;
+                printf(TAC ": chr 0x%x attack stalled (no round in %d ticks, line clear) - re-aims\n", (u32)(u16)c->chrnum, t->lastRoundT ? now - t->lastRoundT : -1);
+                if (distBond(c) < 70.0f && backOff(c, t)) break;   /* close in: the stock aim never releases at this range - a step back, then fire */
+                chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90;
+                break;
+            }
+        } else t->atkStallT = 0;
+        if (arkTacM3On() && m3Combat(c, t, dt)) break;   /* M3: cover, wounds, reach, flanks, roles, hazards, flushing */
         if (t->act != ARK_TACT_NONE) { tickAct(c, t, dt); break; }
         if (reacting(c) || c->actiontype == ACT_ANIM) break;
         if (t->reloadPending) startReload(c, t);
-        else if (t->supp >= SUPP_DUCK && t->duckCd <= 0) startDuck(c, t);
+        else if (t->supp >= SUPP_DUCK && t->duckCd <= 0 && !m3Blind(t)) startDuck(c, t);   /* M3 #32: Bond just gone behind cover - blind fire first, the duck after */
         else if (t->lostT > LOST_SEARCH + (now - t->smokeT < 120 ? 120 : 0)) enterSearch(c, t, ARK_CALL_MOVE, "lost sight");
         else if (t->blockedT > BLOCK_STEP && t->stepCd <= 0) { startSidestep(c, t); t->blockedT = 0; }
         else if (t->spreadCd <= 0 && t->seeNow) trySpread(c, t, slotOf(c));
         break;
     case ARK_TAC_SEARCH:
+        if (s_tacDbg < 0) { const char *e = getenv("GE_ARK_TACDBG"); s_tacDbg = e && e[0] == '1'; }
+        if (s_tacDbg && (now / 30) != ((now - dt) / 30))
+            printf(TAC ": dbg search chr 0x%x stT %d look %d walk %d goal %d cover %d door %d ext %d moving %d react %d action %d dist %.0f\n", (u32)(u16)c->chrnum, t->stT, t->look, t->walk, t->goalOn, t->cover, t->doorT, t->extT, moving(c), reacting(c), c->actiontype, distTo(c, t->lkx, t->lkz));
         if (reacting(c)) break;
         if (extWait(c, t, dt)) break;
         if (t->cover == 3) startCover(c, t, t->lkx, t->lky, t->lkz);
@@ -1280,12 +1715,40 @@ void portArkTacTick(ChrRecord *c)
             t->coverT += dt;
             if (c->actiontype == ACT_STAND || c->actiontype == ACT_KNEEL) turnToward(c, t->lkx, t->lkz, (t->turnFast > 0 ? TURN_SURPRISE : TURN_SUSP) * dt);
             if (t->coverT < 150) break;
+            if (arkTacM3On() && m3High(c, t->lky)) { G.st.holdsHigh++; say(c, ARK_CALL_HIGH); enterCool(c, t, -1, "held his high post"); break; }   /* M3 #11 #47: a tower / gallery guard keeps the height */
             t->cover = 0; t->stT = 0;
             stand(c);
             if (distTo(c, t->lkx, t->lkz) > 25.0f && plotTo(c, t->lkx, t->lky, t->lkz, SPEED_WALK)) { t->goalOn = 1; t->gx = t->lkx; t->gz = t->lkz; }   /* carefully */
             break;
         }
-        if (!t->look && t->walk != 9 && t->stT > 30 && !moving(c) && distTo(c, t->lkx, t->lkz) >= 30.0f && arkAiCanStep(c, t->lkx, t->lkz)) {
+        if (moving(c) && !t->look && distTo(c, t->lkx, t->lkz) >= 30.0f) {   /* he "walks" but does not get anywhere (a body / an object in the way): re-plot once, then watch the spot */
+            f32 ax, ay, az;
+            authOf(c, &ax, &ay, &az);
+            if (t->srProgT == 0) { t->srPx = ax; t->srPz = az; }
+            if ((t->srProgT += dt) >= 150) {
+                if (sqrtf((ax - t->srPx) * (ax - t->srPx) + (az - t->srPz) * (az - t->srPz)) < 8.0f) {
+                    printf(TAC ": chr 0x%x walks on the spot (search spot %.0f auth) - %s\n", (u32)(u16)c->chrnum, distTo(c, t->lkx, t->lkz), t->walk < 8 ? "tries another way" : t->walk >= 10 ? "gives up" : "watches it");
+                    chrStopFiring(c); stand(c); t->goalOn = 0;
+                    if (t->walk < 8) { if (arkAiCanStep(c, t->lkx, t->lkz)) { t->walk = 8; t->stT = 31; } else { t->walk = 0; t->stT = 11; } }   /* open floor to the spot: the straight run (below), else a new route */
+                    else if (t->walk >= 10) { t->srProgT = 0; enterCool(c, t, ARK_CALL_LOST, "search spot out of reach"); break; }   /* watched it once already: the search is over */
+                    else { t->walk = 10; t->cover = 2; t->coverT = 0; t->srProgT = 0; break; }
+                }
+                t->srProgT = 0;
+            }
+        } else t->srProgT = 0;
+        if (arkTacM3On() && m3Door(c, t, dt)) break;   /* M3 #17: a door on the way - stops at the frame, checks it, then in */
+        if (!t->look && t->walk == 0 && t->stT > 10 && !moving(c) && distTo(c, t->lkx, t->lkz) >= 30.0f) {   /* the new spot came while he was in a clip (radio / side step): no route was plotted - plot it now, once */
+            f32 fy = 0;
+            t->walk = 8;
+            if (tileAt(t->lkx, t->lky, t->lkz, &fy) || tileAt(t->lkx, t->lky + 40.0f, t->lkz, &fy)) {
+                if (plotTo(c, t->lkx, t->lky, t->lkz, SPEED_RUN)) { t->goalOn = 1; t->gx = t->lkx; t->gz = t->lkz; printf(TAC ": chr 0x%x re-plots to the search spot (%.0f auth)\n", (u32)(u16)c->chrnum, distTo(c, t->lkx, t->lkz)); break; }
+            }
+            if (!arkAiCanStep(c, t->lkx, t->lkz)) {   /* no way over there: he holds and watches the spot (then tries again at a walk) */
+                printf(TAC ": chr 0x%x no route to the search spot (%.0f auth) - watches it\n", (u32)(u16)c->chrnum, distTo(c, t->lkx, t->lkz));
+                t->cover = 2; t->coverT = 0; break;
+            }
+        }
+        if (!t->look && t->walk < 9 && t->stT > 30 && !moving(c) && distTo(c, t->lkx, t->lkz) >= 30.0f && arkAiCanStep(c, t->lkx, t->lkz)) {
             coord3d to; f32 fy = 0; StandTile *tl = tileAt(t->lkx, t->lky, t->lkz, &fy);   /* the waypoint route ended short: the last bit straight */
             t->walk = 9;
             if (tl) { to.x = t->lkx * sc(); to.y = fy; to.z = t->lkz * sc(); sub_GAME_7F024CF8(c, &to); G.st.straightRuns++; break; }
@@ -1295,7 +1758,20 @@ void portArkTacTick(ChrRecord *c)
             if (!extOnce(c, PORT_ANIMEXT_GUARD_LOOKAROUND, 1.0f)) chrlvActorLookFlustered(c);
             t->look = 1; t->lookT = 0;
         }
-        if (t->look && (t->lookT += dt) > SEARCH_LOOK) { enterCool(c, t, ARK_CALL_LOST, "search over"); break; }
+        if (t->look && (t->lookT += dt) > SEARCH_LOOK) {
+            f32 v = sqrtf(t->lkvx * t->lkvx + t->lkvz * t->lkvz);
+            if (arkTacM3On() && !t->pursued && v > 0.4f) {   /* M3 #24: he was running - on along his course once more */
+                f32 nx = t->lkx + t->lkvx / v * M3_PURSUE, nz = t->lkz + t->lkvz / v * M3_PURSUE;
+                t->pursued = 1;
+                if (tileAt(nx, t->lky, nz, NULL)) {
+                    G.st.pursuits++;
+                    printf(TAC ": chr 0x%x search over - pursues along Bond's course (%.0f auth on)\n", (u32)(u16)c->chrnum, M3_PURSUE);
+                    searchAt(c, t, nx, t->lky, nz, ARK_CALL_PURSUE, "pursuit");
+                    break;
+                }
+            }
+            enterCool(c, t, ARK_CALL_LOST, "search over"); break;
+        }
         if (t->stT > SEARCH_MAX) enterCool(c, t, ARK_CALL_LOST, "search timed out");
         break;
     case ARK_TAC_SECURE: {   /* M2 #23 */
@@ -1369,6 +1845,9 @@ s32 portArkTacFireDbg(ChrRecord *c)
     if (on < 0) { const char *e = getenv("GE_ARK_TACDBG"); on = e && e[0] == '1'; }
     return on && tacOf(c) && distBond(c) < 260.0f;
 }
+static s32 m3Blind(const Tac *t)
+{
+    return arkTacM3On() && t->st == ARK_TAC_COMBAT && !t->seeNow && t->supp >= M3_BLIND_SUPP && t->hasLk && t->lostT < 60 && t->blockKind != 2 && t->blockKind != 3 && t->act == ARK_TACT_NONE; }
 s32 portArkTacHoldFire(ChrRecord *c, s32 hand)
 {
     Tac *t = tacOf(c);
@@ -1380,6 +1859,7 @@ s32 portArkTacHoldFire(ChrRecord *c, s32 hand)
         if (t->act != ARK_TACT_NONE) { G.st.roundsHeldAct++; return 1; }
         if (!t->seeNow && t->hasLk && g_GlobalTimer - t->smokeT < 30 && t->lostT < 300) return 0;   /* M2 #29: rough fire into the smoke */
         if (t->blockKind == 3) { G.st.roundsHeldGlass++; return 1; }   /* M2 #26: glass / a grate - he sees him, the round waits */
+        if (m3Blind(t)) return 0;   /* M3 #32: pinned down, Bond just gone behind cover: blind fire at the spot (never through a comrade) */
         if (!t->seeNow || t->blockKind) { G.st.roundsHeldLine++; return 1; }
         if (t->pauseT > 0) { G.st.roundsHeldBurst++; return 1; }
         return 0;
@@ -1396,6 +1876,7 @@ void portArkTacRound(ChrRecord *c, s32 hand, s32 fired)
     t->rounds++; G.st.rounds++;
     if (t->st == ARK_TAC_SURPRISE) t->roundsSurprise++;
     if (!t->seeNow && g_GlobalTimer - t->smokeT < 30) { t->roundsSmoke++; G.st.roundsSmoke++; }
+    else if (m3Blind(t)) G.st.blindRounds++;
     else if (t->blockKind || !t->seeNow) { t->roundsBlocked++; G.st.roundsBlockedFired++; }
     if (t->lastRoundT && now - t->lastRoundT > 40) t->burstN = 0;   /* a natural gap ended the burst */
     if (t->burstN == 0 && !s_testQuiet) {   /* M2 #48: a comrade's burst is a loud noise for the guards around him (they move up and see for themselves) */
@@ -1427,6 +1908,10 @@ void portArkTacRound(ChrRecord *c, s32 hand, s32 fired)
     if (t->burstN >= t->burstMax) {
         t->bursts++; G.st.bursts++;
         t->burstN = 0; t->pauseT = rnd(22, 40);
+        if (arkTacM3On()) {   /* M3 #35: deliberate pauses - far off he rests longer, every third burst a re-aim */
+            if (distBond(c) > 350.0f) { t->pauseT += rnd(25, 45); G.st.fireRests++; }
+            if (++t->burstRow >= 3) { t->burstRow = 0; t->pauseT += rnd(40, 70); G.st.fireRests++; }
+        }
         armGun(t, c);
     }
     if (t->magN >= t->magMax) t->reloadPending = 1;
@@ -1439,6 +1924,7 @@ f32 portArkTacAccuracy(ChrRecord *c)
     m = 1.0f - 0.6f * t->supp;
     if (t->sinceConfirm < 45) m *= 0.6f;
     if (!t->seeNow && g_GlobalTimer - t->smokeT < 30) m *= 0.15f;   /* M2 #29: blind into the smoke */
+    if (m3Blind(t)) m *= 0.2f;   /* M3 #32 */
     return m;
 }
 s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret)
@@ -1459,6 +1945,7 @@ s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret)
         bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
         bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
         G.st.lkpRedirects++;
+        t->sentToBond++;
         enterSusp(c, t, bx, by, bz, "sent toward Bond (no sight)");
         *ret = 1;
         return 1;
@@ -1633,6 +2120,22 @@ s32 arkTacChrInfo(const ChrRecord *c, ArkTacChrInfo *o)
     o->stimKind = t->stimKind; o->stimPrio = t->stimPrio; o->flinches = t->flinches; o->coolT = t->coolT; o->cover = t->cover;
     o->secures = t->secures; o->sightClear = t->sightClear; o->fireClear = t->fireClear; o->smokeT = t->smokeT; o->roundsSmoke = t->roundsSmoke;
     o->bodies = t->bodies; o->alarms = t->alarms; o->lastT_see = t->lastTsee; o->periph = t->periph; o->posture = t->posture; o->partial = t->partial;
+    o->inCover = t->m3Cover; o->retreated = t->retreated; o->pursued = t->pursued; o->gunCls = m3Cls((ChrRecord *)c, t); o->m3Moves = t->m3Moves; o->m3Last = t->m3Last; o->doorChecks = t->doorChecks; o->doorCloses = t->doorCloses; o->highNoRoute = t->highNoRoute; o->sentToBond = t->sentToBond;
+    return 1;
+}
+/* ---- M3 test hooks ---- */
+s32 arkTacTestForceCombat(ChrRecord *c) { Tac *t = tacOf(c); if (!t || dying(c) || !haveBond()) return 0; if (t->st != ARK_TAC_COMBAT) confirm(c, t, 0, "test: has seen Bond"); else noteSeen(t); return 1; }
+void arkTacTestWound(ChrRecord *c, f32 frac) { if (!c) return; if (c->maxdamage <= 0.0f) c->maxdamage = 4.0f; c->damage = frac * c->maxdamage; }
+void arkTacTestSupp(ChrRecord *c, f32 supp, s32 lostT) { Tac *t = tacOf(c); if (!t) return; t->supp = supp; if (lostT >= 0) { t->lostT = lostT; t->seeNow = 0; } }
+s32 arkTacTestThreat(f32 x, f32 y, f32 z, s32 mine) { s_testThreat.x = x; s_testThreat.y = y; s_testThreat.z = z; s_testThreat.mine = mine; s_testThreat.t = g_GlobalTimer ? g_GlobalTimer : 1; return 1; }
+void arkTacTestGunClass(ChrRecord *c, s32 cls) { Tac *t = tacOf(c); if (t) t->testCls = cls; }
+s32 arkTacTestHoldFire(ChrRecord *c) { return portArkTacHoldFire(c, 0); }
+s32 arkTacTestSearch(ChrRecord *c, f32 x, f32 y, f32 z, f32 vx, f32 vz)
+{
+    Tac *t = tacOf(c);
+    if (!t || dying(c)) return 0;
+    t->lkvx = vx; t->lkvz = vz; t->pursued = 0;
+    searchAt(c, t, x, y, z, -1, "test: search the spot");
     return 1;
 }
 s32 arkTacTestKill(ChrRecord *c)

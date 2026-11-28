@@ -12,6 +12,7 @@ extern float fabsf(float);
 #include "game/chrai.h"
 #include "game/player.h"
 #include "game/explosion.h"
+#include "game/propobj.h"
 #include "port_ark_ai.h"
 #include "port_ark_ai_tac.h"
 #include "port_ark_ai_env.h"
@@ -32,7 +33,7 @@ extern s_explosiontype g_ExplosionTypes[];
 #define DOOR_LEFT  180      /* open this long after Bond opened it: "left open" */
 
 typedef struct { f32 x, y, z, r; s32 t0, t1; } Smoke;
-typedef struct { DoorRecord *d; f32 last; s32 openT, bond, pushed; } Door;
+typedef struct { DoorRecord *d; f32 last; s32 openT, bond, pushed, opener; } Door;   /* opener: chrnum of the soldier who opened it (-1 none / Bond) */
 
 static struct {
     ArkEnvEv ev[ENV_N];
@@ -162,6 +163,17 @@ s32 arkEnvDoorOpen(s32 ref, f32 *x, f32 *y, f32 *z)
     if (x) { *x = o->d->prop->pos.x / s; *y = o->d->prop->pos.y / s; *z = o->d->prop->pos.z / s; }
     return doorFrac(o->d) >= 0.5f;
 }
+/* M3 #17: the tracked doors (position, open share) */
+s32 arkEnvDoorCount(void) { return E.nDoor; }
+s32 arkEnvDoorAt(s32 ref, f32 *x, f32 *y, f32 *z, f32 *frac)
+{
+    f32 s = sc();
+    Door *o;
+    if (ref < 0 || ref >= E.nDoor || !(o = &E.door[ref])->d || !o->d->prop) return 0;
+    *x = o->d->prop->pos.x / s; *y = o->d->prop->pos.y / s; *z = o->d->prop->pos.z / s;
+    if (frac) *frac = doorFrac(o->d);
+    return 1;
+}
 void arkEnvBond(f32 *speed, f32 *vx, f32 *vz) { if (speed) *speed = E.speed; if (vx) *vx = E.vx; if (vz) *vz = E.vz; }
 void arkEnvInfo(ArkEnvInfo *o)
 {
@@ -197,6 +209,37 @@ static s32 bondOpened(const DoorRecord *d)
     printf(ENV ": Bond opens a door (%.0f auth)\n", bd);
     return 1;
 }
+/* M3 #43: the soldier who opened a door (nearest live chr within 80 auth, nearer than Bond) */
+static s32 chrOpener(const DoorRecord *d)
+{
+    f32 s = sc(), best = 80.0f, bd = 1e9f;
+    s32 i, who = -1;
+    if (!d->prop) return -1;
+    if (g_CurrentPlayer && g_CurrentPlayer->prop) { f32 dx = (g_CurrentPlayer->prop->pos.x - d->prop->pos.x) / s, dz = (g_CurrentPlayer->prop->pos.z - d->prop->pos.z) / s; bd = sqrtf(dx * dx + dz * dz); }
+    for (i = 0; i < g_NumChrSlots; i++) {
+        ChrRecord *c = &g_ChrSlots[i];
+        f32 cx, cz, cd;
+        if (!c->model || !c->prop || chrIsDead(c) || (c->hidden & CHRHIDDEN_REMOVE) || c->chrnum < 0) continue;
+        cx = (c->prop->pos.x - d->prop->pos.x) / s; cz = (c->prop->pos.z - d->prop->pos.z) / s;
+        cd = sqrtf(cx * cx + cz * cz);
+        if (cd < best && cd < bd) { best = cd; who = c->chrnum; }
+    }
+    return who;
+}
+s32 arkEnvDoorOpener(s32 ref, s32 *openT)
+{
+    Door *o;
+    if (ref < 0 || ref >= E.nDoor || !(o = &E.door[ref])->d || !o->d->prop) return -1;
+    if (openT) *openT = o->openT;
+    return doorFrac(o->d) >= 0.5f ? o->opener : -1;
+}
+void arkEnvDoorClose(s32 ref)
+{
+    Door *o;
+    if (ref < 0 || ref >= E.nDoor || !(o = &E.door[ref])->d) return;
+    doorActivate(o->d, DOORSTATE_CLOSING);
+    o->opener = -1; E.st.doorCloses++;
+}
 static void doorsTick(void)
 {
     PropRecord *p;
@@ -210,12 +253,12 @@ static void doorsTick(void)
         for (i = 0; i < E.nDoor; i++) if (E.door[i].d == d) { o = &E.door[i]; break; }
         if (!o) {
             if (E.nDoor >= DOOR_N) continue;
-            o = &E.door[E.nDoor++]; memset(o, 0, sizeof *o); o->d = d; o->last = doorFrac(d);
+            o = &E.door[E.nDoor++]; memset(o, 0, sizeof *o); o->d = d; o->last = doorFrac(d); o->opener = -1;
             continue;
         }
         f = doorFrac(d);
         if (o->last < 0.1f && f >= 0.1f) {   /* starts to open */
-            o->openT = now; o->bond = bondOpened(d); o->pushed = 0;
+            o->openT = now; o->bond = bondOpened(d); o->pushed = 0; o->opener = o->bond ? -1 : chrOpener(d);
             if (o->bond) E.st.doorOpens++;
         }
         if (f < 0.5f) { if (f < 0.1f) o->bond = 0; o->pushed = 0; }
