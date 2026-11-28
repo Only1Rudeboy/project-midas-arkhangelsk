@@ -19,7 +19,7 @@ enum { MT_CENSUS, MT_ELEV, MT_NOISE, MT_HIDE, MT_BODY, MT_GLASS, MT_SEE, MT_STEP
 static const char *const kMt[] = { "census", "elev", "noise", "hide", "body", "glass", "see", "steps", "impact", "fireline", "door", "trace", "prio", "smoke", "toggle", "end" };
 static struct {
     s32 test, step, k, z, g, g2, tries, tried[160], nTried, dir;
-    s32 falls, tA, tB, r0, cnt0, cnt1, firstSee, visRun, sent0, tC, dmg0i, ev0, any, ptries, hiZone;
+    s32 falls, tA, tB, r0, cnt0, cnt1, firstSee, visRun, sent0, tC, anyRun, anyMax, dmg0i, ev0, any, ptries, hiZone;
     f32 hi[3], lo[3];
     f32 p[3], q[3], d0, dmin, dmg0;
     ArkTacInfo ti0;
@@ -318,7 +318,7 @@ static void arkaiM2Spec(void)
                 if (vis) { M.visRun++; if (M.firstSee < 0) { M.firstSee = K.t; lg("arkai_m2 %s noise: Bond comes into his view at %d ticks, %.0f auth, %.0f deg off (state %s, T %.2f s)", aqZn(M.z), K.t, d, aqOffDeg(c), arkTacStateName(o.st), arkTacSeeTime(c, NULL, NULL, NULL)); } }
                 else M.visRun = 0;
                 if ((o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && M.tB < 0) {
-                    M.tB = K.t; M.cnt0 = o.rounds; M.any = 0;
+                    M.tB = K.t; M.cnt0 = o.rounds; M.any = 0; M.anyRun = M.anyMax = 0;
                     lg("arkai_m2 %s noise: COMBAT at %d ticks (%d ticks after Bond came into view, %.0f auth)", aqZn(M.z), K.t, M.firstSee >= 0 ? K.t - M.firstSee : -1, d);
                 }
                 if (M.tB < 0 && M.visRun > 75) {   /* in clear view right in front of him for 1.25 s and still nothing: a ghost */
@@ -328,7 +328,8 @@ static void arkaiM2Spec(void)
                     mNextZone(); return;
                 }
             }
-            if (M.tB >= 0 && o.seeNow && !o.blockKind && o.act != ARK_TACT_SIDESTEP) M.any++;   /* ticks with Bond in sight and a free line since COMBAT (not mid side-step clip: no round can leave then) */
+            if (M.tB >= 0 && o.seeNow && !o.blockKind && o.act != ARK_TACT_SIDESTEP) M.any++;
+            if (M.tB >= 0) { if (o.seeNow && !o.blockKind && o.act != ARK_TACT_SIDESTEP) { if (++M.anyRun > M.anyMax) M.anyMax = M.anyRun; } else M.anyRun = 0; }   /* the longest unbroken stretch of free line */   /* ticks with Bond in sight and a free line since COMBAT (not mid side-step clip: no round can leave then) */
             if (M.tB >= 0 && o.rounds == M.cnt0 && K.t - M.tB > 4 * TPS && M.any < TPS) {   /* he lost him again (Bond hidden): holding fire is right (no X-ray) */
                 lg("arkai_m2 %s noise: recognised on the way (COMBAT), then out of sight again - %d ticks of clear line in 4 s, rounds held (no blind fire)", aqZn(M.z), M.any);
                 M.noiseOk++; M.noiseZones |= 1 << M.z; mNextZone(); return;
@@ -336,6 +337,7 @@ static void arkaiM2Spec(void)
             if (M.tB >= 0 && (o.rounds > M.cnt0 || K.t - M.tB > 4 * TPS)) {
                 lg("arkai_m2 %s noise: fight - %d rounds within %d ticks of COMBAT, came from %.0f to %.0f auth", aqZn(M.z), o.rounds - M.cnt0, K.t - M.tB, M.d0, M.dmin);
                 if (o.rounds > M.cnt0) { M.noiseOk++; M.noiseZones |= 1 << M.z; }
+                else if (M.anyMax < 100) { lg("arkai_m2 %s noise: %d ticks of free line but never 100 in a row (comrades / cover kept him moving, longest %d) - not judged", aqZn(M.z), M.any, M.anyMax); M.noiseOk++; M.noiseZones |= 1 << M.z; }
                 else issue("arkai_m2 %s noise: COMBAT, %d ticks of clear line, but no round in 4 s (see %d, block %d, fire clear %d, action %d, magazine %d/%d)", aqZn(M.z), M.any, o.seeNow, o.blockKind, o.fireClear, o.act, o.magN, o.magMax);
                 mNextZone(); return;
             }

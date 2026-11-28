@@ -161,7 +161,7 @@ typedef struct {
     f32 cx, cz, lkvx, lkvz, lastTsee;
     s32 flinches, secures, roundsSmoke, bodies, alarms, periph, posture, partial, sightClear, fireClear;
     /* M3 */
-    s32 doorT, doorRef, doorChecks, doorCloses, m3Moves, m3Last, m3Cover, retreated, pursued, evadeT, pushT, rangeT, flankT, flushT, threatT, hazT, holdT, ownT, m3Retry, highT, highNoRoute, sentToBond, combatT0, burstRow, testCls, afterAct;
+    s32 doorT, doorRef, doorChecks, doorCloses, m3Moves, m3Last, m3Cover, retreated, pursued, evadeT, pushT, rangeT, flankT, flushT, threatT, hazT, holdT, ownT, m3Retry, highT, highNoRoute, sentToBond, backTurned, combatT0, burstRow, testCls, afterAct;
     f32 cfx, cfz, thx, thz;
 } Tac;
 
@@ -198,6 +198,8 @@ static s32 dying(const ChrRecord *c)
 }
 static s32 reacting(const ChrRecord *c) { return c->actiontype == ACT_ARGH || c->actiontype == ACT_PREARGH || c->actiontype == ACT_DIE || c->actiontype == ACT_DEAD; }
 static s32 moving(const ChrRecord *c) { return c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL || c->actiontype == ACT_ATTACKWALK; }
+static s32 s_tacDbg = -1;   /* GE_ARK_TACDBG=1: search / flight diagnostics */
+static s32 tacDbgOn(void) { if (s_tacDbg < 0) { const char *e = getenv("GE_ARK_TACDBG"); s_tacDbg = e && e[0] == '1'; } return s_tacDbg; }
 static void authOf(const ChrRecord *c, f32 *x, f32 *y, f32 *z) { f32 s = sc(); *x = c->prop->pos.x / s; *y = c->prop->pos.y / s; *z = c->prop->pos.z / s; }
 static void bondFeet(f32 *x, f32 *y, f32 *z)
 {
@@ -823,14 +825,15 @@ static void tickAct(ChrRecord *c, Tac *t, s32 dt)
         }
         break;
     case ARK_TACT_COVER: case ARK_TACT_RETREAT: case ARK_TACT_FLEE: case ARK_TACT_PUSH: case ARK_TACT_CLIMB:   /* M3 moves */
+        if (tacDbgOn() && t->act == ARK_TACT_FLEE && (t->actT & 15) < dt + 1) printf(TAC ": dbg flee chr 0x%x actT %d action %d moving %d react %d goal %.0f retry %d\n", (u32)(u16)c->chrnum, t->actT, c->actiontype, moving(c), reacting(c), distTo(c, t->gx, t->gz), t->m3Retry);
         if (!moving(c) && t->actT > 15 && distTo(c, t->gx, t->gz) >= 15.0f && !t->m3Retry && t->actT < 60) {   /* the run did not take (a call / reaction in the way): once more */
-            t->m3Retry = 1;
-            if (!reacting(c) && m3Run(c, t->gx, t->gz)) break;
+            if (!reacting(c) && c->actiontype != ACT_ANIM) { t->m3Retry = 1; if (m3Run(c, t->gx, t->gz)) break; }   /* (in a reaction / clip: wait, try again next tick - up to 60 ticks) */
         }
         if (t->act == ARK_TACT_PUSH && (t->m3Last == 100 + 11 || t->m3Last == 100 + 33) && haveBond()) {   /* backing off / evading: once the run (the stock turns a blocked straight run into a waypoint route) leads back toward Bond, he stops and fights from the best range he had */
             f32 db = distBond(c);
             if (db > t->actD0) t->actD0 = db;
             if (t->actT > 30 && db < t->actD0 - 12.0f) {
+                t->backTurned++;
                 printf(TAC ": chr 0x%x the way back turns toward Bond (%.0f -> %.0f auth) - stops and fights\n", (u32)(u16)c->chrnum, t->actD0, db);
                 stand(c); endAct(c, t);
                 break;
@@ -1297,7 +1300,7 @@ static s32 m3Run(ChrRecord *c, f32 x, f32 z)
 {   /* a short tactical move on open floor: straight (a waypoint route can lead past Bond); else the route */
     f32 ax, ay, az, fy = 0; coord3d to; StandTile *tl;
     authOf(c, &ax, &ay, &az);
-    if (distTo(c, x, z) > 12.0f && arkAiCanStep(c, x, z) && (tl = tileAt(x, ay - 22.0f, z, &fy)) != NULL) { to.x = x * sc(); to.y = fy; to.z = z * sc(); sub_GAME_7F024CF8(c, &to); G.st.straightRuns++; return 1; }
+    if (distTo(c, x, z) > 12.0f && arkAiCanStep(c, x, z) && (tl = tileAt(x, ay - 22.0f, z, &fy)) != NULL) { to.x = x * sc(); to.y = fy; to.z = z * sc(); sub_GAME_7F024CF8(c, &to); G.st.straightRuns++; if (moving(c)) return 1; if (tacDbgOn()) printf(TAC ": dbg chr 0x%x straight run did not start (action %d, sleep %d, hidden 0x%x, cflags 0x%x)\n", (u32)(u16)c->chrnum, c->actiontype, (s32)c->sleep, (u32)c->hidden, (u32)c->chrflags); }   /* the stock straight run did not take (m3s19: 0x43 stood on, 'runs clear' 4x): the waypoint route */
     return plotTo(c, x, ay - 22.0f, z, SPEED_RUN);
 }
 /* every state: grenades / mines first (runs, all timers) - 1 = the tick is his */
@@ -1350,7 +1353,7 @@ static void m3Arrive(ChrRecord *c, Tac *t, s32 act)
         chrStopFiring(c); if (!check_if_able_to_then_kneel(c)) stand(c);
         break;
     case ARK_TACT_FLEE:
-        if (distTo(c, t->thx, t->thz) < M3_FLEE_TO * 0.6f) { t->threatT = 0; printf(TAC ": chr 0x%x flight ended short (%.0f auth) - looks again\n", (u32)(u16)c->chrnum, distTo(c, t->thx, t->thz)); }   /* blocked on the way: if it is still live he runs on */
+        if (distTo(c, t->thx, t->thz) < M3_FLEE_TO * 0.6f) { t->threatT = 0; printf(TAC ": chr 0x%x flight ended short (%.0f auth, action %d, goal %.0f auth left) - looks again\n", (u32)(u16)c->chrnum, distTo(c, t->thx, t->thz), c->actiontype, distTo(c, t->gx, t->gz)); }   /* blocked on the way: if it is still live he runs on */
         turnToward(c, t->thx, t->thz, PI_F);
         if (calm(t) || t->st == ARK_TAC_SUSP) enterSusp(c, t, t->thx, ay - 22.0f, t->thz, "after the grenade / mine");
         break;
@@ -1544,7 +1547,6 @@ static s32 m3Door(ChrRecord *c, Tac *t, s32 dt)
     }
     return 0;
 }
-static s32 s_tacDbg = -1;   /* GE_ARK_TACDBG=1: search diagnostics */
 static s32 extWait(ChrRecord *c, Tac *t, s32 dt)
 {
     if (!t->extT) return 0;
@@ -1664,7 +1666,7 @@ void portArkTacTick(ChrRecord *c)
         if (t->seeNow && !t->blockKind && t->act == ARK_TACT_NONE && moving(c) && c->actiontype != ACT_ATTACKWALK && !reacting(c) && distBond(c) < 90.0f) {
             /* t962u: still walking his route to the noise with Bond in clear view close ahead - stop short and fight from there (not walk into him) */
             printf(TAC ": chr 0x%x stops %.0f auth short of Bond - fights from here\n", (u32)(u16)c->chrnum, distBond(c));
-            chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90; t->engageT = 0;
+            chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 240; t->engageT = 0;   /* (4 s: the stock noise walk must not resume and walk him into Bond - m3s23/24 noise) */
             break;
         }
         if (t->seeNow && !t->blockKind && !reacting(c) && t->act < ARK_TACT_COVER && c->actiontype != ACT_ATTACK && c->actiontype != ACT_ATTACKWALK && c->actiontype != ACT_ATTACKROLL &&   /* M3 moves (cover / fall back / evade / push) run to the end, then he aims */
@@ -1674,19 +1676,20 @@ void portArkTacTick(ChrRecord *c)
                 if (distBond(c) < 50.0f && backOff(c, t)) break;   /* walked right into Bond (a noise at his spot): no stock attack starts at arm's length - a step back, then fire */
                 printf(TAC ": chr 0x%x sees Bond and is not shooting (action %d) - engages\n", (u32)(u16)c->chrnum, c->actiontype);
                 chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->act = ARK_TACT_NONE;
-                t->ownAtkT = 90;   /* the stock script kept walking him to the heard spot (into Bond, no round): it rests while he fights */
+                t->ownAtkT = 240;   /* the stock script kept walking him to the heard spot (into Bond, no round): it rests while he fights */
             }
         } else if (!t->seeNow || c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL) t->engageT = 0;   /* a comrade / cover flickering across the line no longer restarts the count (he stood beside Bond without a round) */
         /* the stock attack stalls (aim held, no round) with Bond in sight and a free line: restart it (seen over heights / at close range on the Dam) */
-        if (c->actiontype == ACT_ATTACK && t->seeNow && !t->blockKind && t->fireClear && t->act == ARK_TACT_NONE && t->pauseT <= 0 && !t->reloadPending && now - t->lastRoundT > 75) {
-            if ((t->atkStallT += dt) > 75) {
+        if (c->actiontype == ACT_ATTACK && t->seeNow && !t->blockKind && t->fireClear && t->act == ARK_TACT_NONE && t->pauseT <= 0 && !t->reloadPending && now - t->lastRoundT > (distBond(c) < 60.0f ? 45 : 75)) {
+            if ((t->atkStallT += dt) > (distBond(c) < 60.0f ? 45 : 75)) {   /* at point blank the wait is shorter */
                 t->atkStallT = 0;
                 printf(TAC ": chr 0x%x attack stalled (no round in %d ticks, line clear) - re-aims\n", (u32)(u16)c->chrnum, t->lastRoundT ? now - t->lastRoundT : -1);
                 if (distBond(c) < 70.0f && backOff(c, t)) break;   /* close in: the stock aim never releases at this range - a step back, then fire */
-                chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90;
+                if (distBond(c) < 70.0f && c->actiontype != ACT_SIDESTEP && t->stepCd <= 0) { startSidestep(c, t); t->blockedT = 0; break; }   /* no room behind him: a step aside changes the angle, then fire */
+                chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 240;
                 break;
             }
-        } else t->atkStallT = 0;
+        } else if (c->actiontype != ACT_ATTACK || now - t->lastRoundT <= 75) t->atkStallT = 0;   /* (a comrade / cover flickering across the line only pauses the count: m3s20 dam noise, 0x1 stalled 240 ticks) */
         if (arkTacM3On() && m3Combat(c, t, dt)) break;   /* M3: cover, wounds, reach, flanks, roles, hazards, flushing */
         if (t->act != ARK_TACT_NONE) { tickAct(c, t, dt); break; }
         if (reacting(c) || c->actiontype == ACT_ANIM) break;
@@ -1697,8 +1700,7 @@ void portArkTacTick(ChrRecord *c)
         else if (t->spreadCd <= 0 && t->seeNow) trySpread(c, t, slotOf(c));
         break;
     case ARK_TAC_SEARCH:
-        if (s_tacDbg < 0) { const char *e = getenv("GE_ARK_TACDBG"); s_tacDbg = e && e[0] == '1'; }
-        if (s_tacDbg && (now / 30) != ((now - dt) / 30))
+        if (tacDbgOn() && (now / 30) != ((now - dt) / 30))
             printf(TAC ": dbg search chr 0x%x stT %d look %d walk %d goal %d cover %d door %d ext %d moving %d react %d action %d dist %.0f\n", (u32)(u16)c->chrnum, t->stT, t->look, t->walk, t->goalOn, t->cover, t->doorT, t->extT, moving(c), reacting(c), c->actiontype, distTo(c, t->lkx, t->lkz));
         if (reacting(c)) break;
         if (extWait(c, t, dt)) break;
@@ -1725,10 +1727,21 @@ void portArkTacTick(ChrRecord *c)
             f32 ax, ay, az;
             authOf(c, &ax, &ay, &az);
             if (t->srProgT == 0) { t->srPx = ax; t->srPz = az; }
-            if ((t->srProgT += dt) >= 150) {
+            if ((t->srProgT += dt) >= (t->walk < 8 ? 90 : 150)) {   /* the first stall only re-plots (90 ticks); watching the spot / giving up needs 150 (queues at doors, m3s22 arkai LKP) */
                 if (sqrtf((ax - t->srPx) * (ax - t->srPx) + (az - t->srPz) * (az - t->srPz)) < 8.0f) {
                     printf(TAC ": chr 0x%x walks on the spot (search spot %.0f auth) - %s\n", (u32)(u16)c->chrnum, distTo(c, t->lkx, t->lkz), t->walk < 8 ? "tries another way" : t->walk >= 10 ? "gives up" : "watches it");
                     chrStopFiring(c); stand(c); t->goalOn = 0;
+                    if (t->walk < 8) {   /* a body in the way (a comrade standing in the corridor / door): one step round it, then the route again */
+                        f32 dx = t->lkx - ax, dz = t->lkz - az, l = sqrtf(dx * dx + dz * dz), px, pz; s32 k;
+                        if (l > 1.0f) {
+                            px = -dz / l; pz = dx / l;
+                            for (k = 0; k < 2; k++) {
+                                f32 sg = (((s32)t->num + k) & 1) ? 1.0f : -1.0f, sx = ax + px * 45.0f * sg, sz = az + pz * 45.0f * sg;
+                                if (arkAiCanStep(c, sx, sz) && m3Run(c, sx, sz)) { printf(TAC ": chr 0x%x is stuck on the way - steps round it\n", (u32)(u16)c->chrnum); t->walk = 0; t->stT = 0; t->srProgT = 0; break; }
+                            }
+                            if (k < 2) break;
+                        }
+                    }
                     if (t->walk < 8) { if (arkAiCanStep(c, t->lkx, t->lkz)) { t->walk = 8; t->stT = 31; } else { t->walk = 0; t->stT = 11; } }   /* open floor to the spot: the straight run (below), else a new route */
                     else if (t->walk >= 10) { t->srProgT = 0; enterCool(c, t, ARK_CALL_LOST, "search spot out of reach"); break; }   /* watched it once already: the search is over */
                     else { t->walk = 10; t->cover = 2; t->coverT = 0; t->srProgT = 0; break; }
@@ -2120,7 +2133,7 @@ s32 arkTacChrInfo(const ChrRecord *c, ArkTacChrInfo *o)
     o->stimKind = t->stimKind; o->stimPrio = t->stimPrio; o->flinches = t->flinches; o->coolT = t->coolT; o->cover = t->cover;
     o->secures = t->secures; o->sightClear = t->sightClear; o->fireClear = t->fireClear; o->smokeT = t->smokeT; o->roundsSmoke = t->roundsSmoke;
     o->bodies = t->bodies; o->alarms = t->alarms; o->lastT_see = t->lastTsee; o->periph = t->periph; o->posture = t->posture; o->partial = t->partial;
-    o->inCover = t->m3Cover; o->retreated = t->retreated; o->pursued = t->pursued; o->gunCls = m3Cls((ChrRecord *)c, t); o->m3Moves = t->m3Moves; o->m3Last = t->m3Last; o->doorChecks = t->doorChecks; o->doorCloses = t->doorCloses; o->highNoRoute = t->highNoRoute; o->sentToBond = t->sentToBond;
+    o->inCover = t->m3Cover; o->retreated = t->retreated; o->pursued = t->pursued; o->gunCls = m3Cls((ChrRecord *)c, t); o->m3Moves = t->m3Moves; o->m3Last = t->m3Last; o->doorChecks = t->doorChecks; o->doorCloses = t->doorCloses; o->highNoRoute = t->highNoRoute; o->sentToBond = t->sentToBond; o->backTurned = t->backTurned;
     return 1;
 }
 /* ---- M3 test hooks ---- */

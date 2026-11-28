@@ -101,7 +101,7 @@ typedef struct ArkTacChrInfo {
     f32 lastT_see;   /* T (s) of the last perception step: 0 = no sight */
     s32 periph, posture, partial;   /* the last perception step: 1 = peripheral / Bond crouching / partly covered */
     /* M3 */
-    s32 inCover, retreated, pursued, gunCls, m3Moves, m3Last, doorChecks, doorCloses, highNoRoute, sentToBond;   /* sentToBond: stock "go to Bond" orders turned into a walk (SUSP); highNoRoute: #47 pad found, no route up; m3Last: the last M3 move (ARK_TACT_*, 133 = an evasion, 111 = a rifle back-off) */
+    s32 inCover, retreated, pursued, gunCls, m3Moves, m3Last, doorChecks, doorCloses, highNoRoute, sentToBond, backTurned;   /* sentToBond: stock "go to Bond" orders turned into a walk (SUSP); highNoRoute: #47 pad found, no route up; m3Last: the last M3 move (ARK_TACT_*, 133 = an evasion, 111 = a rifle back-off) */
 } ArkTacChrInfo;
 s32 arkTacChrInfo(const struct ChrRecord *c, ArkTacChrInfo *o);    /* 0 = not enrolled */
 typedef struct ArkTacInfo {

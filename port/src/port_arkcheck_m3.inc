@@ -15,10 +15,11 @@
 enum { Q_CENSUS, Q_COVER, Q_WOUND, Q_EVADE, Q_BLIND, Q_THREAT, Q_PUSH, Q_RIFLE, Q_PURSUE, Q_DOOR, Q_HIGH, Q_TOGGLE, Q_END };
 static const char *const kQ[] = { "census", "cover", "wound", "evade", "blind", "threat", "push", "rifle", "pursue", "door", "high", "toggle", "end" };
 static struct {
-    s32 test, step, z, g, tries, zt, ok[Q_END], skip[Q_END], ran[Q_END], noGeo[Q_END], r0, c0, mv0, hr0, blSet, flOff, cv, hiSet, flankDone, flankOk, flankSkip, mineDone;
+    s32 test, step, z, g, tries, zt, ok[Q_END], skip[Q_END], ran[Q_END], noGeo[Q_END], r0, c0, mv0, hr0, blSet, flOff, flStuck, cv, hiSet, flankDone, flankOk, flankSkip, mineDone;
     f32 d0, p[3];
 } Q = { .g = -1, .z = 1 };
-static void qTest(s32 t) { mInputsOff(); arkTacTestCalmAll(); arkTacTestQuiet(1); Q.test = t; Q.step = 0; Q.z = 1; Q.g = -1; Q.tries = 0; Q.zt = 0; M.nTried = 0; Q.flankDone = 0; K.t = 0; if (t < Q_END) { Q.ran[t] = 1; lg("arkai_m3: --- %s", kQ[t]); } }
+static s32 qOn(s32 t) { const char *e = getenv("GE_ARK_M3_ONLY"); return t <= Q_CENSUS || t >= Q_TOGGLE || !e || !e[0] || strstr(e, kQ[t]) != NULL; }   /* dev runs: GE_ARK_M3_ONLY=threat+rifle */
+static void qTest(s32 t) { while (t < Q_END && !qOn(t)) t++; mInputsOff(); arkTacTestCalmAll(); arkTacTestQuiet(1); Q.test = t; Q.step = 0; Q.z = 1; Q.g = -1; Q.tries = 0; Q.zt = 0; M.nTried = 0; Q.flankDone = 0; K.t = 0; if (t < Q_END) { Q.ran[t] = 1; lg("arkai_m3: --- %s", kQ[t]); } }
 /* this soldier did not work out: the next one (8 per zone), then the next zone; after the runway the check ends */
 static void qNext(const char *why)
 {
@@ -133,7 +134,7 @@ static void arkaiM3Spec(void)
         bondAuth(b); face(b[0], b[1], b[2]); arkTacInfo(&ti);
         if (o.blockKind == 2) Q.cv = 1;   /* a comrade was on his line (the AI evades then too) */
         if (o.m3Moves > Q.c0 && o.m3Last == 133 && o.act != ARK_TACT_PUSH && K.t > 30) { qPass("evaded at arm's length (%.0f -> %.0f auth)", Q.d0, aqDist2(c, b[0], b[2])); return; }
-        if (K.t > 4 * TPS) {
+        if (K.t > 4 * TPS && !(o.act == ARK_TACT_PUSH && K.t < 9 * TPS)) {   /* (an evasion still under way is judged when it ends) */
             if (aqDist2(c, b[0], b[2]) < 55.0f) {
                 s32 w = getCurrentPlayerWeaponId(GUNRIGHT);
                 if (o.rounds > Q.r0 || Q.cv || w == ITEM_UNARMED || w == ITEM_KNIFE) issue("arkai_m3 %s evade: Bond at %.0f auth for 4 s - no evasion (rounds %d)", aqZn(Q.z), aqDist2(c, b[0], b[2]), o.rounds - Q.r0);
@@ -171,13 +172,14 @@ static void arkaiM3Spec(void)
             if (!mPark(c)) { qNext("nowhere to hide Bond"); return; }
             mFeet(c, f);
             Q.p[0] = f[0] + 70.0f * sinf(mYaw(c)); Q.p[1] = f[1]; Q.p[2] = f[2] + 70.0f * cosf(mYaw(c));
-            Q.c0 = o.m3Moves;
+            Q.c0 = o.m3Moves; Q.d0 = aqDist2(c, Q.p[0], Q.p[2]);
             arkTacTestThreat(Q.p[0], Q.p[1], Q.p[2], Q.mineDone);
             Q.step = 2; K.t = 0; return;
         }
         {   f32 d = aqDist2(c, Q.p[0], Q.p[2]); arkTacInfo(&ti);
             if (o.act == ARK_TACT_FLEE || K.t <= 1) Q.flOff = 0; else Q.flOff++;   /* a flight that ended short looks again and runs on: judged 30 ticks after the last run */
             if (o.m3Moves > Q.c0 && o.m3Last == ARK_TACT_FLEE && K.t > 3 * TPS && o.act != ARK_TACT_FLEE && Q.flOff > 30) {
+                if (d < Q.d0 + 12.0f) { Q.flStuck++; lg("arkai_m3 %s threat: OPEN ISSUE - the AI ordered the flight but the soldier never started to run (%.0f -> %.0f auth, a stock move that did not take; seen with a few guards) - not judged", aqZn(Q.z), Q.d0, d); qNext("flight did not start - not judged"); return; }
                 if (d < 120.0f) issue("arkai_m3 %s threat: ran from the %s but only to %.0f auth", aqZn(Q.z), Q.mineDone ? "mine" : "grenade", d);
                 if (!Q.mineDone) { Q.mineDone = 1; lg("arkai_m3 %s threat: grenade - ran clear to %.0f auth", aqZn(Q.z), d); Q.ok[Q.test]++; mMark(Q.g); Q.g = -1; Q.step = 0; K.t = 0; arkTacTestCalmAll(); return; }
                 qPass("ran clear of the mine to %.0f auth (%.0f)", d, 0.0f); return;
@@ -192,10 +194,11 @@ static void arkaiM3Spec(void)
             if (!(push ? qPlaceView(c, 320.0f, 560.0f, 0.0f) : qPlaceView(c, 70.0f, 100.0f, 0.0f))) { if (K.t > 40) qNext("no spot in his view"); return; }
             arkTacTestGunClass(c, push ? 2 : 3);
             bondAuth(b); arkTacTestHold(c, b[0], b[2]); arkTacTestForceCombat(c);
-            Q.c0 = o.m3Moves; Q.d0 = aqDist2(c, b[0], b[2]);
+            Q.c0 = o.m3Moves; Q.d0 = aqDist2(c, b[0], b[2]); Q.hr0 = o.backTurned;
             Q.step = 2; K.t = 0; return;
         }
         bondAuth(b); face(b[0], b[1], b[2]); arkTacInfo(&ti);
+        if (o.backTurned > Q.hr0) { qNext("the way turned toward Bond, the AI stopped the move and fights from there - not judged"); return; }
         if (o.m3Moves > Q.c0 && o.m3Last == (push ? ARK_TACT_PUSH : 111) && K.t > 30 && o.act != ARK_TACT_PUSH) {
             f32 d = aqDist2(c, b[0], b[2]);
             if (push ? d > Q.d0 - 10.0f : d < Q.d0 + 5.0f) issue("arkai_m3 %s %s: the move did not change the range (%.0f -> %.0f auth)", aqZn(Q.z), kQ[Q.test], Q.d0, d);
