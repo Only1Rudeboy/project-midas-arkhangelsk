@@ -58,7 +58,7 @@ static s32 m4Role(const ChrRecord *c)
 }
 static f32 m4Dist(ChrRecord *a, ChrRecord *b) { f32 ax, ay, az, bx, by, bz; authOf(a, &ax, &ay, &az); authOf(b, &bx, &by, &bz); return sqrtf((ax - bx) * (ax - bx) + (az - bz) * (az - bz)); }
 /* where he thinks Bond is: in view his real spot, else the last known one */
-static void m4Target(ChrRecord *c, Tac *t, f32 *x, f32 *y, f32 *z) { if (t->seeNow || !t->hasLk) bondFeet(x, y, z); else { *x = t->lkx; *y = t->lky; *z = t->lkz; } (void)c; }
+static void m4Target(ChrRecord *c, Tac *t, f32 *x, f32 *y, f32 *z) { if (!t->hasLk || (t->seeNow && lineToBond(c, 0))) bondFeet(x, y, z); else { *x = t->lkx; *y = t->lky; *z = t->lkz; } (void)c; }
 static void m4Say(ChrRecord *c, const char *who, const char *txt)
 {   /* a free line (chatter): the call-out rules for showing it (range, gap), always in the log */
     char buf[96]; s32 now = g_GlobalTimer; f32 d, ax, ay, az;
@@ -252,6 +252,7 @@ static void m4Mark(ChrRecord *c, Tac *t)
     s32 cls = m3Cls(c, t), j, me = slotOf(c), n = 0;
     bondFeet(&bx, &by, &bz); authOf(c, &ax, &ay, &az);
     if (!(m3High(c, by) || cls == 5 || (cls == 3 && d > 350.0f))) return;
+    if (!t->seeNow || !bondviewGetVisibleToGuardsFlag() || !lineToBond(c, 0) || smokeToBond(c)) return;   /* he marks only what he sees THIS tick: no stale sight, no X-ray */
     t->markCd = 180;
     for (j = 0; j < g_NumChrSlots && j < TSLOTS; j++) {
         ChrRecord *o = &g_ChrSlots[j]; Tac *u = tacAt(j); f32 ox, oy, oz;

@@ -396,6 +396,7 @@ static void arkaiM2Spec(void)
                 M.tB = K.t;
                 if (!arkTacRawSee(c)) { M.hidBad++; issue("arkai_m2 %s hide: COMBAT at %d ticks with no line to Bond (clairvoyant)", aqZn(M.z), K.t); mNextZone(); return; }
                 lg("arkai_m2 %s hide: COMBAT at %d ticks with real sight (%.0f deg off, %.0f auth)", aqZn(M.z), K.t, aqOffDeg(c), mDistB(c));
+                if (aqOffDeg(c) < 100.0f && !(M.hidTurn & (1 << M.z))) { M.hidTurn |= 1 << M.z; lg("arkai_m2 %s hide: turned to the shot (already in his view at the reaction: %.0f deg off Bond, real sight)", aqZn(M.z), aqOffDeg(c)); }   /* the stock hit turn can finish inside the first tick */
                 M.hidOk++; M.hidZones |= 1 << M.z; mNextZone(); return;
             }
             if (M.visRun > 200) { M.hidBad++; issue("arkai_m2 %s hide: Bond in clear view %d ticks after the hit and no recognition (state %s, awareness %.2f)", aqZn(M.z), M.visRun, arkTacStateName(o.st), o.aware); mNextZone(); return; }

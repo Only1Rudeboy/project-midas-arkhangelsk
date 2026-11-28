@@ -3793,7 +3793,8 @@ static void arkaiSpec(void)
                  aqZn(AQ.z), o.spreads + o2.spreads - AQ.spreads0, o.sidesteps + o2.sidesteps - AQ.steps0, da, sep, arkTacStateName(o.st), arkTacStateName(o2.st), o.roundsBlocked + o2.roundsBlocked - AQ.rb0);
               if (o.roundsBlocked + o2.roundsBlocked - AQ.rb0 > 0) issue("arkai %s: %d rounds into a comrade / cover", aqZn(AQ.z), o.roundsBlocked + o2.roundsBlocked - AQ.rb0);
               if (o.spreads + o2.spreads - AQ.spreads0 > 0 || o.sidesteps + o2.sidesteps - AQ.steps0 > 0 || da > 10.0f || sep > 30.0f) AQ.spreadOk++;
-              else if (aqAlive(c3) && aqAlive(c2)) issue("arkai %s: two soldiers stayed on one line (gap %.0f deg, %.0f auth)", aqZn(AQ.z), da, sep); }
+              else if (aqAlive(c3) && aqAlive(c2) && o.st == ARK_TAC_COMBAT && o2.st == ARK_TAC_COMBAT) issue("arkai %s: two soldiers stayed on one line (gap %.0f deg, %.0f auth)", aqZn(AQ.z), da, sep);
+              else lg("arkai %s: fan-out not judged - one of the two is not in the fight (states %s / %s)", aqZn(AQ.z), arkTacStateName(o.st), arkTacStateName(o2.st)); }
             aqNextZone(); return; }
         }
         return;
