@@ -291,12 +291,13 @@ static void arkaiM4Spec(void)
                 }
                 if (!placed) { rNext("no spot for Bond away from the box"); return; }
             }
-            bondAuth(b); arkTacTestHold(c, b[0], b[2]); arkTacTestForceCombat(c); R4.t0 = ti;
+            bondAuth(b); arkTacTestHold(c, b[0], b[2]); arkTacTestForceCombat(c); R4.t0 = ti; R4.c1 = 0;
             R4.step = 2; K.t = 0; return;
         }
         if (ti.alarmsRaised > R4.t0.alarmsRaised) { alarmDeactivate(); rPass("sprinted to the alarm box and sounded it (%.0f ticks, box %.0f auth off)", (f32)K.t, aqDist2(c, R4.p[0], R4.p[2])); return; }
-        if (ti.alarmRuns > R4.t0.alarmRuns && K.t < 12 * TPS) return;
-        if (K.t > 12 * TPS) {
+        if (ti.alarmRuns > R4.t0.alarmRuns && !R4.c1) R4.c1 = K.t;   /* the tick his run began (he may fight first) */
+        if (R4.c1 && K.t - R4.c1 < 11 * TPS) return;   /* the AI gives the run 600 ticks */
+        if (K.t > 12 * TPS || R4.c1) {
             if (ti.alarmRuns > R4.t0.alarmRuns) issue("arkai_m4 %s alarm: ran for the alarm but never sounded it", aqZn(R4.z));
             else if (ti.alarmNone > R4.t0.alarmNone) { alarmDeactivate(); rSkip("no route to the box (AI checked) - not judged"); return; }
             else if (o.st == ARK_TAC_COMBAT && !alarmIsActive()) issue("arkai_m4 %s alarm: a box %.0f auth away, Bond on the other side - no alarm run", aqZn(R4.z), aqDist2(c, R4.p[0], R4.p[2]));
