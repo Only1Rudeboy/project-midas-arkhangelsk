@@ -53,7 +53,11 @@ enum { ARK_TAC_IDLE = 0, ARK_TAC_SUSP, ARK_TAC_SURPRISE, ARK_TAC_COMBAT, ARK_TAC
 enum { ARK_TACT_NONE = 0, ARK_TACT_RELOAD, ARK_TACT_DUCK, ARK_TACT_SPREAD, ARK_TACT_SIDESTEP, ARK_TACT_LOOK,
        ARK_TACT_COVER, ARK_TACT_RETREAT, ARK_TACT_FLEE, ARK_TACT_PUSH,   /* M3: run to cover (then reload), fall back wounded, away from a grenade / mine, push up (SMG) */
        ARK_TACT_CLIMB,   /* M3 #47: up to a higher spot (route) */
+       ARK_TACT_M4MOVE,  /* M4: a flank run (#2), the sprint to an alarm (#9), the way to a gun on the floor (#51) */
        ARK_TACT_N };
+/* M4 roles (#6 #14) and moves */
+enum { ARK_ROLE_TROOPER = 0, ARK_ROLE_ELITE, ARK_ROLE_OFFICER };
+enum { ARK_M4_FLANK = 2, ARK_M4_ALARM = 9, ARK_M4_PICK = 51 };
 enum { ARK_CALL_CONTACT = 0, ARK_CALL_WHAT, ARK_CALL_RELOAD, ARK_CALL_FIRE, ARK_CALL_MOVE, ARK_CALL_FLANKL, ARK_CALL_FLANKR,
        ARK_CALL_LOST, ARK_CALL_CLEAR, ARK_CALL_THERE,
        /* M2 */
@@ -61,6 +65,9 @@ enum { ARK_CALL_CONTACT = 0, ARK_CALL_WHAT, ARK_CALL_RELOAD, ARK_CALL_FIRE, ARK_
        ARK_CALL_TRACE, ARK_CALL_BOOM, ARK_CALL_RADIO, ARK_CALL_SECURE, ARK_CALL_SMOKE, ARK_CALL_COOL, ARK_CALL_BEHINDGLASS,
        /* M3 */
        ARK_CALL_COVERME, ARK_CALL_HIT, ARK_CALL_GRENADE, ARK_CALL_MINE, ARK_CALL_FLANKED, ARK_CALL_PUSH, ARK_CALL_FLUSH, ARK_CALL_HIGH, ARK_CALL_HAZARD, ARK_CALL_PURSUE, ARK_CALL_DOORCHK, ARK_CALL_CLIMB,
+       /* M4 */
+       ARK_CALL_COVERING, ARK_CALL_FLANKHIM, ARK_CALL_BACKUP, ARK_CALL_ALARM, ARK_CALL_ALARMON, ARK_CALL_OFFDOWN, ARK_CALL_COMMAND,
+       ARK_CALL_RELAY, ARK_CALL_MARK, ARK_CALL_GUN, ARK_CALL_NADE, ARK_CALL_SCI, ARK_CALL_UNARMED,
        ARK_CALL_N };
 
 /* ---- switches ---- */
@@ -101,7 +108,9 @@ typedef struct ArkTacChrInfo {
     f32 lastT_see;   /* T (s) of the last perception step: 0 = no sight */
     s32 periph, posture, partial;   /* the last perception step: 1 = peripheral / Bond crouching / partly covered */
     /* M3 */
-    s32 inCover, retreated, pursued, gunCls, m3Moves, m3Last, doorChecks, doorCloses, highNoRoute, sentToBond, backTurned;   /* sentToBond: stock "go to Bond" orders turned into a walk (SUSP); highNoRoute: #47 pad found, no route up; m3Last: the last M3 move (ARK_TACT_*, 133 = an evasion, 111 = a rifle back-off) */
+    s32 inCover, retreated, pursued, gunCls, m3Moves, m3Last, doorChecks, doorCloses, highNoRoute, sentToBond, backTurned;
+    /* M4 */
+    s32 role, m4Moves, m4Last, flanks, cfGiven, cfT, cfRounds, idleAct, routines, chats, pickups, trackT, relayGen, marksRecv, backupRecv, armed;   /* sentToBond: stock "go to Bond" orders turned into a walk (SUSP); highNoRoute: #47 pad found, no route up; m3Last: the last M3 move (ARK_TACT_*, 133 = an evasion, 111 = a rifle back-off) */
 } ArkTacChrInfo;
 s32 arkTacChrInfo(const struct ChrRecord *c, ArkTacChrInfo *o);    /* 0 = not enrolled */
 typedef struct ArkTacInfo {
@@ -123,6 +132,10 @@ typedef struct ArkTacInfo {
     /* M3 */
     s32 coverReloads, coverNone, retreats, evades, blindRounds, fireRests, pushes, rangeBacks, holdsHigh, reCovers, pursuits;
     s32 flees, threatsSeen, flushes, hazardSkips, hazardMoves, objCovers, doorChecks, doorCloses, climbs, climbNone;
+    /* M4 */
+    s32 flanks, flankNone, flankOrders, coverFires, coverFireRounds, backups, backupSent, alarmProps, alarmRuns, alarmsRaised, alarmNone;
+    s32 marks, markRecv, relays, routinePauses, routineLooks, chats, chatLines, chatPairs, chatBroken, witnesses, witnessWarned, sciFlees;
+    s32 pickups, pickNone, pickRuns, m4Grenades, officerDowns, promotions, chaosTicks, officers, elites, m4Moves;
 } ArkTacInfo;
 void arkTacInfo(ArkTacInfo *o);
 const char *arkTacStateName(s32 st);
@@ -150,4 +163,13 @@ s32  arkTacTestHoldFire(struct ChrRecord *c);                /* tests: the layer
 s32  arkTacTestSearch(struct ChrRecord *c, f32 x, f32 y, f32 z, f32 vx, f32 vz);   /* tests: search the spot, Bond last seen moving (vx, vz) auth/tick */
 s32  arkTacTestHighSpot(struct ChrRecord *c);               /* tests: a higher spot he would climb to against Bond now (1 = yes) */
 s32  arkTacHazardNear(f32 x, f32 z, f32 r);                   /* an explosive object (drums / gas tanks) this close */
+/* ---- M4 (squad tactics, roles, alarms, routines; 007 only, env GE_ARK_TAC_M4=0 = M3 behaviour) ---- */
+s32  arkTacM4On(void);
+s32  portArkTacSciSkip(struct ChrRecord *c);                 /* port_ark_ai.c: 1 = a fleeing witness (#41), no ai() for now */
+void arkTacTestIdle(s32 on);                                  /* tests: 0 = no routine looks / patrol pauses / chatter (sight checks need a still guard) */
+s32  arkTacTestDisarm(struct ChrRecord *c);                   /* tests: he lets go of his gun (as when it is shot out of his hand) */
+f32  arkTacTestAccuracy(struct ChrRecord *c);                 /* tests: the layer's aim multiplier now */
+s32  arkTacTestLeader(s32 zone);                              /* tests: the officer's slot in the zone (-1 none) */
+s32  arkTacTestScientist(s32 slot);                           /* tests: 1 = a scientist the layer watches (witness #41) */
+s32  arkTacTestSciState(s32 slot);                            /* tests: 0 calm, 1 saw Bond / fleeing, 2 done */
 #endif

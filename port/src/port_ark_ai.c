@@ -256,6 +256,7 @@ void arkAiDirAim(ChrRecord *c, s32 targetType, s32 targetId, s32 fire)
 s32 portArkAiSkipScript(ChrRecord *c)
 {
     ArkAiChr *r;
+    if (arkAiOn() && portArkTacSciSkip(c)) return 1;   /* GM-27 M4 #41: a scientist running from Bond */
     if (!arkAiOn() || !(r = rec(c, 0))) return 0;
     if (r->tac) return portArkTacSkip(c);   /* GM-27: suspicious / startled / searching / a combat action */
     if (r->mode != ARK_AI_DIRECTOR) return 0;

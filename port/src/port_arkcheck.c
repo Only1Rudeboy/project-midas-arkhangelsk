@@ -128,7 +128,7 @@ static struct {
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
     s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
-    s32 arkai, arkaim2, arkaim3;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer; GE_ARK_ARKAI_M2: batch M2 (perception, stealth, surroundings) */
+    s32 arkai, arkaim2, arkaim3, arkaim4;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer; GE_ARK_ARKAI_M2: batch M2 (perception, stealth, surroundings) */
     s32 finshot, shStep, shT, shDetK;   /* GM-26 GE_ARK_FINSHOT: Bond shoots the planted bomb (on the finp4 spec, leg 1) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
@@ -374,7 +374,9 @@ void portArkCheckInit(int argc, char **argv)
         if (K.finbelt) { K.finp1 = 1; K.facend = 0; K.finMode = 0; K.finReal = 0; K.fin59 = 0; b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("finbelt spec (GM-23): difficulty 007, ark_finale, then the conveyor in the bottling room from the player's eye (belt still / running, shutter shut / half / up, a ride view) + the geometry checks (stock belt masked out, one belt drawn, scroll only while running)"); } }
     {   const char *sa = getenv("GE_ARK_ARKAI"), *sm = getenv("GE_ARK_ARKAI_M2"); K.arkai = (sa && sa[0] && sa[0] != '0');
         K.arkaim2 = (sm && sm[0] && sm[0] != '0');
-        { const char *s3 = getenv("GE_ARK_ARKAI_M3"); K.arkaim3 = (s3 && s3[0] && s3[0] != '0'); if (K.arkaim3) { K.arkaim2 = 1; lg("arkai_m3 spec (GM-27 M3): cover reload, wounded fall-back + flank, arm's-length evasion, blind fire, grenade / mine flight, SMG push / rifle range, pursuit, the switch"); } } if (K.arkaim2) { K.arkai = 1; lg("arkai_m2 spec (GM-27 M2): 3D sight over heights, noise -> approach -> fight, a hit from hiding, body, glass / camera, crouch / partial cover / weapon / periphery, steps, impact, glass line, open door, traces, noise priority, smoke + COOLING + room warning, the switch"); }
+        { const char *s4 = getenv("GE_ARK_ARKAI_M4"); K.arkaim4 = (s4 && s4[0] && s4[0] != '0'); if (K.arkaim4) lg("arkai_m4 spec (GM-27 M4): roles / officer, cover fire, flank, marking, backup, officer down + promotion, weapon pickup, aim, alarm, relay search, scientist witness, idle routines / chatter"); }
+        { const char *s3 = getenv("GE_ARK_ARKAI_M3"); K.arkaim3 = (s3 && s3[0] && s3[0] != '0') || K.arkaim4; if (K.arkaim3) { K.arkaim2 = 1; lg("arkai_m3 spec (GM-27 M3): cover reload, wounded fall-back + flank, arm's-length evasion, blind fire, grenade / mine flight, SMG push / rifle range, pursuit, the switch"); } } if (K.arkaim2) { K.arkai = 1; lg("arkai_m2 spec (GM-27 M2): 3D sight over heights, noise -> approach -> fight, a hit from hiding, body, glass / camera, crouch / partial cover / weapon / periphery, steps, impact, glass line, open door, traces, noise priority, smoke + COOLING + room warning, the switch"); }
+        if (K.arkai) { extern void arkTacTestIdle(s32 on); arkTacTestIdle(K.arkaim4); }   /* GM-27 M4: routine looks / pauses / chatter off for the M1-M3 sight checks (they need a still guard); arkai_m4 checks them */
         if (K.arkai) { b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam"); lg("arkai spec (GM-27): difficulty 007, Dam start, the tactical combat layer per zone (Dam / Facility / Runway): Bond behind a soldier, a far sighting (SUSP -> COMBAT), the fight (bursts / pauses / reloads, no round into cover or a comrade), Bond's rounds beside him (suppression), Bond out of sight (search at the last known spot), a close pop-up (startle, smooth turn), two soldiers on one line (fan out); the switch ark_combat_ai 0 / 1, call-outs, the overlay"); } }
     {   const char *se = getenv("GE_ARK_FINESC"); K.finesc = (se && se[0] && se[0] != '0');
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
@@ -3843,6 +3845,7 @@ static void arkaiSpec(void)
 }
 #include "port_arkcheck_m2.inc"
 #include "port_arkcheck_m3.inc"
+#include "port_arkcheck_m4.inc"
 
 static void fincartSpec(void)
 {
@@ -4641,7 +4644,7 @@ void portArkCheckTick(void)
     case P_FINBELT: finbeltSpec(); return;
     case P_FINCART: fincartSpec(); return;
     case P_FINLASER: finlaserSpec(); return;
-    case P_ARKAI: if (K.arkaim3) arkaiM3Spec(); else if (K.arkaim2) arkaiM2Spec(); else arkaiSpec(); return;
+    case P_ARKAI: if (K.arkaim4) arkaiM4Spec(); else if (K.arkaim3) arkaiM3Spec(); else if (K.arkaim2) arkaiM2Spec(); else arkaiSpec(); return;
     case P_FIN59:
         fin59Spec();
         return;

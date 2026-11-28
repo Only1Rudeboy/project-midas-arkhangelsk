@@ -163,6 +163,10 @@ typedef struct {
     /* M3 */
     s32 doorT, doorRef, doorChecks, doorCloses, m3Moves, m3Last, m3Cover, retreated, pursued, evadeT, pushT, rangeT, flankT, flushT, threatT, hazT, holdT, ownT, m3Retry, highT, highNoRoute, sentToBond, backTurned, combatT0, burstRow, testCls, afterAct;
     f32 cfx, cfz, thx, thz;
+    /* M4 */
+    f32 m4Px, m4Pz; s32 m4Moves, m4Last, m4Retry, flankCd, flanks, cfT, cfAsked, cfGiven, cfRounds, markCd, pickCd, pickups, trackT, relayGen, marksRecv, backupRecv;
+    s32 idleAct, idleT, idleLen, idleCd, idlePh, chatWith, chats, routines, yawT;
+    f32 baseYaw, lookYaw, lastYaw, pkx, pkz;
 } Tac;
 
 static struct {
@@ -185,7 +189,9 @@ static const char *const kCall[ARK_CALL_N] = { "Contact!", "What was that?", "Re
     "Footsteps!", "Where did that come from?", "Someone's been shooting here.", "Explosion! Check it out!",
     "Intruder! He's heading your way!", "Covering the door!", "I can't see him!", "Stay sharp.", "He's behind the glass!",
     "Cover me, reloading!", "I'm hit! Falling back!", "Grenade! Take cover!", "Mine! Stay back!", "He's flanking us!", "Pushing up!",
-    "Fire in the hole!", "Holding the high ground!", "Get away from those barrels!", "He's running - after him!", "Checking the door.", "Taking the high ground!" };
+    "Fire in the hole!", "Holding the high ground!", "Get away from those barrels!", "He's running - after him!", "Checking the door.", "Taking the high ground!",
+    "I've got you covered!", "Flank him!", "Need backup here!", "Sound the alarm!", "Alarm's on - all units!", "They got the officer!", "I'm taking command - regroup!",
+    "Nothing here - check the next area!", "Eyes on him - marking his position!", "Got a weapon!", "Grenade out!", "Guards! Intruder!", "I've lost my gun!" };
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
 static s32 rnd(s32 lo, s32 hi) { return hi <= lo ? lo : lo + (s32)(randomGetNext() % (u32)(hi - lo + 1)); }
@@ -503,7 +509,7 @@ static void say(ChrRecord *c, s32 k)
     if (G.lastCallT && (G.st.callMinGap == 0 || now - G.lastCallT < G.st.callMinGap)) G.st.callMinGap = now - G.lastCallT;
     G.lastCallT = now; G.callT[k] = now;
     G.st.calls[k]++; G.st.callsTotal++;
-    snprintf(buf, sizeof buf, "Soldier: %s\n", kCall[k]);
+    snprintf(buf, sizeof buf, "%s: %s\n", k == ARK_CALL_SCI ? "Scientist" : "Soldier", kCall[k]);
     hudmsgBottomShow(buf);
     printf(TAC ": chr 0x%x calls \"%s\" (%.0f auth)\n", (u32)(u16)c->chrnum, kCall[k], d);
 }
@@ -519,6 +525,7 @@ static void setSt(ChrRecord *c, Tac *t, s32 st, const char *why)
     if (G.st.trans[st] < 0x7fffffff) G.st.trans[st]++;
     printf(TAC ": chr 0x%x %s -> %s (%s)\n", (u32)(u16)c->chrnum, kState[t->st], kState[st], why);
     if (st == ARK_TAC_COMBAT) t->combatT0 = g_GlobalTimer;   /* this fight started now (M3: role moves after his first round in it) */
+    t->idleAct = 0;   /* M4: a routine look / pause / a chat ends with any change of state */
     t->st = (u8)st; t->stT = 0; t->look = 0; t->lookT = 0; t->walk = 0; t->goalOn = 0;
 }
 static void armGun(Tac *t, ChrRecord *c)
@@ -635,6 +642,7 @@ static f32 seeT(ChrRecord *c, Tac *t, s32 *periph, s32 *posture, s32 *partial)
     else { arkEnvBond(&v, NULL, NULL); if (v >= STEP_RUN_V) T *= 0.8f; }   /* running upright in the open */
     if (partialCover(c)) { T *= 1.8f; *partial = 1; }                     /* only his head and shoulders show */
     T *= bondWeaponT();
+    if (t->idleAct == 3) T *= 1.35f;                 /* M4 #49: chatting with a comrade - a little slower to notice */
     if (t->st == ARK_TAC_COOL) T *= COOL_T;          /* still sharp */
     else if (t->st != ARK_TAC_IDLE) T *= 0.75f;      /* already looking for something */
     return T;
@@ -787,6 +795,7 @@ static s32 backOff(ChrRecord *c, Tac *t)
     return 0;
 }
 static void m3Arrive(ChrRecord *c, Tac *t, s32 act);
+static void m4TickMove(ChrRecord *c, Tac *t, s32 dt);
 static void endAct(ChrRecord *c, Tac *t)
 {
     if (t->act == ARK_TACT_RELOAD) { t->magN = 0; t->reloadPending = 0; t->pauseT = 8; }
@@ -845,6 +854,7 @@ static void tickAct(ChrRecord *c, Tac *t, s32 dt)
             m3Arrive(c, t, a);
         }
         break;
+    case ARK_TACT_M4MOVE: m4TickMove(c, t, dt); break;
     default: t->act = ARK_TACT_NONE; break;
     }
 }
@@ -1176,6 +1186,7 @@ s32 portArkTacSkip(ChrRecord *c)
     Tac *t = tacOf(c);
     if (!t || dying(c)) return 0;
     if (t->act == ARK_TACT_FLEE) return 1;   /* M3 #10: running from a grenade / mine in any state - no patrol re-plan */
+    if (t->idleAct && calm(t)) return 1;      /* M4 #12 #49 #50: a routine pause / look / a chat - the patrol script waits */
     if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SURPRISE || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SECURE) return 1;
     if (t->st == ARK_TAC_COMBAT && t->act != ARK_TACT_NONE) return 1;
     if (t->st == ARK_TAC_COMBAT && t->ownAtkT > 0 && t->seeNow) return 1;
@@ -1547,6 +1558,9 @@ static s32 m3Door(ChrRecord *c, Tac *t, s32 dt)
     }
     return 0;
 }
+f32 portArkTacAccuracy(ChrRecord *c);
+static s32 roleChr(const ChrRecord *c);
+#include "port_ark_ai_tac_m4.inc"   /* M4: squad tactics, roles, alarms, routines */
 static s32 extWait(ChrRecord *c, Tac *t, s32 dt)
 {
     if (!t->extT) return 0;
@@ -1588,6 +1602,7 @@ void portArkTacTick(ChrRecord *c)
     if (t->supp > 1.0f) t->supp = 1.0f;
     if (t->supp > G.st.suppMax) G.st.suppMax = t->supp;
     bondFeet(&bx, &by, &bz);
+    if (arkTacM4On()) m4Timers(c, t, dt);
     if (arkTacM3On() && m3Pre(c, t, dt)) return;   /* M3 #10: a grenade / mine first */
     if (arkTacM3On() && calm(t)) m3CloseBehind(c, t);   /* M3 #43 */
 
@@ -1613,7 +1628,8 @@ void portArkTacTick(ChrRecord *c)
             else { chrStopFiring(c); stand(c); if (t->hasLk) searchAt(c, t, t->lkx, t->lky, t->lkz, ARK_CALL_MOVE, "stock alarm, no sight"); else shotFrom(c, t); }
             break;
         }
-        if (t->st == ARK_TAC_COOL && (t->coolT += dt) > COOL_TIME) { G.st.coolExit++; enterIdle(c, t, -1, 0.1f, "cooled down"); }
+        if (t->st == ARK_TAC_COOL && (t->coolT += dt) > COOL_TIME) { G.st.coolExit++; t->relayGen = 0; enterIdle(c, t, -1, 0.1f, "cooled down"); break; }
+        if (arkTacM4On()) m4Idle(c, t, dt);   /* M4 #12 #49 #50 */
         break;
     case ARK_TAC_SUSP: {
         f32 d;
@@ -1690,7 +1706,9 @@ void portArkTacTick(ChrRecord *c)
                 break;
             }
         } else if (c->actiontype != ACT_ATTACK || now - t->lastRoundT <= 75) t->atkStallT = 0;   /* (a comrade / cover flickering across the line only pauses the count: m3s20 dam noise, 0x1 stalled 240 ticks) */
+        if (arkTacM4On() && m4Pre(c, t, dt)) break;      /* M4: cover fire, backup, marking, an empty hand */
         if (arkTacM3On() && m3Combat(c, t, dt)) break;   /* M3: cover, wounds, reach, flanks, roles, hazards, flushing */
+        if (arkTacM4On() && m4Combat(c, t, dt)) break;   /* M4: flanking, the alarm, grenades */
         if (t->act != ARK_TACT_NONE) { tickAct(c, t, dt); break; }
         if (reacting(c) || c->actiontype == ACT_ANIM) break;
         if (t->reloadPending) startReload(c, t);
@@ -1743,7 +1761,7 @@ void portArkTacTick(ChrRecord *c)
                         }
                     }
                     if (t->walk < 8) { if (arkAiCanStep(c, t->lkx, t->lkz)) { t->walk = 8; t->stT = 31; } else { t->walk = 0; t->stT = 11; } }   /* open floor to the spot: the straight run (below), else a new route */
-                    else if (t->walk >= 10) { t->srProgT = 0; enterCool(c, t, ARK_CALL_LOST, "search spot out of reach"); break; }   /* watched it once already: the search is over */
+                    else if (t->walk >= 10) { t->srProgT = 0; if (arkTacM4On()) m4Relay(c, t); enterCool(c, t, ARK_CALL_LOST, "search spot out of reach"); break; }   /* watched it once already: the search is over */
                     else { t->walk = 10; t->cover = 2; t->coverT = 0; t->srProgT = 0; break; }
                 }
                 t->srProgT = 0;
@@ -1783,9 +1801,10 @@ void portArkTacTick(ChrRecord *c)
                     break;
                 }
             }
+            if (arkTacM4On()) m4Relay(c, t);   /* M4 #39 */
             enterCool(c, t, ARK_CALL_LOST, "search over"); break;
         }
-        if (t->stT > SEARCH_MAX) enterCool(c, t, ARK_CALL_LOST, "search timed out");
+        if (t->stT > SEARCH_MAX) { if (arkTacM4On()) m4Relay(c, t); enterCool(c, t, ARK_CALL_LOST, "search timed out"); }
         break;
     case ARK_TAC_SECURE: {   /* M2 #23 */
         f32 d;
@@ -1874,7 +1893,7 @@ s32 portArkTacHoldFire(ChrRecord *c, s32 hand)
         if (t->blockKind == 3) { G.st.roundsHeldGlass++; return 1; }   /* M2 #26: glass / a grate - he sees him, the round waits */
         if (m3Blind(t)) return 0;   /* M3 #32: pinned down, Bond just gone behind cover: blind fire at the spot (never through a comrade) */
         if (!t->seeNow || t->blockKind) { G.st.roundsHeldLine++; return 1; }
-        if (t->pauseT > 0) { G.st.roundsHeldBurst++; return 1; }
+        if (t->pauseT > 0 && !(t->cfT > 0 && arkTacM4On())) { G.st.roundsHeldBurst++; return 1; }   /* M4 #38: covering a comrade's reload - no rest */
         return 0;
     case ARK_TAC_SURPRISE: G.st.roundsHeldSurprise++; return 1;
     default: G.st.roundsHeldAct++; return 1;
@@ -1925,8 +1944,10 @@ void portArkTacRound(ChrRecord *c, s32 hand, s32 fired)
             if (distBond(c) > 350.0f) { t->pauseT += rnd(25, 45); G.st.fireRests++; }
             if (++t->burstRow >= 3) { t->burstRow = 0; t->pauseT += rnd(40, 70); G.st.fireRests++; }
         }
+        if (arkTacM4On()) m4BurstRest(c, t);   /* M4 #6 #38: elites rest shorter, covering fire hardly at all */
         armGun(t, c);
     }
+    if (t->cfT > 0) { t->cfRounds++; G.st.coverFireRounds++; }
     if (t->magN >= t->magMax) t->reloadPending = 1;
 }
 f32 portArkTacAccuracy(ChrRecord *c)
@@ -1938,6 +1959,7 @@ f32 portArkTacAccuracy(ChrRecord *c)
     if (t->sinceConfirm < 45) m *= 0.6f;
     if (!t->seeNow && g_GlobalTimer - t->smokeT < 30) m *= 0.15f;   /* M2 #29: blind into the smoke */
     if (m3Blind(t)) m *= 0.2f;   /* M3 #32 */
+    if (arkTacM4On()) m *= m4Aim(c, t);   /* M4: aim settles while he tracks Bond, roles, a squad without its officer */
     return m;
 }
 s32 portArkTacGoToBond(ChrRecord *c, s32 speed, s32 *ret)
@@ -2075,6 +2097,7 @@ void portArkTacFrame(void)
     if (!arkTacCombatOn()) { releaseAll("ark_combat_ai 0"); return; }
     if (!G.st.active) { releaseAll("the Facility finale runs"); return; }
     arkEnvFrame();
+    if (arkTacM4On()) m4Frame();   /* M4: officers, chatter pairs, scientists */
     for (i = 0; g_ChrSlots && i < g_NumChrSlots && i < TSLOTS; i++) {
         ChrRecord *c = &g_ChrSlots[i];
         if (arkAiIsTac(c)) {
@@ -2111,6 +2134,7 @@ void portArkTacReset(void)
     memset(&G, 0, sizeof G);
     G.combat = c; G.debug = d; G.envCombat = ec; G.envDebug = ed;
     G.t[0].smokeT = 0;
+    m4Reset();
     arkEnvReset();
 }
 
@@ -2134,6 +2158,7 @@ s32 arkTacChrInfo(const ChrRecord *c, ArkTacChrInfo *o)
     o->secures = t->secures; o->sightClear = t->sightClear; o->fireClear = t->fireClear; o->smokeT = t->smokeT; o->roundsSmoke = t->roundsSmoke;
     o->bodies = t->bodies; o->alarms = t->alarms; o->lastT_see = t->lastTsee; o->periph = t->periph; o->posture = t->posture; o->partial = t->partial;
     o->inCover = t->m3Cover; o->retreated = t->retreated; o->pursued = t->pursued; o->gunCls = m3Cls((ChrRecord *)c, t); o->m3Moves = t->m3Moves; o->m3Last = t->m3Last; o->doorChecks = t->doorChecks; o->doorCloses = t->doorCloses; o->highNoRoute = t->highNoRoute; o->sentToBond = t->sentToBond; o->backTurned = t->backTurned;
+    m4Info(c, t, o);
     return 1;
 }
 /* ---- M3 test hooks ---- */
@@ -2221,11 +2246,14 @@ s32 arkTacTestCalmAll(void)
         chrStopFiring(c);
         t->act = ARK_TACT_NONE; t->extT = 0; t->hasLk = 0; t->stimKind = 0; t->stimPrio = 0; t->cover = 0; t->secT = 0;
         t->flinch = 0; t->smokeT = -100000; t->seeNow = 0; t->blockKind = 0; t->lostT = 0; t->turnFast = 0;
+        if (t->idleAct == 1) restorePatrol(c, t);
+        t->idleAct = 0; t->cfT = 0; t->relayGen = 0;
         if (t->st != ARK_TAC_IDLE) { enterIdle(c, t, -1, 0.0f, "test: everyone calm"); n++; }
         t->aware = 0.0f;
         { const ArkEnvEv *e = arkEnvGet(0); t->evSeen = e ? e->id : 0; }
     }
     G.radioT = 0;
+    m4TestCooldowns();
     return n;
 }
 /* tests: a silenced player round in his chest (the stock bullet-hit path, no shot noise) */
