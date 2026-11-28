@@ -498,8 +498,10 @@ void portArkAiFrame(void)
     }
     A.st.director = nd; A.st.companion = nc; A.st.combat = nb; A.st.tac = nt;
 }
+static ChrRecord *bad[8]; static s32 nbad;   /* chrs refused as Bond doubles (cleared per level) */
 void portArkAiReset(const char *why)
 {
+    nbad = 0;
     s32 on = A.on;
     memset(&A, 0, sizeof A);
     A.on = on;
@@ -565,10 +567,26 @@ s32 arkAiTacEnroll(ChrRecord *c)
     ArkAiChr *r;
     if (!arkAiOn() || !c || dying(c)) return 0;
     if ((r = rec(c, 0)) && (r->mode != ARK_AI_STOCK || r->tac)) return 0;   /* somebody owns him already */
+    { s32 k;   /* once refused, refused for good (Bond walks away from the double) */
+      for (k = 0; k < nbad; k++) if (bad[k] == c) return 0;
+      if (c->chrnum >= 5000 && g_CurrentPlayer && g_CurrentPlayer->prop) {
+        f32 dx0 = (g_CurrentPlayer->prop->pos.x - c->prop->pos.x) / sc(), dz0 = (g_CurrentPlayer->prop->pos.z - c->prop->pos.z) / sc();
+        if (dx0 * dx0 + dz0 * dz0 < 30.0f * 30.0f && nbad < 8) bad[nbad++] = c;
+      }
+    }
+    if (c->chrnum >= 5000 && g_CurrentPlayer && g_CurrentPlayer->prop) {   /* a chr the level script spawned right on Bond (the Dam intro's Bond double, CboilerbondZ + silenced PPK, chr 0x13f5 at 0 auth): not a guard - never in the layer */
+        f32 dx = (g_CurrentPlayer->prop->pos.x - c->prop->pos.x) / sc(), dz = (g_CurrentPlayer->prop->pos.z - c->prop->pos.z) / sc();
+        if (dx * dx + dz * dz < 30.0f * 30.0f) {
+            static s32 nlog; if (nlog++ < 4) printf(AI ": chr 0x%x spawned on Bond's spot (body %d, %.0f auth) - not enrolled (not a guard)\n", (u32)(u16)c->chrnum, c->bodynum, sqrtf(dx * dx + dz * dz));
+            return 0;
+        }
+    }
     if (!(r = rec(c, 1))) return 0;
     r->mode = ARK_AI_COMBAT; r->tac = 1; r->still = 0;
     r->lx = c->prop->pos.x / sc(); r->lz = c->prop->pos.z / sc();
-    printf(AI ": chr 0x%x stock -> combat (tactical layer)\n", (u32)(u16)c->chrnum);
+    {   f32 dx = 0, dz = 0;
+        if (g_CurrentPlayer && g_CurrentPlayer->prop) { dx = (g_CurrentPlayer->prop->pos.x - c->prop->pos.x) / sc(); dz = (g_CurrentPlayer->prop->pos.z - c->prop->pos.z) / sc(); }
+        printf(AI ": chr 0x%x stock -> combat (tactical layer) at %.0f %.0f, %.0f auth from Bond%s\n", (u32)(u16)c->chrnum, c->prop->pos.x / sc(), c->prop->pos.z / sc(), sqrtf(dx * dx + dz * dz), c->chrnum >= 5000 ? " (spawned)" : ""); }
     return 1;
 }
 void arkAiTacRelease(ChrRecord *c, const char *why)

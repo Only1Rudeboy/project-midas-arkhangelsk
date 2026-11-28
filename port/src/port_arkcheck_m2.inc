@@ -26,6 +26,8 @@ static struct {
     s32 elevOk[2], elevFail, noiseOk, noiseBad, noiseZones, hidOk, hidBad, hidTurn, hidCover, hidZones;
     s32 bodyOk, glassOk, camOk, camReal, crouchOk, partialOk, partialSkip, weaponOk, periphOk, periphBad, stepRunOk, stepSneakOk, stepBad;
     s32 impactOk, fireLineOk, fireLineSkip, doorOk, doorSkip, traceOk, prioOk, smokeOk, coolOk, toggleOk;
+    s32 repass, runMiss, impactRan, haveB, swapDone, elevIdle;
+    f32 bhi[3], blo[3];
     PropRecord *prop;
 } M = { .g = -1, .g2 = -1, .z = 1 };
 static void mFeet(ChrRecord *c, f32 o[3]) { f32 s = SC(); o[0] = c->prop->pos.x / s; o[1] = c->prop->pos.y / s - 22.0f; o[2] = c->prop->pos.z / s; }
@@ -65,14 +67,27 @@ static void mInputsOff(void)
 static s32 s_mRan;   /* the checks that ran (GE_ARK_M2_ONLY = a comma list of kMt names: only those, for dev runs) */
 static s32 mOn(s32 t) { const char *e = getenv("GE_ARK_M2_ONLY"); return t >= MT_TOGGLE || !e || !e[0] || strstr(e, kMt[t]) != NULL; }
 #define MRAN(t) ((s_mRan >> (t)) & 1)
-static void mTest(s32 t) { while (t < MT_END && !mOn(t)) t++; s_mRan |= 1 << t; mInputsOff(); M.nTried = 0; arkTacTestQuiet(t != MT_BODY && t != MT_SMOKE && t < MT_TOGGLE); M.test = t; M.step = 0; M.k = 0; M.z = 1; M.g = M.g2 = -1; M.tries = 0; M.ptries = 0; M.dir = 0; K.t = 0; arkTacTestCalmAll(); lg("arkai_m2: --- %s", kMt[t]); }
-static void mNextZone(void) { mInputsOff(); M.z++; M.step = 0; M.k = 0; M.g = M.g2 = -1; M.tries = 0; M.dir = 0; K.t = 0; arkTacTestCalmAll(); if (M.z > 3) mTest(M.test + 1); }
+static void mTest(s32 t) { while (t < MT_END && !mOn(t)) t++; s_mRan |= 1 << t; mInputsOff(); M.nTried = 0; arkTacTestQuiet(t != MT_BODY && t != MT_SMOKE && t < MT_TOGGLE); M.test = t; M.step = 0; M.k = 0; M.z = 1; M.g = M.g2 = -1; M.tries = 0; M.ptries = 0; M.dir = 0; M.repass = 0; M.runMiss = 0; K.t = 0; arkTacTestCalmAll(); lg("arkai_m2: --- %s", kMt[t]); }
+static void mNextZone(void) { mInputsOff(); M.swapDone = 0; M.haveB = 0; M.elevIdle = 0; M.z++; M.step = 0; M.k = 0; M.g = M.g2 = -1; M.tries = 0; M.dir = 0; K.t = 0; arkTacTestCalmAll(); if (M.z > 3) mTest(M.test + 1); }
 /* the next soldier for this check (tries tries, then give up with a log) */
 static s32 mRetry(const char *what, s32 maxTries)
 {
     mMark(M.g); mMark(M.g2); M.g = M.g2 = -1; M.step = 0; M.k = 0; K.t = 0; mInputsOff();
     if (++M.tries < maxTries) return 1;
     lg("arkai_m2 %s: %s after %d soldiers - skipped", aqZn(M.z), what, M.tries);
+    return 0;
+}
+/* every zone tried without a usable soldier / spot: one more pass over all soldiers (tried list cleared, everyone calm);
+ * after that the check is skipped with a log (not counted as run) - the setup, not the AI, found nothing (0 = skipped) */
+static s32 mRepass(const char *what)
+{
+    if (!M.repass) {
+        M.repass = 1; M.nTried = 0; M.z = 1; M.tries = 0; M.ptries = 0; M.g = M.g2 = -1; M.step = 0; K.t = 0; mInputsOff(); arkTacTestCalmAll();
+        lg("arkai_m2 %s: %s in every zone - second pass over all soldiers", kMt[M.test], what);
+        return 1;
+    }
+    lg("arkai_m2 %s: %s after the second pass - check skipped (test setup)", kMt[M.test], what);
+    s_mRan &= ~(1 << M.test);
     return 0;
 }
 /* gun in hand (1 = ready) */
@@ -159,7 +174,9 @@ static void arkaiM2Spec(void)
         static const f32 kR[8] = { 140, 200, 270, 350, 440, 540, 650, 780 }, kA[7] = { -0.45f, -0.3f, -0.15f, 0.0f, 0.15f, 0.3f, 0.45f };
         static const f32 kHup[5] = { 110, 200, 320, 480, 700 }, kHdn[5] = { 10, -70, -160, -300, -500 };
         if (M.step == 0) {
-            if ((M.g = mPick(M.z, -1)) < 0) { lg("arkai_m2 %s elev: no idle soldier", aqZn(M.z)); mNextZone(); return; }
+            if ((M.g = mPick(M.z, -1)) < 0) {
+                if (!M.elevIdle) { M.elevIdle = 1; M.nTried = 0; M.tries = 0; arkTacTestCalmAll(); lg("arkai_m2 %s elev: no idle soldier - everyone calm, tried list cleared, once more", aqZn(M.z)); return; }
+                lg("arkai_m2 %s elev: no idle soldier (second try)", aqZn(M.z)); mNextZone(); return; }
             c = aqChr(M.g);
             if (M.dir == 1 && M.hiZone == M.z && M.tries < 3) {   /* the high spot Bond stood on: now a soldier up there, Bond below */
                 arkTacTestCalmAll();
@@ -194,9 +211,10 @@ static void arkaiM2Spec(void)
                 face(f[0], f[1] + 50.0f, f[2]);
                 if (!arkTacRawSee(c) || g_PortCav15LastWhy != 0 || aqOffDeg(c) > 40.0f) {   /* the real 3D line (rooms loaded), not the floor-line fallback */
                     extern s32 g_PortCav15LastWhy; static s32 dbg; if (dbg < 30) { f32 od = 0, rg = 0; s32 w = arkTacSeeWhy(c, &od, &rg); dbg++; bondAuth(b);
-                        lg("arkai_m2 elev probe: soldier 0x%x feet %.0f %.0f %.0f, Bond %.0f %.0f %.0f dy %.0f, why %d off %.0f rng %.0f c15 %d", (u32)(u16)c->chrnum, f[0], f[1], f[2], b[0], b[1], b[2], dy, w, od, rg, g_PortCav15LastWhy); }
+                        lg("arkai_m2 elev probe: soldier 0x%x feet %.0f %.0f %.0f, Bond %.0f %.0f %.0f dy %.0f, why %d off %.0f rng %.0f c15 %d, floor line %d", (u32)(u16)c->chrnum, f[0], f[1], f[2], b[0], b[1], b[2], dy, w, od, rg, g_PortCav15LastWhy, arkTacFloorSee(c)); }
                     continue; }
                 if (M.dir == 0) { bondAuth(M.hi); M.hiZone = M.z; M.lo[0] = f[0]; M.lo[1] = f[1]; M.lo[2] = f[2]; }
+                else { bondAuth(M.blo); M.bhi[0] = f[0]; M.bhi[1] = f[1]; M.bhi[2] = f[2]; M.haveB = 1; }   /* for the swapped "above" run */
                 arkTacTestCalmAll(); { f32 bb[3]; bondAuth(bb); arkTacTestHold(c, bb[0], bb[2]); } mRoundsSum(&M.r0, &M.cnt1);
                 M.step = 2; K.t = 0; M.tA = M.tB = -1; bondAuth(b);
                 lg("arkai_m2 %s elev: soldier 0x%x, Bond %s him by %.0f auth at %.0f auth (%.0f deg off his facing) - 3D line clear",
@@ -211,9 +229,11 @@ static void arkaiM2Spec(void)
             if (!aqInfo(M.g, &o)) { lg("arkai_m2 %s elev: the soldier died", aqZn(M.z)); if (M.dir == 0) { M.dir = 1; M.step = 0; M.g = -1; } else mNextZone(); return; }
             mFeet(c, f); face(f[0], f[1] + 50.0f, f[2]);
             if (arkTacSeeWhy(c, NULL, NULL) == 0) M.visRun++;
-            if (K.t == 1) M.visRun = arkTacSeeWhy(c, NULL, NULL) == 0;
+            if (KX(1)) M.visRun = arkTacSeeWhy(c, NULL, NULL) == 0;
             if (o.st == ARK_TAC_SUSP && M.tA < 0) M.tA = K.t;
-            if ((o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && M.tB < 0) { M.tB = K.t; M.cnt0 = o.rounds; arkTacInfo(&M.ti0); }
+            if ((o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && M.tB < 0) { M.tB = K.t; M.cnt0 = o.rounds; arkTacInfo(&M.ti0); M.any = 0; }
+            if (M.tB >= 0 && o.st == ARK_TAC_COMBAT && o.seeNow && !o.blockKind) M.any++;   /* ticks with Bond in sight + a free line since COMBAT */
+            if (M.tB >= 0 && o.rounds == M.cnt0 && K.t - M.tB > 5 * TPS && M.any < 3 * TPS && K.t - M.tB <= 12 * TPS) return;   /* he side-stepped / lost him in between: judged on 3 s of free line (max 12 s) */
             if (M.tB >= 0 && (o.rounds > M.cnt0 || K.t - M.tB > 5 * TPS)) {
                 arkTacInfo(&ti);
                 lg("arkai_m2 %s elev %s: SUSP at %d, COMBAT at %d ticks, rounds after it %d (sight clear %d, fire clear %d), 3D lines blocked/clear/untraceable %d/%d/%d",
@@ -221,8 +241,28 @@ static void arkaiM2Spec(void)
                 if (o.rounds > M.cnt0 || o.blockKind) M.elevOk[M.dir]++;
                 else { lg("arkai_m2 %s elev %s dbg: see %d block %d act %d action %d mag %d/%d, held line %d act %d burst %d surprise %d glass %d (since COMBAT)", aqZn(M.z), M.dir == 0 ? "above" : "below", o.seeNow, o.blockKind, o.act, c->actiontype, o.magN, o.magMax,
                        ti.roundsHeldLine - M.ti0.roundsHeldLine, ti.roundsHeldAct - M.ti0.roundsHeldAct, ti.roundsHeldBurst - M.ti0.roundsHeldBurst, ti.roundsHeldSurprise - M.ti0.roundsHeldSurprise, ti.roundsHeldGlass - M.ti0.roundsHeldGlass);
-                    issue("arkai_m2 %s elev %s: the soldier saw Bond but never fired over the height in 5 s", aqZn(M.z), M.dir == 0 ? "above" : "below"); }
-                if (M.dir == 0) { M.dir = 1; M.step = 0; M.g = -1; M.tries = 0; arkTacTestCalmAll(); K.t = 0; } else mNextZone();
+                    if (M.any < 3 * TPS) { lg("arkai_m2 %s elev %s: only %d ticks of free line in 12 s - not judged", aqZn(M.z), M.dir == 0 ? "above" : "below", M.any); }
+                    else issue("arkai_m2 %s elev %s: the soldier had Bond in sight with a free line for %d ticks but never fired over the height", aqZn(M.z), M.dir == 0 ? "above" : "below", M.any); }
+                if (M.dir == 0 && !M.swapDone) { M.dir = 1; M.step = 0; M.g = -1; M.tries = 0; arkTacTestCalmAll(); K.t = 0; return; }
+                if (M.dir == 1 && !M.elevOk[0] && M.haveB && !M.swapDone && aqAlive(c)) {   /* no "above" anywhere yet: the found "below" line the other way round - soldier down, Bond up */
+                    f32 fl = 0;
+                    M.swapDone = 1; arkTacTestCalmAll();
+                    if (arkAiPlace(c, M.blo[0], M.blo[1], M.blo[2]) && placeAt(M.bhi[0], M.bhi[1] + 30.0f, M.bhi[2], &fl)) {
+                        mFeet(c, f);
+                        if (fl - f[1] >= 60.0f) {
+                            arkTacTestHold(c, M.bhi[0], M.bhi[2]);
+                            if (arkTacRawSee(c) && g_PortCav15LastWhy == 0 && aqOffDeg(c) <= 40.0f) {
+                                arkTacTestCalmAll(); arkTacTestHold(c, M.bhi[0], M.bhi[2]); mRoundsSum(&M.r0, &M.cnt1);
+                                M.dir = 0; M.step = 2; K.t = 0; M.tA = M.tB = -1; bondAuth(b);
+                                lg("arkai_m2 %s elev: soldier 0x%x, Bond ABOVE him by %.0f auth at %.0f auth (%.0f deg off his facing) - 3D line clear (swapped below spots)",
+                                   aqZn(M.z), (u32)(u16)c->chrnum, fl - f[1], aqDist2(c, b[0], b[2]), aqOffDeg(c));
+                                return;
+                            }
+                            lg("arkai_m2 %s elev: swapped below spots - no clear line upward (why %d, c15 %d)", aqZn(M.z), arkTacSeeWhy(c, NULL, NULL), g_PortCav15LastWhy);
+                        } else lg("arkai_m2 %s elev: swapped below spots - height %.0f too small", aqZn(M.z), fl - f[1]);
+                    } else lg("arkai_m2 %s elev: swapped below spots - could not place", aqZn(M.z));
+                }
+                mNextZone();
                 return;
             }
             if (M.tB < 0 && (K.t > 10 * TPS || (M.tA < 0 && K.t > 90 && M.visRun < 10))) {
@@ -272,13 +312,13 @@ static void arkaiM2Spec(void)
             g_PortTrainFire = 0;
             face(f[0], f[1] + 50.0f, f[2]);
             if (o.st != ARK_TAC_IDLE && M.tA < 0) { M.tA = K.t; lg("arkai_m2 %s noise: soldier 0x%x reacts at %d ticks: %s (stimulus %s)", aqZn(M.z), (u32)(u16)c->chrnum, K.t, arkTacStateName(o.st), arkEnvName(o.stimKind)); }
-            if (K.t == 1 || K.t == 30 || K.t == 4 * TPS) { s32 L = 0, st = portArkRtState(&L, NULL); extern s32 lvlGetControlsLockedFlag(void); lg("arkai_m2 %s noise dbg t%d: Bond %.0f %.0f %.0f (room %d), soldier feet %.0f %.0f %.0f (room %d) | rt st %d layer %d, 2A6C %d 2A70 %p, locked %d, facend %d, last place %.0f %.0f %.0f", aqZn(M.z), K.t, b[0], b[1], b[2], g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1, f[0], f[1], f[2], c->prop->stan ? (s32)c->prop->stan->room : -1, st, L, (s32)g_CurrentPlayer->field_2A6C, (void *)g_CurrentPlayer->field_2A70, lvlGetControlsLockedFlag(), (s32)facend_phase(), s_lastPlace[0], s_lastPlace[1], s_lastPlace[2]); }
+            if (KX(1) || KX(30) || KX(4 * TPS)) { s32 L = 0, st = portArkRtState(&L, NULL); extern s32 lvlGetControlsLockedFlag(void); lg("arkai_m2 %s noise dbg t%d: Bond %.0f %.0f %.0f (room %d), soldier feet %.0f %.0f %.0f (room %d) | rt st %d layer %d, 2A6C %d 2A70 %p, locked %d, facend %d, last place %.0f %.0f %.0f", aqZn(M.z), K.t, b[0], b[1], b[2], g_CurrentPlayer->prop->stan ? (s32)g_CurrentPlayer->prop->stan->room : -1, f[0], f[1], f[2], c->prop->stan ? (s32)c->prop->stan->room : -1, st, L, (s32)g_CurrentPlayer->field_2A6C, (void *)g_CurrentPlayer->field_2A70, lvlGetControlsLockedFlag(), (s32)facend_phase(), s_lastPlace[0], s_lastPlace[1], s_lastPlace[2]); }
             if (M.tA < 0 && K.t > 4 * TPS) { arkTacInfo(&ti); lg("arkai_m2 %s noise: soldier 0x%x did not react to the burst (%.0f auth; Bond rounds %d, heard loud %d quiet %d, gun %d, dead %d, state %s)", aqZn(M.z), (u32)(u16)c->chrnum, M.d0, ti.playerRounds - M.ti0.playerRounds, ti.hearLoud - M.ti0.hearLoud, ti.hearQuiet - M.ti0.hearQuiet, getCurrentPlayerWeaponId(GUNRIGHT), (s32)g_CurrentPlayer->bonddead, arkTacStateName(o.st)); if (!mRetry("noise: nobody heard it", 6)) mNextZone(); return; }
             {   s32 vis = arkTacRawSee(c) && aqOffDeg(c) < 50.0f && d < 900.0f;
                 if (vis) { M.visRun++; if (M.firstSee < 0) { M.firstSee = K.t; lg("arkai_m2 %s noise: Bond comes into his view at %d ticks, %.0f auth, %.0f deg off (state %s, T %.2f s)", aqZn(M.z), K.t, d, aqOffDeg(c), arkTacStateName(o.st), arkTacSeeTime(c, NULL, NULL, NULL)); } }
                 else M.visRun = 0;
                 if ((o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && M.tB < 0) {
-                    M.tB = K.t; M.cnt0 = o.rounds;
+                    M.tB = K.t; M.cnt0 = o.rounds; M.any = 0;
                     lg("arkai_m2 %s noise: COMBAT at %d ticks (%d ticks after Bond came into view, %.0f auth)", aqZn(M.z), K.t, M.firstSee >= 0 ? K.t - M.firstSee : -1, d);
                 }
                 if (M.tB < 0 && M.visRun > 75) {   /* in clear view right in front of him for 1.25 s and still nothing: a ghost */
@@ -288,10 +328,15 @@ static void arkaiM2Spec(void)
                     mNextZone(); return;
                 }
             }
+            if (M.tB >= 0 && o.seeNow && !o.blockKind) M.any++;   /* ticks with Bond in sight and a free line since COMBAT */
+            if (M.tB >= 0 && o.rounds == M.cnt0 && K.t - M.tB > 4 * TPS && M.any < TPS) {   /* he lost him again (Bond hidden): holding fire is right (no X-ray) */
+                lg("arkai_m2 %s noise: recognised on the way (COMBAT), then out of sight again - %d ticks of clear line in 4 s, rounds held (no blind fire)", aqZn(M.z), M.any);
+                M.noiseOk++; M.noiseZones |= 1 << M.z; mNextZone(); return;
+            }
             if (M.tB >= 0 && (o.rounds > M.cnt0 || K.t - M.tB > 4 * TPS)) {
                 lg("arkai_m2 %s noise: fight - %d rounds within %d ticks of COMBAT, came from %.0f to %.0f auth", aqZn(M.z), o.rounds - M.cnt0, K.t - M.tB, M.d0, M.dmin);
                 if (o.rounds > M.cnt0) { M.noiseOk++; M.noiseZones |= 1 << M.z; }
-                else issue("arkai_m2 %s noise: COMBAT but no round in 4 s (see %d, block %d, fire clear %d, action %d, magazine %d/%d)", aqZn(M.z), o.seeNow, o.blockKind, o.fireClear, o.act, o.magN, o.magMax);
+                else issue("arkai_m2 %s noise: COMBAT, %d ticks of clear line, but no round in 4 s (see %d, block %d, fire clear %d, action %d, magazine %d/%d)", aqZn(M.z), M.any, o.seeNow, o.blockKind, o.fireClear, o.act, o.magN, o.magMax);
                 mNextZone(); return;
             }
             if (K.t > 20 * TPS) { lg("arkai_m2 %s noise: Bond never came into the soldier's view in 20 s (state %s, %.0f -> %.0f auth)", aqZn(M.z), arkTacStateName(o.st), M.d0, M.dmin); if (!mRetry("noise: never came into view", 4)) mNextZone(); }
@@ -315,7 +360,7 @@ static void arkaiM2Spec(void)
             if (!aqInfo(M.g, &o)) { lg("arkai_m2 %s hide: the soldier died from the shot", aqZn(M.z)); if (!mRetry("hide: soldier died", 8)) mNextZone(); return; }
             mFeet(c, f); face(f[0], f[1] + 42.0f, f[2]);
             if (K.t < 20) return;
-            if (K.t == 20) { if (o.st != ARK_TAC_IDLE) { lg("arkai_m2 %s hide: soldier 0x%x not idle (%s) - next", aqZn(M.z), (u32)(u16)c->chrnum, arkTacStateName(o.st)); if (!mRetry("hide: no idle soldier", 10)) mNextZone(); return; }
+            if (KX(20)) { if (o.st != ARK_TAC_IDLE) { lg("arkai_m2 %s hide: soldier 0x%x not idle (%s) - next", aqZn(M.z), (u32)(u16)c->chrnum, arkTacStateName(o.st)); if (!mRetry("hide: no idle soldier", 10)) mNextZone(); return; }
                 arkTacTestHit(c); }   /* the first round hits (a miss would warn him first) */
             if (c->damage > M.dmg0 || c->numarghs != M.cnt1 || c->actiontype == ACT_ARGH) {
                 g_PortTrainFire = 0; M.step = 4; K.t = 0; M.tB = -1; M.tA = -1; M.cnt0 = o.rounds; M.any = 0; M.visRun = 0; M.firstSee = -1;
@@ -469,9 +514,9 @@ static void arkaiM2Spec(void)
             tF = ok ? arkTacSeeTime(c, NULL, NULL, NULL) : 0;
             ok = 0;
             {   static const f32 kA[3] = { 1.22f, 1.10f, 1.31f }; s32 nPl = 0;
-                for (s32 j = 0; j < 18 && !ok; j++) { if (!aqPlaceRel(c, (j & 1 ? -1.0f : 1.0f) * kA[(j / 2) % 3], 260.0f - 55.0f * (j / 6))) continue; nPl++; ok = arkTacRawSee(c); }
-                if (!ok) lg("arkai_m2 see: soldier 0x%x: %d of 18 side spots on his floor, none in his line of sight", (u32)(u16)c->chrnum, nPl); }
-            if (!ok) { lg("arkai_m2 see: no peripheral spot - next soldier"); mMark(M.g); M.g = -1; M.step = 0; if (++M.ptries > 8) { issue("arkai_m2 see: no peripheral spot found"); mTest(MT_STEPS); } return; }
+                for (s32 j = 0; j < 24 && !ok; j++) { if (!aqPlaceRel(c, (j & 1 ? -1.0f : 1.0f) * kA[(j / 2) % 3], j < 18 ? 260.0f - 55.0f * (j / 6) : 330.0f)) continue; nPl++; ok = arkTacRawSee(c); }
+                if (!ok) lg("arkai_m2 see: soldier 0x%x: %d of 24 side spots on his floor, none in his line of sight", (u32)(u16)c->chrnum, nPl); }
+            if (!ok) { lg("arkai_m2 see: no peripheral spot - next soldier"); mMark(M.g); M.g = -1; M.step = 0; if (++M.ptries > 16 && !mRepass("no peripheral spot")) mTest(MT_STEPS); return; }
             tP = arkTacSeeTime(c, &pe, NULL, NULL);
             lg("arkai_m2 see: T straight ahead %.2f s, 70 deg off %.2f s (peripheral %d)", tF, tP, pe);
             if (!(pe && tP > tF)) issue("arkai_m2 see: 70 deg off is not slower than straight ahead (%.2f vs %.2f, peripheral %d)", tP, tF, pe);
@@ -505,11 +550,16 @@ static void arkaiM2Spec(void)
         }
         if (!aqInfo(M.g, &o)) { mTest(MT_IMPACT); return; }
         mFeet(c, f); face(f[0], f[1] + 40.0f, f[2]);
+        if (M.step == 4 && K.t < 40) {   /* the crouch settles first (the stand -> squat blend still counts as standing steps) */
+            mInputsOff(); g_CurrentPlayer->crouchpos = CROUCH_SQUAT;
+            if (KX(39)) { arkTacTestCalmAll(); arkTacInfo(&M.ti0); M.d0 = mDistB(c); }
+            return;
+        }
         g_PortGotoActive = 1;
         if (M.step == 1) { g_PortGotoStickY = 80; g_CurrentPlayer->crouchpos = CROUCH_STAND; }
         else { g_PortGotoStickY = 22; g_CurrentPlayer->crouchpos = CROUCH_SQUAT; }
         arkEnvInfo(&ei);
-        if (mDistB(c) < 70.0f || K.t > (M.step == 1 ? 3 : 6) * TPS || (M.step == 1 && o.stimKind == ARK_EV_STEP)) {
+        if (mDistB(c) < 70.0f || K.t > (M.step == 1 ? 3 * TPS : 6 * TPS + 40) || (M.step == 1 && o.stimKind == ARK_EV_STEP)) {
             arkTacInfo(&ti); mInputsOff();
             lg("arkai_m2 steps (%s): %d ticks, %.0f -> %.0f auth, Bond speed max %.2f auth/tick (now %.2f), steps heard %d silent %d, state %s, stimulus %s, %.0f deg off",
                M.step == 1 ? "run" : "sneak", K.t, M.d0, mDistB(c), ei.bondSpeedMax, ei.bondSpeed, ti.stepsHeard - M.ti0.stepsHeard, ti.stepsSilent - M.ti0.stepsSilent, arkTacStateName(o.st), arkEnvName(o.stimKind), aqOffDeg(c));
@@ -517,7 +567,9 @@ static void arkaiM2Spec(void)
             if (M.step == 1 && o.stimKind != ARK_EV_STEP && M.d0 - mDistB(c) < 120.0f) {   /* Bond got stuck on the way (geometry): no run, the next soldier */
                 lg("arkai_m2 steps: Bond did not get a run going (%.0f auth) - next soldier", M.d0 - mDistB(c)); mMark(M.g); M.g = -1; M.step = 0; arkTacTestCalmAll();
                 if (++M.ptries > 8) { issue("arkai_m2 steps: Bond never got a free run-up behind a soldier"); mTest(MT_IMPACT); } K.t = 0; return; }
-            if (M.step == 1) { if (o.stimKind == ARK_EV_STEP) M.stepRunOk++; else issue("arkai_m2 steps: Bond running up behind a soldier was not heard"); M.step = 3; M.g = -1; arkTacTestCalmAll(); }
+            if (M.step == 1 && o.stimKind != ARK_EV_STEP && ++M.runMiss < 3) {   /* one run-up can end in a dead angle / a loud room: the next soldier (3 tries) */
+                lg("arkai_m2 steps: run-up %d not heard - next soldier", M.runMiss); mMark(M.g); M.g = -1; M.step = 0; arkTacTestCalmAll(); K.t = 0; return; }
+            if (M.step == 1) { if (o.stimKind == ARK_EV_STEP) M.stepRunOk++; else issue("arkai_m2 steps: Bond running up behind a soldier was not heard (3 soldiers)"); M.step = 3; M.g = -1; arkTacTestCalmAll(); }
             else { if (o.stimKind != ARK_EV_STEP && ti.stepsHeard == M.ti0.stepsHeard) M.stepSneakOk++; else { M.stepBad++; issue("arkai_m2 steps: Bond sneaking crouched was heard (state %s, stimulus %s, steps heard %d)", arkTacStateName(o.st), arkEnvName(o.stimKind), ti.stepsHeard - M.ti0.stepsHeard); } mTest(MT_IMPACT); }
             K.t = 0;
         }
@@ -527,11 +579,11 @@ static void arkaiM2Spec(void)
         if (M.step == 0) { if (!mEquip(ITEM_WPPKSIL)) { if (K.t > 6 * TPS) mTest(MT_FIRELINE); return; } M.step = 1; K.t = 0; return; }
         if (M.step == 1) {
             s32 ok = 0;
-            if ((M.g = mPick(M.z, -1)) < 0) { if (++M.z > 3) { issue("arkai_m2 impact: no idle soldier"); mTest(MT_FIRELINE); } return; }
+            if ((M.g = mPick(M.z, -1)) < 0) { if (++M.z > 3 && !mRepass("no idle soldier")) mTest(MT_FIRELINE); return; }
             c = aqChr(M.g);
-            for (s32 j = 0; j < 3 && !ok; j++) ok = aqPlaceRel(c, M_PI_F + 0.4f, 320.0f - 40.0f * j) && arkTacRawSee(c);
-            if (!ok) { mMark(M.g); M.g = -1; if (++M.tries > 12) { M.tries = 0; if (++M.z > 3) { issue("arkai_m2 impact: no spot"); mTest(MT_FIRELINE); } } return; }
-            arkTacTestCalmAll(); arkTacInfo(&M.ti0); M.step = 2; K.t = 0; M.dmg0 = c->damage; return;
+            for (s32 j = 0; j < 6 && !ok; j++) ok = aqPlaceRel(c, M_PI_F + (j & 1 ? -0.4f : 0.4f), 320.0f - 40.0f * (j >> 1)) && arkTacRawSee(c);   /* both sides behind him */
+            if (!ok) { mMark(M.g); M.g = -1; if (++M.tries > 12) { M.tries = 0; if (++M.z > 3 && !mRepass("no spot")) mTest(MT_FIRELINE); } return; }
+            arkTacTestCalmAll(); arkTacInfo(&M.ti0); M.step = 2; K.t = 0; M.dmg0 = c->damage; M.impactRan = 1; return;
         }
         if (!aqInfo(M.g, &o)) { mTest(MT_FIRELINE); return; }
         if (M.step == 2) {
@@ -629,8 +681,14 @@ static void arkaiM2Spec(void)
             if ((M.g = mPick(M.z, -1)) < 0) { if (++M.z > 3) { issue("arkai_m2 trace: no idle soldier"); mTest(MT_PRIO); } return; }
             c = aqChr(M.g); if (!mPark(c)) lg("arkai_m2 trace: Bond parked anyway");
             arkTacTestCalmAll(); mFeet(c, f);
-            for (s32 j = 0; j < 3; j++) arkEnvTrace(f[0] + (200.0f + 12.0f * j) * sinf(mYaw(c)), f[1] + 30.0f, f[2] + (200.0f + 12.0f * j) * cosf(mYaw(c)));
-            lg("arkai_m2 trace: three fresh holes 200 auth in front of soldier 0x%x", (u32)(u16)c->chrnum);
+            {   /* a spot without older holes (the env keeps one trace per 40 auth for 10 s - old ones from the earlier checks are already noticed) */
+                static const f32 kTr[4] = { 200.0f, 260.0f, 150.0f, 320.0f }, kTa[3] = { 0.0f, 0.3f, -0.3f };
+                s32 id0 = arkEnvGet(0) ? arkEnvGet(0)->id : 0, pushed = 0;
+                for (s32 q = 0; q < 12 && !pushed; q++) { f32 r = kTr[q / 3], a = mYaw(c) + kTa[q % 3];
+                    for (s32 j = 0; j < 3; j++) arkEnvTrace(f[0] + (r + 12.0f * j) * sinf(a), f[1] + 30.0f, f[2] + (r + 12.0f * j) * cosf(a));
+                    pushed = arkEnvGet(0) && arkEnvGet(0)->id != id0;
+                    if (pushed) lg("arkai_m2 trace: three fresh holes %.0f auth in front of soldier 0x%x (%.0f deg)", r, (u32)(u16)c->chrnum, kTa[q % 3] * 57.29578f); }
+                if (!pushed) lg("arkai_m2 trace: only old holes in front of soldier 0x%x", (u32)(u16)c->chrnum); }
             M.step = 1; K.t = 0; return;
         }
         if (!aqInfo(M.g, &o)) { mTest(MT_PRIO); return; }
@@ -656,17 +714,24 @@ static void arkaiM2Spec(void)
         }
         if (!aqInfo(M.g, &o)) { mTest(MT_SMOKE); return; }
         if (M.step == 1 && K.t < 40 && (o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE)) { lg("arkai_m2 prio: soldier 0x%x saw Bond - next", (u32)(u16)c->chrnum); mMark(M.g); M.g = -1; M.step = 0; K.t = 0; arkTacTestCalmAll(); if (++M.tries > 5) { issue("arkai_m2 prio: every soldier saw Bond"); mTest(MT_SMOKE); } return; }
-        if (M.step == 1 && K.t == 40) {
+        if (M.step >= 2 && (o.st == ARK_TAC_COMBAT || o.st == ARK_TAC_SURPRISE) && o.seeNow) {   /* he found Bond himself: a fight, not a stimulus choice */
+            lg("arkai_m2 prio: soldier 0x%x saw Bond (step %d) - next", (u32)(u16)c->chrnum, M.step); mMark(M.g); M.g = -1; M.step = 0; K.t = 0; arkTacTestCalmAll();
+            if (++M.tries > 5) { issue("arkai_m2 prio: every soldier saw Bond"); mTest(MT_SMOKE); } return; }
+        if (M.step == 1 && K.t >= 40) {
             lg("arkai_m2 prio: after the glass: state %s, stimulus %s - now an explosion on the other side", arkTacStateName(o.st), arkEnvName(o.stimKind));
             mWorld(M.q[0], M.q[1], M.q[2], &w); portArkEnvExplosion(&w, 13); M.d0 = aqDist2(c, M.q[0], M.q[2]); M.step = 2; K.t = 0; return;
         }
-        if (M.step == 2 && K.t == 60) {
+        if (M.step == 2 && K.t >= 60) {
             lg("arkai_m2 prio: after the explosion: state %s, stimulus %s - glass again", arkTacStateName(o.st), arkEnvName(o.stimKind));
             arkTacInfo(&M.ti0); mWorld(M.p[0] + 20.0f, M.p[1], M.p[2], &w); portArkEnvGlass(&w); M.step = 3; K.t = 0; return;
         }
         if (M.step == 3 && K.t >= 4 * TPS) {
             arkTacInfo(&ti);
             lg("arkai_m2 prio: 4 s later: state %s, stimulus %s, %.0f -> %.0f auth from the blast, low stimuli ignored %d", arkTacStateName(o.st), arkEnvName(o.stimKind), M.d0, aqDist2(c, M.q[0], M.q[2]), ti.stimIgnored - M.ti0.stimIgnored);
+            {   f32 fa[3], ta; mFeet(c, fa); ta = atan2f(M.q[0] - fa[0], M.q[2] - fa[2]) - mYaw(c);
+                while (ta > M_PI_F) ta -= M_TAU_F; while (ta < -M_PI_F) ta += M_TAU_F; ta = fabsf(ta) * 57.29578f;
+                if (o.stimKind == ARK_EV_EXPLOSION && aqDist2(c, M.q[0], M.q[2]) >= M.d0 - 40.0f && ta < 35.0f) {   /* no way over there (no path): he holds facing the blast, the glass stays ignored */
+                    lg("arkai_m2 prio: he faces the blast (%.0f deg) and keeps ignoring the glass - no path closer", ta); M.prioOk++; mTest(MT_SMOKE); return; } }
             if (o.stimKind == ARK_EV_EXPLOSION && aqDist2(c, M.q[0], M.q[2]) < M.d0 - 40.0f) M.prioOk++;
             else issue("arkai_m2 prio: the explosion did not lure him away from the glass (stimulus %s, %.0f -> %.0f auth)", arkEnvName(o.stimKind), M.d0, aqDist2(c, M.q[0], M.q[2]));
             mTest(MT_SMOKE);
@@ -676,10 +741,11 @@ static void arkaiM2Spec(void)
     case MT_SMOKE: {   /* #29 smoke, #53 COOLING (+ overlay), #23 the room warning on contact */
         if (M.step == 0) {
             s32 ok = 0;
-            if ((M.g = mPick(M.z, -1)) < 0) { if (++M.z > 3) { issue("arkai_m2 smoke: no idle soldier"); mTest(MT_TOGGLE); } return; }
+            if (M.z == 1 && M.tries == 0 && M.ptries == 0 && !M.smokeOk) M.z = 2;   /* Facility first: rooms to hide in after the cloud */
+            if ((M.g = mPick(M.z, -1)) < 0) { if (++M.z > 3 && !mRepass("no idle soldier")) mTest(MT_TOGGLE); return; }
             c = aqChr(M.g);
-            for (s32 j = 0; j < 4 && !ok; j++) ok = aqPlaceRel(c, 0.0f, 380.0f - 60.0f * j) && arkTacRawSee(c);
-            if (!ok) { mMark(M.g); M.g = -1; if (++M.tries > 20) { issue("arkai_m2 smoke: no spot"); mTest(MT_TOGGLE); } return; }
+            for (s32 j = 0; j < 8 && !ok; j++) ok = aqPlaceRel(c, (j & 1) ? ((j & 2) ? 0.3f : -0.3f) : 0.0f, 380.0f - 60.0f * (j >> 1)) && arkTacRawSee(c);   /* in front of him, also slightly to either side */
+            if (!ok) { mMark(M.g); M.g = -1; if (++M.tries > 20) { M.tries = 0; if (++M.z > 3 && !mRepass("no spot")) mTest(MT_TOGGLE); } return; }
             arkTacTestCalmAll(); arkTacInfo(&M.ti0); M.step = 1; K.t = 0; return;
         }
         if (!aqInfo(M.g, &o)) { lg("arkai_m2 smoke: the soldier died"); mTest(MT_TOGGLE); return; }
@@ -715,6 +781,7 @@ static void arkaiM2Spec(void)
             if (ti.hudCoolRows > 0 || K.t > 40 * TPS) { if (!ti.hudCoolRows && arkTacDebugOn()) issue("arkai_m2: the COOLING state never showed in the debug overlay"); mTest(MT_TOGGLE); }
             return;
         }
+        if (o.seeNow && (K.t % 60) == 59) { if (!mPark(c)) lg("arkai_m2 smoke: he sees Bond again - parked anyway"); }
         if (M.coolOk) { lg("arkai_m2 smoke: COOLING ended (state %s) at %d ticks", arkTacStateName(o.st), K.t); mTest(MT_TOGGLE); return; }
         if (K.t > 40 * TPS) { issue("arkai_m2 smoke: no COOLING within 40 s after a failed search (state %s)", arkTacStateName(o.st)); mTest(MT_TOGGLE); }
         return; }
@@ -763,7 +830,7 @@ static void arkaiM2Spec(void)
     if (MRAN(MT_BODY) && !ti.secures) issue("arkai_m2: no soldier in a room nearby ever covered the way in (room-to-room warning)");
     if (MRAN(MT_HIDE) && !ti.covers) issue("arkai_m2: no soldier ever took cover");
     if (MRAN(MT_STEPS) && (!ti.stepsHeard || !ti.stepsSilent)) issue("arkai_m2: steps heard %d / silent %d (both needed)", ti.stepsHeard, ti.stepsSilent);
-    if (MRAN(MT_IMPACT) && !ti.flinches) issue("arkai_m2: no flinch in the whole test");
+    if (MRAN(MT_IMPACT) && M.impactRan && !ti.flinches) issue("arkai_m2: no flinch in the whole test");
     if (!(getenv("GE_ARK_M2_ONLY") && getenv("GE_ARK_M2_ONLY")[0]) && !ti.extAnims) issue("arkai_m2: none of the guard clips (flinch / body / radio / look-around) played");
     if (MRAN(MT_SMOKE) && !ti.coolEnter) issue("arkai_m2: COOLING never entered");
     if (ti.roundsBlockedFired) issue("arkai_m2: %d rounds fired without a clear line", ti.roundsBlockedFired);

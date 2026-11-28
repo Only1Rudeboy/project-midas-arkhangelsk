@@ -126,6 +126,7 @@ s32  arkTacTestFireLine(struct ChrRecord *c, s32 *sight);
 void arkTacTestWeapon(s32 item);
 s32  arkTacTestHold(struct ChrRecord *c, f32 x, f32 z);    /* tests: stop the patrol walk, stand facing the point */
 void arkTacTestQuiet(s32 on);                            /* tests: no alarm waves while one soldier's own reaction is checked */
+s32  arkTacFloorSee(struct ChrRecord *c);   /* tests: the floor-tile line only (oracle) */
 s32  arkTacSeeWhy(struct ChrRecord *c, f32 *offDeg, f32 *rangeAuth);   /* tests: 0 = sees, 1 invisible, 2 cone, 3 range, 4 fog, 5 line, 6 smoke */                         /* tests: the weapon Bond is seen with (-1 = the one in hand) */
 s32  arkTacTestCalmAll(void);                            /* tests: every soldier of the layer back to IDLE (between checks) */   /* tests: 1 = a free line of fire (glass / grates block it) */
 #endif

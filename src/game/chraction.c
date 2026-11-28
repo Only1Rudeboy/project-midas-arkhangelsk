@@ -6861,6 +6861,10 @@ s32 sub_GAME_7F02D630(ChrRecord *self, GUNHAND hand, coord3d *arg2)
 /**
  * Address 0x7F02D734.
 */
+#ifndef TARGET_N64
+extern s32 portArkTacFireDbg(ChrRecord *c);
+extern int printf(const char *, ...);
+#endif
 void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
 {
 #ifndef TARGET_N64
@@ -6930,6 +6934,9 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
 
         sp44 = phi_v1 & 1;
 
+#ifndef TARGET_N64
+        if (portArkTacFireDbg(self)) printf("ark: firedbg chr 0x%x: fire call hand %d aimflag %d seen %d ago firecount %d rate %d act %d\n", (u32)(u16)self->chrnum, hand, sp44, g_GlobalTimer - self->seen_bond_time, self->firecount[hand], bondwalkItemGetAutomaticFiringRate(prop_selfchr->act_attack.attack_item), self->actiontype);
+#endif
         if (
             (sp44 == 0)
             || (self->seen_bond_time >= (g_GlobalTimer - CHRLV_SEEN_RECENT_CHECK))
@@ -6964,7 +6971,7 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
             if (sp268 != 0)
             {   /* GM-27: the tactical layer holds this round (burst pause, reload, duck, startle, no clear line) */
                 extern s32 portArkTacHoldFire(ChrRecord *c, s32 hand);
-                if (portArkTacHoldFire(self, hand)) { sp268 = 0; sp264 = 0; }
+                if (portArkTacHoldFire(self, hand)) { sp268 = 0; sp264 = 0; if (portArkTacFireDbg(self)) printf("ark: firedbg chr 0x%x: round held by the layer\n", (u32)(u16)self->chrnum); }
             }
 #endif
             if (sp268 != 0)
@@ -7003,6 +7010,7 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                 extern s32 portCav15GunLine(ChrRecord *self, coord3d *muzzle, s32 stock);
                 s32 port_gunstock = stanTestLineUnobstructed(&self_stan, self_prop->pos.x, self_prop->pos.f[2], sp240.f[0], sp240.f[2], CDTYPE_DOORS, sp240.f[1] - self->ground, sp240.f[1] - self->ground, 0.0f, 1.0f) != 0;
                 s32 port_gunok = portCav15GunLine(self, &sp240, port_gunstock);
+                if (portArkTacFireDbg(self)) printf("ark: firedbg chr 0x%x: gun line stock %d ok %d stan %p\n", (u32)(u16)self->chrnum, port_gunstock, port_gunok, (void *)self_stan);
                 if (port_gunok && !port_gunstock)
                 {
                     self_stan = self_prop->stan;   /* the stock walk stopped at the floor edge: his own tile */

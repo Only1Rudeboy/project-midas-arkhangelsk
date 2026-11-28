@@ -806,6 +806,11 @@ static void nanGuard(const char *where)
     bad |= !(g_CurrentPlayer->speedforwards == g_CurrentPlayer->speedforwards) || !(g_CurrentPlayer->speedsideways == g_CurrentPlayer->speedsideways) ? 128 : 0;
     bad |= !(g_CurrentPlayer->field_70 == g_CurrentPlayer->field_70) ? 256 : 0;
     bad |= nanf3(g_CurrentPlayer->previous_collision_info.pos.f) ? 512 : 0;
+    /* GM-27 M2: the lean / sway offsets are integrated every frame and feed Bond's xz move offset (bondview2.c) - one
+     * NaN there stayed for good: every restore below was undone by the next move and Bond was pinned for the rest of
+     * the level (seen after a placement burst in the arkai_m2 check). Same for the floor height / its lag. */
+    bad |= !(g_CurrentPlayer->swaytarget == g_CurrentPlayer->swaytarget) || !(g_CurrentPlayer->swayoffset0 == g_CurrentPlayer->swayoffset0) || !(g_CurrentPlayer->swayoffset2 == g_CurrentPlayer->swayoffset2) ? 1024 : 0;
+    bad |= !(g_CurrentPlayer->stanHeight == g_CurrentPlayer->stanHeight) || !(g_CurrentPlayer->field_6C == g_CurrentPlayer->field_6C) ? 2048 : 0;
     if (!bad) {
         if (bp->stan) { s_good.ok = 1; s_good.pos[0] = bp->pos.x; s_good.pos[1] = bp->pos.y; s_good.pos[2] = bp->pos.z; s_good.feet = g_CurrentPlayer->field_70; s_good.stan = bp->stan; }
         return;
@@ -833,6 +838,9 @@ static void nanGuard(const char *where)
         g_CurrentPlayer->field_7C = 0.0f;
         g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
         g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f;
+        g_CurrentPlayer->swaytarget = g_CurrentPlayer->swayoffset0 = g_CurrentPlayer->swayoffset2 = 0.0f;
+        g_CurrentPlayer->stanHeight = s_good.feet; g_CurrentPlayer->field_6C = s_good.feet / 0.17000002f;
+        g_CurrentPlayer->vertical_bounce_adjust = 0.0f;
         (void)sc;
     }
 }

@@ -1,3 +1,4 @@
+#include <stdlib.h>
 /* GM-27: the tactical combat layer of ARK_AI_COMBAT (Arkhangelsk) - see port_ark_ai_tac.h. Runtime only.
  * Units: auth (world / get_room_data_float2()); a chr's prop y is his pelvis (feet + 22), Bond's prop y is his eye,
  * g_CurrentPlayer->field_70 his feet. Ticks are 60 Hz fields (g_GlobalTimer). */
@@ -134,7 +135,7 @@ typedef struct {
     s32 lastT, stT, actT, lookT, perT, lostT, blockedT, sinceConfirm, lkT;
     f32 aware, supp, lkx, lky, lkz, sx, sy, sz, gx, gz; s32 hasLk, seeNow, blockKind, goalOn;
     s32 burstN, burstMax, magN, magMax, pauseT, lastRoundT;
-    s32 stepCd, duckCd, spreadCd;
+    s32 stepCd, duckCd, spreadCd, ownAtkT, backT, comFireT;
     s32 arghs, nearFlagLast;
     struct patrol_path *path;
     s32 surpriseLen;
@@ -316,17 +317,21 @@ static s32 lineToBond(ChrRecord *c, s32 mode)
 {
     if (mode != 1) {
         s32 r = portCav15Line3D(c, g_CurrentPlayer->prop, mode == 2 ? 2 : 1);
-        if (r == 0) {   /* body contact: a guard who walks into Bond knows he is there (the eye line can start inside Bond's collision) */
+        if (r == 1) { G.st.line3d[1]++; return 1; }
+        {   /* body contact (t962u point-blank ghosting): within TOUCH_R on his level he sees / hits Bond whatever the eye line
+             * says - at 10-20 auth the 3D ray starts in the wall / door frame he brushes or inside Bond's own collision
+             * (C15_BG / NOTREACHED), or is untraceable and the floor-tile fallback misses (before: only r == 0 was rescued) */
             f32 ax, ay, az, bx, by, bz;
             authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
-            if (sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az)) < TOUCH_R && fabsf(by - (ay - 22.0f)) < 50.0f) r = 1;
+            if (sqrtf((bx - ax) * (bx - ax) + (bz - az) * (bz - az)) < TOUCH_R && fabsf(by - (ay - 22.0f)) < 50.0f) { G.st.line3d[1]++; return 1; }
         }
-        if (r >= 0) { G.st.line3d[r]++; return r; }
+        if (r == 0) { G.st.line3d[0]++; return 0; }
         G.st.line3d[2]++;
     }
     return lineToBondH(c, mode, 1.0f);
 }
 /* a body (another chr) on the line from his eyes to Bond's - the line of fire is not free because of a comrade */
+static ChrRecord *s_lineMate; static f32 s_lineMateK, s_lineMateL;
 static s32 comradeOnLine(ChrRecord *c)
 {
     f32 ax, ay, az, bx, by, bz, dx, dy, dz, l, s = sc();
@@ -344,7 +349,7 @@ static s32 comradeOnLine(ChrRecord *c)
         k = px * dx + py * dy + pz * dz;
         if (k < 10.0f || k > l - 10.0f) continue;
         qx = px - dx * k; qy = (py - dy * k) * 0.5f; qz = pz - dz * k;   /* a body is tall: vertical misses count half */
-        if (qx * qx + qy * qy + qz * qz < 22.0f * 22.0f) return 1;
+        if (qx * qx + qy * qy + qz * qz < 22.0f * 22.0f) { s_lineMate = o; s_lineMateK = k; s_lineMateL = l; return 1; }
     }
     return 0;
 }
@@ -615,7 +620,11 @@ static void perceive(ChrRecord *c, Tac *t, s32 dt)
         if (pa) G.st.partialCover++;
         if ((d < CONFIRM_NEAR && off < SIDE_DEG) || (d < 110.0f && off < FOCUS_DEG + 15.0f && t->st != ARK_TAC_IDLE)) t->aware = 1.0f;   /* right in front of him (t962u) */
         else t->aware += ((f32)dt / 60.0f) / T;
-        if (pe && t->aware > PERIPH_CAP) { t->aware = PERIPH_CAP; G.st.periphCapped++; }   /* he has to turn and look first */
+        if (pe && t->aware >= PERIPH_CAP) {   /* he has to turn and look first */
+            t->aware = PERIPH_CAP; G.st.periphCapped++;
+            if (!calm(t) && !reacting(c) && c->actiontype != ACT_ANIM && c->actiontype != ACT_SIDESTEP && c->actiontype != ACT_JUMPOUT)
+                turnToward(c, bx, bz, TURN_SUSP * dt);   /* alerted (hit, in cover, searching): he really turns to the movement at the edge of his view - before, a kneeling / cover pose only turned to the guessed spot and he stayed at 60-90 deg (dam hide: 201 ticks unseen) */
+        }
         if (t->st == ARK_TAC_SUSP) { t->sx = bx; t->sy = by; t->sz = bz; }
         if (t->aware >= 1.0f) { confirm(c, t, 1, "saw Bond"); return; }
         if (calm(t) && t->aware >= SUSP_AT) enterSusp(c, t, bx, by, bz, pe ? "something at the edge of his view" : "a glimpse");
@@ -656,18 +665,34 @@ static void startDuck(ChrRecord *c, Tac *t)
     t->supp *= 0.7f;
     say(c, ARK_CALL_FIRE);
 }
+static s32 backOff(ChrRecord *c, Tac *t);
+s32 portArkTacFireDbg(ChrRecord *c);
 static void startSidestep(ChrRecord *c, Tac *t)
 {
     f32 ax, ay, az, bx, by, bz, px, pz, l;
     s32 okL, okR;
     authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
     px = -(bz - az); pz = bx - ax; l = sqrtf(px * px + pz * pz);
-    t->stepCd = STEP_CD;
+    t->stepCd = t->blockKind == 2 ? STEP_CD / 3 : STEP_CD;   /* a comrade in the line: keep moving until the line is free */
     if (l < 1e-3f) return;
     px /= l; pz /= l;
     okL = arkAiCanStep(c, ax + px * 25.0f, az + pz * 25.0f);
     okR = arkAiCanStep(c, ax - px * 25.0f, az - pz * 25.0f);
-    if (!okL && !okR) return;
+    if (!okL && !okR) {   /* no room for the side-step clip (a corridor wall / crates beside him): walk aside, or back off */
+        s32 k;
+        for (k = 0; k < 4; k++) {
+            f32 m = k < 2 ? 45.0f : 25.0f, sx = (k & 1) ? -1.0f : 1.0f, tx = ax + px * m * sx, tz = az + pz * m * sx;
+            if (arkAiCanStep(c, tx, tz) && plotTo(c, tx, ay - 22.0f, tz, SPEED_RUN)) {
+                t->act = ARK_TACT_SPREAD; t->actT = 0; t->gx = tx; t->gz = tz; t->goalOn = 1;
+                t->sidesteps++; G.st.sidesteps++;
+                printf(TAC ": chr 0x%x line of fire blocked (%s), no room for a side step - walks %.0f auth aside\n", (u32)(u16)c->chrnum, t->blockKind == 2 ? "a comrade" : "cover", m);
+                return;
+            }
+        }
+        if (t->blockKind == 2 && backOff(c, t)) return;
+        printf(TAC ": chr 0x%x line of fire blocked (%s) - no room to step aside\n", (u32)(u16)c->chrnum, t->blockKind == 2 ? "a comrade" : "cover");
+        return;
+    }
     t->act = ARK_TACT_SIDESTEP; t->actT = 0;
     chrlvSideStepAnimationRelated(c, (okL && (!okR || (randomGetNext() & 1))) ? GUNLEFT : GUNRIGHT);
     t->sidesteps++; G.st.sidesteps++;
@@ -705,6 +730,26 @@ static void trySpread(ChrRecord *c, Tac *t, s32 me)
         say(c, cr > 0.0f ? ARK_CALL_FLANKL : ARK_CALL_FLANKR);
         return;
     }
+}
+/* too close to Bond to start an attack: back off along Bond -> him (the spread walk, ends facing Bond) */
+static s32 backOff(ChrRecord *c, Tac *t)
+{
+    f32 ax, ay, az, bx, by, bz, dx, dz, l, tx, tz;
+    s32 k;
+    authOf(c, &ax, &ay, &az); bondFeet(&bx, &by, &bz);
+    dx = ax - bx; dz = az - bz; l = sqrtf(dx * dx + dz * dz);
+    if (l < 1.0f) { dx = sinf(getsubroty(c->model) + PI_F); dz = cosf(getsubroty(c->model) + PI_F); l = 1.0f; }
+    dx /= l; dz /= l;
+    if (t->backT > 0) return 0;   /* backed off a moment ago and still at arm's length (a wall / rail behind him): fire from here */
+    for (k = 0; k < 5; k++) {   /* straight back, then 40 and 80 degrees to either side */
+        f32 a = k == 0 ? 0.0f : (k == 1 ? 0.7f : (k == 2 ? -0.7f : (k == 3 ? 1.4f : -1.4f))), rx = dx * cosf(a) - dz * sinf(a), rz = dx * sinf(a) + dz * cosf(a);
+        tx = bx + rx * 85.0f; tz = bz + rz * 85.0f;
+        if (!arkAiCanStep(c, tx, tz) || !plotTo(c, tx, ay - 22.0f, tz, SPEED_RUN)) continue;
+        t->act = ARK_TACT_SPREAD; t->actT = 0; t->gx = tx; t->gz = tz; t->goalOn = 1; t->spreadCd = 60; t->backT = 240;
+        printf(TAC ": chr 0x%x is at arm's length (%.0f auth) - backs off to fire\n", (u32)(u16)c->chrnum, l);
+        return 1;
+    }
+    return 0;
 }
 static void endAct(ChrRecord *c, Tac *t)
 {
@@ -1047,10 +1092,15 @@ static void sense(ChrRecord *c, Tac *t, s32 dt)
         a = lineToBond(c, 0);
         if (a && smokeToBond(c)) { a = 0; sm = 1; t->smokeT = g_GlobalTimer; G.st.smokeLost++; }
         f = a ? lineToBond(c, 2) : 0;
-        if (a) noteSeen(t); else t->seeNow = 0;
+        if (a) { noteSeen(t); c->seen_bond_time = g_GlobalTimer; } else t->seeNow = 0;   /* the stock attack only fires at a target "seen recently" (chraction.c) - its own floor/2D check missed Bond over heights and at point blank: our 3D sight feeds it */
         t->sightClear = a; t->fireClear = f;
         if (!a) t->blockKind = 1;
-        else if (comradeOnLine(c)) { t->blockKind = 2; t->fireClear = 0; }   /* a comrade in the way: fan out */
+        else if (comradeOnLine(c)) {   /* a comrade in the way: fan out */
+            if (t->blockKind != 2 && s_lineMate)
+                printf(TAC ": chr 0x%x: comrade chr 0x%x on the line (action %d, %.0f of %.0f auth along it, dead %d)\n", (u32)(u16)c->chrnum, (u32)(u16)s_lineMate->chrnum,
+                       s_lineMate->actiontype, s_lineMateK, s_lineMateL, chrIsDead(s_lineMate) ? 1 : 0);
+            t->blockKind = 2; t->fireClear = 0;
+        }
         else if (!f) {   /* he sees Bond, the round would not get there: glass / a grate */
             if (t->blockKind != 3) say(c, ARK_CALL_BEHINDGLASS);
             t->blockKind = 3;
@@ -1072,6 +1122,7 @@ s32 portArkTacSkip(ChrRecord *c)
     if (!t || dying(c)) return 0;
     if (t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SURPRISE || t->st == ARK_TAC_SEARCH || t->st == ARK_TAC_SECURE) return 1;
     if (t->st == ARK_TAC_COMBAT && t->act != ARK_TACT_NONE) return 1;
+    if (t->st == ARK_TAC_COMBAT && t->ownAtkT > 0 && t->seeNow) return 1;
     return 0;
 }
 /* a clip of the layer's still running: wait (1), or it ended (0, back to standing) */
@@ -1096,6 +1147,9 @@ void portArkTacTick(ChrRecord *c)
     t->lastT = now;
     t->stT += dt; t->perT += dt; t->sinceConfirm += dt;
     if (t->stepCd > 0) t->stepCd -= dt;
+    if (t->ownAtkT > 0 && (t->ownAtkT -= dt) < 0) t->ownAtkT = 0;
+    if (t->backT > 0 && (t->backT -= dt) < 0) t->backT = 0;
+    if (t->st != ARK_TAC_COMBAT) t->ownAtkT = 0;
     if (t->duckCd > 0) t->duckCd -= dt;
     if (t->spreadCd > 0) t->spreadCd -= dt;
     if (t->pauseT > 0) t->pauseT -= dt;
@@ -1127,7 +1181,12 @@ void portArkTacTick(ChrRecord *c)
     case ARK_TAC_COOL:
         if (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL || near) {
             /* the stock script went for Bond anyway (shot at / an alarm list): in the fight only with Bond in view */
-            if (lineToBond(c, 0)) confirm(c, t, 0, "stock attack");
+            f32 bx, by, bz; s32 edge; bondFeet(&bx, &by, &bz);
+            edge = fabsf(offAngle(c, bx, bz)) * DEG > SIDE_DEG && distBond(c) >= CONFIRM_NEAR && !hitNow;
+            if (lineToBond(c, 0) && !edge) confirm(c, t, 0, "stock attack");
+            else if (lineToBond(c, 0)) {   /* Bond only at the edge of his view: the stock script's alarm does not skip the turn (M2 #25) */
+                chrStopFiring(c); stand(c); enterSusp(c, t, bx, by, bz, "stock alarm, Bond at the edge of his view - turns first");
+            }
             else { chrStopFiring(c); stand(c); if (t->hasLk) searchAt(c, t, t->lkx, t->lky, t->lkz, ARK_CALL_MOVE, "stock alarm, no sight"); else shotFrom(c, t); }
             break;
         }
@@ -1176,16 +1235,27 @@ void portArkTacTick(ChrRecord *c)
     }
     case ARK_TAC_COMBAT:
         if (!t->seeNow) t->lostT += dt;
+        if (portArkTacFireDbg(c) && (now / 15) != ((now - dt) / 15))
+            printf(TAC ": dbg chr 0x%x %.0f auth: action %d see %d block %d fire %d act %d own %d hidden 0x%x seen %d ago pause %d mag %d/%d\n", (u32)(u16)c->chrnum, distBond(c), c->actiontype,
+                   t->seeNow, t->blockKind, t->fireClear, t->act, t->ownAtkT, (u32)c->hidden, now - c->seen_bond_time, t->pauseT, t->magN, t->magMax);
         t->blockedT = (t->blockKind && t->blockKind != 3 && t->lostT < LOST_SEARCH) ? t->blockedT + dt : 0;
         /* Bond in view with a free line but the stock script is not shooting (still walking a route / standing, or a tactical move): engage */
+        if (t->seeNow && !t->blockKind && t->act == ARK_TACT_NONE && moving(c) && c->actiontype != ACT_ATTACKWALK && !reacting(c) && distBond(c) < 90.0f) {
+            /* t962u: still walking his route to the noise with Bond in clear view close ahead - stop short and fight from there (not walk into him) */
+            printf(TAC ": chr 0x%x stops %.0f auth short of Bond - fights from here\n", (u32)(u16)c->chrnum, distBond(c));
+            chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->ownAtkT = 90; t->engageT = 0;
+            break;
+        }
         if (t->seeNow && !t->blockKind && !reacting(c) && c->actiontype != ACT_ATTACK && c->actiontype != ACT_ATTACKWALK && c->actiontype != ACT_ATTACKROLL &&
             c->actiontype != ACT_ANIM && c->actiontype != ACT_SIDESTEP && c->actiontype != ACT_JUMPOUT) {
-            if ((t->engageT += dt) > 40) {
+            if ((t->engageT += dt) > (distBond(c) < 120.0f ? 12 : 40)) {   /* close: no long wait */
                 t->engageT = 0;
+                if (distBond(c) < 50.0f && backOff(c, t)) break;   /* walked right into Bond (a noise at his spot): no stock attack starts at arm's length - a step back, then fire */
                 printf(TAC ": chr 0x%x sees Bond and is not shooting (action %d) - engages\n", (u32)(u16)c->chrnum, c->actiontype);
                 chrStopFiring(c); actor_aim_at_actor(c, TARGET_BOND, 0); t->act = ARK_TACT_NONE;
+                t->ownAtkT = 90;   /* the stock script kept walking him to the heard spot (into Bond, no round): it rests while he fights */
             }
-        } else t->engageT = 0;
+        } else if (!t->seeNow || c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK || c->actiontype == ACT_ATTACKROLL) t->engageT = 0;   /* a comrade / cover flickering across the line no longer restarts the count (he stood beside Bond without a round) */
         if (t->act != ARK_TACT_NONE) { tickAct(c, t, dt); break; }
         if (reacting(c) || c->actiontype == ACT_ANIM) break;
         if (t->reloadPending) startReload(c, t);
@@ -1292,6 +1362,13 @@ s32 portArkTacHeard(ChrRecord *c, f32 noise, f32 distW, f32 radiusW)
     if (calm(t) || t->st == ARK_TAC_SUSP || t->st == ARK_TAC_SECURE) stim(c, t, ARK_EV_QUIET, bx, by, bz, playerSilenced() ? "a silenced shot" : "a distant shot");
     return 1;
 }
+/* GE_ARK_TACDBG=1: fire diagnostics for layer chrs within 90 auth of Bond (dev only) */
+s32 portArkTacFireDbg(ChrRecord *c)
+{
+    static s32 on = -1;
+    if (on < 0) { const char *e = getenv("GE_ARK_TACDBG"); on = e && e[0] == '1'; }
+    return on && tacOf(c) && distBond(c) < 260.0f;
+}
 s32 portArkTacHoldFire(ChrRecord *c, s32 hand)
 {
     Tac *t = tacOf(c);
@@ -1329,13 +1406,16 @@ void portArkTacRound(ChrRecord *c, s32 hand, s32 fired)
             if (j == me || !(u = tacAt(j)) || u->st == ARK_TAC_COMBAT || u->st == ARK_TAC_SURPRISE || dying(o)) continue;
             authOf(o, &ox, &oy, &oz);
             if (fabsf(oy - ay) > 200.0f || (ox - ax) * (ox - ax) + (oz - az) * (oz - az) > COMRADE_FIRE_R * COMRADE_FIRE_R) continue;
+            if (u->comFireT && now - u->comFireT < 120) continue;   /* one comrade-gunfire cue per ~2 s: every burst re-planned his route and reset the search (he stood still) */
             {   /* where the comrade is shooting at (he sees the direction, not the man): Bond, roughly */
                 f32 bx, by, bz, j = distBond(o) * 0.25f;
                 if (j > 150.0f) j = 150.0f;
                 bondFeet(&bx, &by, &bz);
                 bx += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
                 bz += ((f32)(randomGetNext() % 2001) / 1000.0f - 1.0f) * j;
-                stim(o, u, ARK_EV_LOUD, bx, by, bz, "a comrade's gunfire");
+                if ((u->st == ARK_TAC_SEARCH || u->st == ARK_TAC_SUSP) && u->hasLk &&
+                    (bx - u->lkx) * (bx - u->lkx) + (bz - u->lkz) * (bz - u->lkz) < 300.0f * 300.0f) continue;   /* already moving up to that area: keep the route (only a clearly new spot replaces it) */
+                if (stim(o, u, ARK_EV_LOUD, bx, by, bz, "a comrade's gunfire")) u->comFireT = now;
             }
         }
     }
@@ -1592,6 +1672,8 @@ s32 arkTacTestHold(ChrRecord *c, f32 x, f32 z)
 void arkTacTestQuiet(s32 on) { s_testQuiet = on; }
 /* tests: why seeT says no - 0 = he sees, 1 = Bond invisible flag, 2 = out of the cone, 3 = beyond his vision range, 4 = fog,
  * 5 = no line, 6 = smoke */
+/* test oracle: the stock-style floor-tile line (eyes height, objs/doors) without the 3D ray */
+s32 arkTacFloorSee(ChrRecord *c) { return c && c->prop && haveBond() ? lineToBondH(c, 0, 1.0f) : -1; }
 s32 arkTacSeeWhy(ChrRecord *c, f32 *offDeg, f32 *rangeAuth)
 {
     f32 bx, by, bz, d, off, range2, fog2, dw2, s = sc();

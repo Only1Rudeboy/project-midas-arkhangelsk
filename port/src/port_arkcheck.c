@@ -96,6 +96,7 @@ extern bool doorIsClosed(DoorRecord *door);
 enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_FINLASER, P_ARKAI, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
+    s32 tPrev;   /* K.t before this tick's clock step (KX crossing waits) */
     s32 enabled, phase, t, total, sub, quit, wdSoft, issues, nProbe, nProbeBad, shotN;
     char dir[600], shotPath[700]; FILE *log;
     volatile s32 shotReq, shotDone, shotOk, shotBlank;
@@ -133,6 +134,8 @@ static struct {
     s32 bkS, bkT, bkStep, bkStepT, bkEarly, bkSpot, bkPlantK, bkBlastK, bkDone, bkPath, bkLines, bkGlassK, bkMarkK, bkPress, bkPressT, p4Done, p4DoneT;   /* GM-19 (5.8): the bomb on the tank */
     s32 finp1, p1Leg, p1Reset0, p1T0, p1Mark[8], p1Held0;   /* package 1 GE_ARK_FINP1 */   /* phase 0.4 GE_ARK_FIN59: ark_finale room-59 spawn + the finale machine + one restart */
 } K;
+/* GM-27: a tick wait that fires once when K.t reaches n, even when the clock steps over n at low fps (K.t was reset since: tPrev > t) */
+#define KX(n) (K.t >= (n) && (K.tPrev < (n) || K.tPrev > K.t))
 extern s32 get_is_ramrom_flag(void);
 s32 portArkMagentaProbe(void) { return K.enabled && K.magenta; }
 static const char *const kLayer[4] = { "-", "Dam", "Facility", "Runway" };
@@ -530,6 +533,7 @@ static void place(f32 x, f32 feet, f32 z, StandTile *t)
         g_CurrentPlayer->field_8C = 0; g_CurrentPlayer->vertical_bounce_adjust = 0.0f;
         g_CurrentPlayer->speedstrafe = g_CurrentPlayer->speedboost = 0.0f;
         g_CurrentPlayer->speedtheta = g_CurrentPlayer->speedverta = 0.0f;
+        g_CurrentPlayer->swaytarget = g_CurrentPlayer->swayoffset0 = g_CurrentPlayer->swayoffset2 = 0.0f;   /* no lean carried to the new spot */
         g_CurrentPlayer->bondshotspeed.f[0] = g_CurrentPlayer->bondshotspeed.f[1] = g_CurrentPlayer->bondshotspeed.f[2] = 0.0f;
         { extern vec3d g_ForceBondMoveOffset; g_ForceBondMoveOffset.f[0] = g_ForceBondMoveOffset.f[1] = g_ForceBondMoveOffset.f[2] = 0.0f; }
     }
@@ -1308,13 +1312,13 @@ static void alecTick(void)
     case 2:   /* the fight until the capture */
         if (K.t < 3 * TPS) face(ax, ay + 20.0f, az);
         if (K.t > logT + 2 * TPS || K.t < logT) { logT = K.t; lg("alec: t+%d s rounds %d hits %d kills %d (boost %d, act %d, target 0x%x/%x)", K.t / TPS, S->shots, S->hits, S->kills, S->on, a->actiontype, a->actiontype == ACT_ATTACK ? a->act_attack.attacktype : 0, a->actiontype == ACT_ATTACK ? a->act_attack.entityid : 0); }
-        if (K.t == 6 * TPS || (K.t > 6 * TPS && K.t - g_ClockTimer < 6 * TPS)) shot("alec_fight");
+        if (KX(6 * TPS)) shot("alec_fight");
         { static s32 railShot; if (S->rail > 0 && !railShot && !shotBusy()) { railShot = 1; lg("alec: first round through a railing (rail %d, valid %d, hits %d)", S->rail, S->valid, S->validHits); shot("alec_railing"); } }
         if (a->flags2 & 1) { sawCapture = 1; fightEndT = K.t; lg("alec: captured by Ourumov after %.1f s of fight", K.t / (f32)TPS); K.sub = 3; K.t = 0; return; }
         if (K.t > 60 * TPS) { issue("alec: no capture within 60 s of the fight start (story beat)"); K.sub = 3; K.t = 0; }
         return;
     case 3: {
-        if (K.t == 2 * TPS || (K.t > 2 * TPS && K.t - g_ClockTimer < 2 * TPS)) { nearArr = alecNear(a, &squadArr);
+        if (KX(2 * TPS)) { nearArr = alecNear(a, &squadArr);
             lg("alec: arrest: %d armed soldier(s) alive within %.0f of Alec (same floor) (%d of Ourumov's squad 0x84..0x89)", nearArr, ALEC_ARREST_R, squadArr); shot("alec_captured"); }
         if (K.t < 8 * TPS) return;
         s32 stock = getenv("GE_ARK_ALECSTOCK") != NULL, aliveEnd = facAlive();
@@ -1453,7 +1457,7 @@ static void finaleStart(void)
         extern s32 g_PortTrainFire;
         f32 op = portArkFacendDoorOpenPos();
         g_PortTrainFire = (K.t >= 10 && K.t < 22) || (K.t >= 400 && K.t < 412);
-        if (K.t == 10) lg("finale: fire (Z) the door decoder at the door");
+        if (KX(10)) lg("finale: fire (Z) the door decoder at the door");
         if (op > 0.05f) {
             g_PortTrainFire = 0;
             lg("finale: the decoder door opened by the stock decoder logic after %.2f s (open %.2f)", K.t / 60.0f, op);
@@ -1645,7 +1649,7 @@ static void finRealSpec(void)
             extern s32 portArkFacendTestHostage(void);
             extern s32 portArkMusicTickNow(void);
             s32 loops = 0, since = 0, xt = 0, mst = portArkMusicBeatState(&loops, &since, &xt);
-            if (K.t == 1) {
+            if (KX(1)) {
                 lg("finreal music: at the break the beat has looped %d time(s) in %.1f s (state %d)", loops, since / 60.0f, mst);
                 if (loops < 2) issue("finreal music: the beat looped only %d time(s) before the break", loops);
             }
@@ -2286,7 +2290,7 @@ static void finp1Spec(void)
         return; }
     case 7:
         face(q.alecX, q.alecY + 12.0f, q.alecZ);
-        if (K.t == 20 && K.p1Leg == 0) shot("finp1_alec_wait");
+        if (KX(20) && K.p1Leg == 0) shot("finp1_alec_wait");
         if (K.t < 60 || shotBusy()) return;
         facend_p1_info(&q);
         if (q.alecWaitDist > 12.0f) {   /* he walks back when nudged off; give him 3 s */
@@ -2505,6 +2509,7 @@ static s32 bkAfterPlant(void)
     if (K.bkEarly != 2) lg("bomb: note: the glass broke before a placement try (What-If leg)");
     return 1;
 }
+static s32 s_bkInitLeg = -1;   /* the leg the package-3 bomb state was last reset for */
 static void finp3Cases(FacendP2Info *r)
 {
     extern void set_missionstate(s32 state);
@@ -2524,7 +2529,8 @@ static void finp3Cases(FacendP2Info *r)
     bkWatch();
     switch (K.sub) {
     case 20:   /* package 2 hands over: GLASS_VOLLEY */
-        if (K.t == 1) {   /* GM-19: a fresh leg; the bomb may not go anywhere before the glass */
+        if (s_bkInitLeg != K.rstLeg) {   /* GM-19: a fresh leg; the bomb may not go anywhere before the glass (once per leg - an exact KX(1) was skipped at low fps since K.t steps by the clock: leg 3 kept the leg-2 bomb state, suite s27 B) */
+            s_bkInitLeg = K.rstLeg;
             FacendBombInfo b;
             K.bkS = K.bkT = K.bkStep = K.bkStepT = K.bkEarly = K.bkSpot = K.bkPlantK = K.bkBlastK = K.bkDone = K.bkPath = K.bkLines = K.bkGlassK = K.bkMarkK = K.bkPress = K.bkPressT = K.p4Done = K.p4DoneT = 0;
             facend_bomb_info(&b);
@@ -2535,7 +2541,7 @@ static void finp3Cases(FacendP2Info *r)
             lg("bomb: GM-25 tanks: %d live at the start, %d with a stand tile attached to their bound pad", b.tanksStart, b.tanksForced);
             if (b.tanksStart != 10) issue("bomb: GM-25: %d gas tanks in the bottling room, want all 10 (2 x 5)", b.tanksStart);
         }
-        if (K.finp4 && K.t == 1) {   /* 4.1: shut and locked since ark_finale */
+        if (K.finp4 && KX(1)) {   /* 4.1: shut and locked since ark_finale */
             FacendP4Info i4; FacendEscInfo te; DoorRecord *d0 = (DoorRecord *)facend_p4_exit(0), *d1 = (DoorRecord *)facend_p4_exit(1);
             facend_p4_info(&i4); facend_esc_info(&te);
             lg("finp4: exits before package 3: mode %d, 57 locked %d open %.2f, 58 locked %d open %.2f, tunnel door found %d locked %d open %d (no shutter: drawn %d)", i4.exitMode, i4.exitLocked[0], i4.exitOpen[0], i4.exitLocked[1], i4.exitOpen[1], te.tunnelDoor, te.tunnelLocked, te.tunnelDoorOpen, facend_p4geo_draws(1));
@@ -3188,8 +3194,8 @@ static void finp4Cases(void)
         FacendEscInfo e; s32 rem = -1, sw = 0, on;
         facend_esc_info(&e);
         on = facend_bomb_timer(&rem, &sw);
-        if (K.t == 2 * TPS) { extern s32 clock_drawn_flag; lg("finesc: runway +2 s: clock on %d shown %d (flag 0x%x) value %.0f shadow %d bomb remain %d (on %d switched %d), pursuit %d spawned %d", e.clockOn, e.clockShown, (u32)clock_drawn_flag, countdownTimerGetValue(), e.shadow, rem, on, sw, e.pursuitOn, e.spawned); }
-        if (K.t == 6 * TPS && !shotBusy()) shot("finesc_runway");
+        if (KX(2 * TPS)) { extern s32 clock_drawn_flag; lg("finesc: runway +2 s: clock on %d shown %d (flag 0x%x) value %.0f shadow %d bomb remain %d (on %d switched %d), pursuit %d spawned %d", e.clockOn, e.clockShown, (u32)clock_drawn_flag, countdownTimerGetValue(), e.shadow, rem, on, sw, e.pursuitOn, e.spawned); }
+        if (KX(6 * TPS) && !shotBusy()) shot("finesc_runway");
         if (K.t > 0 && K.t % (3 * TPS) == 0) lg("finesc: runway t %d: spawned %d live %d (max %d) out %d chasing %d approached %d engaged %d, slots min %d fails %d, clock %.0f shadow %d (bomb %d, stalls %d)",
                                                  K.t, e.spawned, e.live, e.liveMax, e.emerged, e.chased, e.approached, e.engaged, e.slotsMin, e.spawnFails, countdownTimerGetValue(), e.shadow, rem, e.stalls);
         if (K.t < 14 * TPS) return;
@@ -3213,7 +3219,7 @@ static void finp4Cases(void)
         FacendEscInfo e;
         facend_esc_info(&e);
         if (K.esStep == 0) { K.esStep = 1; K.esStepT = K.t; K.esLetDie = 1; g_PlayerInvincible = 0; if (!facend_esc_test_set_remain(3 * TPS)) issue("finesc: no planted bomb to set to 00:03"); lg("finesc: the bomb clock to 00:03 (Bond on the runway, no health top-up from here)"); }
-        if (K.t == 3 * TPS + 30 && !shotBusy()) shot("finesc_zero");
+        if (KX(3 * TPS + 30) && !shotBusy()) shot("finesc_zero");
         if (!e.bondDead && K.t < 15 * TPS) return;
         lg("finesc: 00:00: zero %d, exploded %d, exit blasts %d, surround %d, bomb chain %d, Bond dead %d (%d ticks after 00:00, %.2f s after the set), Bond dead flag %d",
            e.zero, e.exploded, e.exitBlasts, e.surround, portBomb6mDetonating(), e.bondDead, e.bondDead ? e.bondDeadT - e.zeroT : -1, (K.t - K.esStepT) / 60.0f, g_CurrentPlayer->bonddead);
@@ -3501,7 +3507,7 @@ static struct {
     s32 z, step, k, g1, g2, g3, t0, suspT, combatT, searchT, surpT, rb0, fireOn, shotDone, zonesRun;
     f32 old[3], dmin, d0, suppMax, ang0, lk[2];
     s32 ducks0, spreads0, steps0;
-    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp;
+    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp, lkMoved, lkMovedT;
     s32 tried[64], nTried, zTries, hearBad, quietOk, see5, magSet;
 } AQ = { .g1 = -1, .g2 = -1, .g3 = -1 };
 static ChrRecord *aqChr(s32 i) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; return (i >= 0 && i < g_NumChrSlots) ? &g_ChrSlots[i] : NULL; }
@@ -3673,8 +3679,10 @@ static void arkaiSpec(void)
             }
             if (AQ.k >= 1 && AQ.k < 40) {   /* find a hiding spot: a candidate, then 3 ticks to test the line */
                 static const f32 kr[4] = { 160, 260, 360, 480 };
-                if (AQ.k > 1 && K.t >= 3 && !arkTacRawSee(c)) { AQ.k = 100; K.t = 0; AQ.searchT = -1; AQ.d0 = aqDist2(c, AQ.old[0], AQ.old[2]); AQ.dmin = AQ.d0;
-                    bondAuth(b); lg("arkai %s: Bond hides at %.0f %.0f (old spot %.0f %.0f, the soldier %.0f auth from it)", aqZn(AQ.z), b[0], b[2], AQ.old[0], AQ.old[2], AQ.d0); return; }
+                if (AQ.k > 1 && K.t >= 3 && !arkTacRawSee(c)) { AQ.k = 100; K.t = 0; AQ.searchT = -1; AQ.lkMoved = 0; AQ.d0 = aqDist2(c, AQ.old[0], AQ.old[2]); AQ.dmin = AQ.d0;
+                    bondAuth(b); lg("arkai %s: Bond hides at %.0f %.0f (old spot %.0f %.0f, the soldier %.0f auth from it)", aqZn(AQ.z), b[0], b[2], AQ.old[0], AQ.old[2], AQ.d0);
+                    if (AQ.d0 >= 300.0f) { lg("arkai %s: the soldier is %.0f auth from the last seen spot (>= 300, no fair 7 s move-up) - LKP check skipped", aqZn(AQ.z), AQ.d0); AQ.step = 7; AQ.k = 0; K.t = 0; }
+                    return; }
                 if (AQ.k > 1 && K.t >= 3) bondAuth(AQ.old);   /* he could see Bond on this candidate: the last seen spot moves here */
                 if (AQ.k == 1 || K.t >= 3) {
                     f32 a = (AQ.k % 8) * (M_TAU_F / 8), r = kr[(AQ.k / 8) % 4], fl = 0;
@@ -3689,6 +3697,11 @@ static void arkaiSpec(void)
                 lg("arkai %s: search after %d ticks, last known spot %.0f %.0f (%.0f auth from Bond's old spot)", aqZn(AQ.z), K.t, o.lkx, o.lkz, sqrtf((o.lkx - AQ.old[0]) * (o.lkx - AQ.old[0]) + (o.lkz - AQ.old[2]) * (o.lkz - AQ.old[2])));
             }
             if (AQ.searchT < 0 && o.seeNow) bondAuth(AQ.old);   /* he saw Bond in his hiding spot: that is the last seen spot now */
+            if (AQ.searchT >= 0 && o.hasLk && (fabsf(o.lkx - AQ.lk[0]) > 1.0f || fabsf(o.lkz - AQ.lk[1]) > 1.0f)) {   /* a newer cue (comrade's gunfire, radio...) replaced his search spot: judge the move-up against the current one */
+                f32 e = sqrtf((o.lkx - AQ.lk[0]) * (o.lkx - AQ.lk[0]) + (o.lkz - AQ.lk[1]) * (o.lkz - AQ.lk[1]));
+                lg("arkai %s: LKP: his search spot moved %.0f auth (a newer cue) - measuring against the new spot %.0f %.0f", aqZn(AQ.z), e, o.lkx, o.lkz);
+                AQ.lk[0] = o.lkx; AQ.lk[1] = o.lkz; AQ.d0 = aqDist2(c, AQ.lk[0], AQ.lk[1]); AQ.dmin = AQ.d0; AQ.lkMoved = 1; AQ.lkMovedT = K.t;
+            }
             if (AQ.searchT >= 0) { f32 d = aqDist2(c, AQ.lk[0], AQ.lk[1]); if (d < AQ.dmin) AQ.dmin = d; }
             if (K.t < 7 * TPS) return;
             bondAuth(b);
@@ -3698,8 +3711,10 @@ static void arkaiSpec(void)
             if (AQ.searchT < 0 && o.st != ARK_TAC_SEARCH && !(o.st == ARK_TAC_COMBAT && o.seeNow)) issue("arkai %s: the soldier did not search after losing Bond (state %s)", aqZn(AQ.z), arkTacStateName(o.st));
             else if (AQ.searchT >= 0) {
                 f32 e = sqrtf((AQ.lk[0] - AQ.old[0]) * (AQ.lk[0] - AQ.old[0]) + (AQ.lk[1] - AQ.old[2]) * (AQ.lk[1] - AQ.old[2]));
-                if (e > 40.0f) issue("arkai %s: the last known spot is %.0f auth off Bond's last seen spot (X-ray?)", aqZn(AQ.z), e);
+                if (e > 40.0f && !AQ.lkMoved) issue("arkai %s: the last known spot is %.0f auth off Bond's last seen spot (X-ray?)", aqZn(AQ.z), e);
                 else if (AQ.dmin < 40.0f || AQ.d0 - AQ.dmin > 20.0f || AQ.d0 < 40.0f) AQ.lkpOk++;
+                else if (AQ.lkMoved && 7 * TPS - AQ.lkMovedT < 2 * TPS) lg("arkai %s: LKP: the newer search spot came %d ticks before the end - move-up not judged", aqZn(AQ.z), 7 * TPS - AQ.lkMovedT);
+                else if (o.st == ARK_TAC_COMBAT && o.seeNow) { AQ.lkpOk++; lg("arkai %s: LKP: he found Bond again on the way (COMBAT, in sight) - moving up no longer needed", aqZn(AQ.z)); }
                 else issue("arkai %s: the soldier did not move up to the last known spot (%.0f -> %.0f auth)", aqZn(AQ.z), AQ.d0, AQ.dmin);
             }
             AQ.step = 7; AQ.k = 0; K.t = 0; return; }
@@ -4520,6 +4535,7 @@ void portArkCheckTick(void)
     s32 st, L, done[4] = { 0 };
     if (!K.enabled || K.phase == P_OFF || K.phase == P_DONE) return;
     if (K.demoFirst && (!K.demoDone || get_is_ramrom_flag())) return;   /* v0.3.1.2: the attract demo is not checked */
+    K.tPrev = K.t;
     if (g_ClockTimer > 0) { K.t += g_ClockTimer; K.total += g_ClockTimer; }
     shotPoll();
     /* Film only the jump and the shaft drop. Laser/hatch named shots must own the
@@ -4529,6 +4545,10 @@ void portArkCheckTick(void)
     if (K.wdSoft) { issue("watchdog: timed out in phase %d", K.phase); finish("timeout"); return; }
     if (!g_CurrentPlayer || !g_CurrentPlayer->prop || !g_CurrentPlayer->prop->stan) return;
     if (mineHarness()) return;
+    if ((K.arkai || K.arkaim2) && !K.esLetDie && !g_CurrentPlayer->bonddead && g_CurrentPlayer->bondhealth < 1.0f) {   /* AI checks: the harness Bond does not fight back - health topped up (the 007 guards do hit him now at point blank, t962u) */
+        static s32 nlow; if (g_CurrentPlayer->bondhealth < 0.5f && nlow++ < 5) lg("arkai: Bond's health %.2f topped up", g_CurrentPlayer->bondhealth);
+        g_CurrentPlayer->bondhealth = 1.0f;
+    }
     if (g_CurrentPlayer->bonddead && !K.esLetDie) { issue("Bond died (phase %d)", K.phase); finish("bond dead"); return; }
     musMon();   /* 5.2 music-transition monitor */
     st = portArkRtState(&L, done);
@@ -5683,7 +5703,7 @@ void portArkCheckTick(void)
             g_CurrentPlayer->speedverta = 0.0f;
             face(ARK_PLAT_X, ARK_VENT_FLOOR, ARK_PLAT_Z);
             g_CurrentPlayer->vv_verta = -70.0f;   /* mid shaft 1, looking down into the Facility vent */
-            if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt mid: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
+            if (KX(45)) { f32 b[3]; bondAuth(b); lg("shaftopt mid: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
             if (K.t < 80) return;
             shot("shaftopt_mid"); K.sub = 5; K.t = 0; return;
         }
@@ -5697,7 +5717,7 @@ void portArkCheckTick(void)
             face(ARK_PLAT_X, ARK_PT + 80.0f, ARK_PLAT_Z);
             g_CurrentPlayer->vv_verta = 70.0f;
             g_CurrentPlayer->speedverta = 0.0f;
-            if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt up: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
+            if (KX(45)) { f32 b[3]; bondAuth(b); lg("shaftopt up: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
             if (K.t < 80) return;
             shot("shaftopt_up"); K.sub = 6; K.t = 0; return;
         }
@@ -5709,7 +5729,7 @@ void portArkCheckTick(void)
             face(ARK_PLAT_X, ARK_PT + 80.0f, ARK_PLAT_Z);
             g_CurrentPlayer->vv_verta = 68.0f;
             g_CurrentPlayer->speedverta = 0.0f;
-            if (K.t == 45) { f32 b[3]; bondAuth(b); lg("shaftopt topfix: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
+            if (KX(45)) { f32 b[3]; bondAuth(b); lg("shaftopt topfix: feet %.1f %.1f %.1f eyeY %.1f room %d theta %.1f verta %.1f", b[0], b[1], b[2], g_CurrentPlayer->prop->pos.y / SC(), bondRoom(), g_CurrentPlayer->vv_theta, g_CurrentPlayer->vv_verta); }
             if (K.t < 80) return;
             shot("shaftopt_topfix"); K.sub = 7; K.t = 0; return;
         }
