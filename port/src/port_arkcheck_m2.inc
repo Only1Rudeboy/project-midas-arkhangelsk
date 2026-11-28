@@ -417,7 +417,17 @@ static void arkaiM2Spec(void)
             return;
         }
         a = aqChr(M.g); bb = aqChr(M.g2);
-        if (M.step == 1) { if (K.t < 30) return; arkTacTestKill(a); M.step = 2; K.t = 0; return; }
+        if (M.step == 1) {
+            f32 wd = 0, wo = 0; s32 wdead, walr;
+            if (K.t < 30) return;
+            arkTacTestBodyWhy(bb, a, &wd, &wo, &wdead, &walr);
+            if (!aqInfo(M.g2, &o) || o.st != ARK_TAC_IDLE || wo > 60.0f || wd > 450.0f || fabsf(wd) < 20.0f) {   /* the stock script turned him / walked the victim off / something alerted him: not the case we set up */
+                lg("arkai_m2 body: setup drifted before the kill (witness %s, victim %.0f auth away, %.0f deg off his facing) - next pair", aqInfo(M.g2, &o) ? arkTacStateName(o.st) : "gone", wd, wo);
+                if (!mRetry("body: setup drifted", 10)) mTest(MT_GLASS);
+                return;
+            }
+            arkTacTestKill(a); M.step = 2; K.t = 0; return;
+        }
         if (!aqInfo(M.g2, &o)) { lg("arkai_m2 body: the witness died"); mTest(MT_GLASS); return; }
         if (o.bodies > 0) {
             arkTacInfo(&ti);
@@ -426,7 +436,8 @@ static void arkaiM2Spec(void)
             if (K.t < 90) return;   /* watch the cover / warning a moment */
             M.bodyOk++; mTest(MT_GLASS); return;
         }
-        if (K.t > 8 * TPS) { lg("arkai_m2 body: soldier 0x%x did not notice the body (state %s)", (u32)(u16)bb->chrnum, arkTacStateName(o.st)); if (!mRetry("body: never noticed", 5)) { issue("arkai_m2 body: no soldier ever noticed a body in front of him"); mTest(MT_GLASS); } }
+        if (K.t > 8 * TPS) { f32 wd = 0, wo = 0; s32 wdead = 0, walr = 0, why = arkTacTestBodyWhy(bb, a, &wd, &wo, &wdead, &walr);
+            lg("arkai_m2 body: soldier 0x%x did not notice the body (state %s) - why %d (dead %d, found before %d, %.0f auth, %.0f deg off him)", (u32)(u16)bb->chrnum, arkTacStateName(o.st), why, wdead, walr, wd, wo); if (!mRetry("body: never noticed", 5)) { issue("arkai_m2 body: no soldier ever noticed a body in front of him"); mTest(MT_GLASS); } }
         return; }
 
     case MT_GLASS: {   /* #18: a pane / a camera shot nearby (the stock engine hooks) */

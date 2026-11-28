@@ -32,7 +32,7 @@ s32 arkTacM4On(void)
 #define M4_NADE_CD      1200
 #define M4_CHAT_CD      2400
 static struct {
-    s32 leader[4], leaderNum[4], hadLeader[4], chaosT[4], flankT[4], backupT[4], alarmT[4], nadeT[4], lastT, chatT, frame;
+    s32 leader[4], leaderNum[4], hadLeader[4], chaosT[4], flankT[4], backupT[4], alarmT[4], nadeT[4], relayT[4], lastT, chatT, frame;
     f32 bsx, bsz; s32 bStillT;
     struct { s16 num; u8 st; s32 t; f32 gx, gz; } sci[TSLOTS];
 } G4;
@@ -106,6 +106,7 @@ static void m4Frame(void)
         if (G4.backupT[z] > 0) G4.backupT[z] -= dt;
         if (G4.alarmT[z] > 0) G4.alarmT[z] -= dt;
         if (G4.nadeT[z] > 0) G4.nadeT[z] -= dt;
+        if (G4.relayT[z] > 0) G4.relayT[z] -= dt;
     }
     if (haveBond()) {   /* Bond standing still (a grenade on a dug-in Bond) */
         bondFeet(&bx, &by, &bz);
@@ -525,16 +526,18 @@ static void m4TickMove(ChrRecord *c, Tac *t, s32 dt)
 static void m4TestCooldowns(void)
 {
     s32 z;
-    for (z = 0; z < (s32)(sizeof(G4.alarmT) / sizeof(G4.alarmT[0])); z++) { G4.alarmT[z] = 0; G4.backupT[z] = 0; G4.flankT[z] = 0; G4.nadeT[z] = 0; }
+    for (z = 0; z < (s32)(sizeof(G4.alarmT) / sizeof(G4.alarmT[0])); z++) { G4.alarmT[z] = 0; G4.backupT[z] = 0; G4.flankT[z] = 0; G4.nadeT[z] = 0; G4.relayT[z] = 0; }
 }
 /* ---- #39 the relay search ---- */
 static void m4Relay(ChrRecord *c, Tac *t)
 {
     s32 j, me = slotOf(c), best = -1, k; f32 bd = 1000.0f, ax, ay, az, base, v;
-    if (s_testQuiet || t->relayGen >= 2 || !t->hasLk) return;
+    s32 zn = m4Zone(c);
+    if (s_testQuiet || t->relayGen >= 2 || !t->hasLk || !zn) return;
+    if (t->relayGen == 0 && G4.relayT[zn] > 0) return;   /* one new hand-on chain per zone per 25 s: a big hunt must still end in COOLING */
     for (j = 0; j < g_NumChrSlots && j < TSLOTS; j++) {
         Tac *u = tacAt(j); ChrRecord *o = &g_ChrSlots[j]; f32 ox, oy, oz, d;
-        if (j == me || !u || !calm(u) || u->relayGen) continue;
+        if (j == me || !u || u->st != ARK_TAC_IDLE || u->relayGen) continue;   /* a guard who already cools down is left alone */
         authOf(o, &ox, &oy, &oz);
         if (fabsf(oy - 22.0f - t->lky) > 200.0f) continue;
         d = sqrtf((ox - t->lkx) * (ox - t->lkx) + (oz - t->lkz) * (oz - t->lkz));
@@ -551,6 +554,7 @@ static void m4Relay(ChrRecord *c, Tac *t)
         u->relayGen = t->relayGen + 1; u->pursued = 1; u->lkvx = u->lkvz = 0.0f;
         u->stimKind = ARK_EV_RADIO; u->stimPrio = arkEnvPrio(ARK_EV_RADIO);
         searchAt(&g_ChrSlots[best], u, x, fy / sc(), z, -1, "relay search");
+        if (t->relayGen == 0) G4.relayT[zn] = 1500;
         G.st.relays++; say(c, ARK_CALL_RELAY);
         printf(TAC ": chr 0x%x found nothing - chr 0x%x takes the next area (%.0f auth on, relay %d)\n", (u32)(u16)c->chrnum, (u32)(u16)g_ChrSlots[best].chrnum, r, u->relayGen);
         return;

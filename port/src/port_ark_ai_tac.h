@@ -143,6 +143,7 @@ const char *arkTacCallText(s32 k);
 s32  arkTacRawSee(struct ChrRecord *c);   /* the layer's own sight line (no cone / range), tests */
 void arkTacTestMagLeft(struct ChrRecord *c, s32 left);   /* tests: rounds left in his magazine (a reload comes sooner) */
 s32  arkTacTestKill(struct ChrRecord *c);
+s32  arkTacTestBodyWhy(struct ChrRecord *c, struct ChrRecord *o, f32 *d, f32 *off, s32 *dead, s32 *already);   /* tests: 0 he would find the body, else why not (1 alive 2 found before 3 height 4 range 5 angle 6 no sight) */
 s32  arkTacTestHit(struct ChrRecord *c);                 /* tests: a silenced player round in his chest (no shot noise) */                /* tests: a silenced player-attributed kill (no noise) */
 f32  arkTacSeeTime(struct ChrRecord *c, s32 *periph, s32 *posture, s32 *partial);   /* tests: T (s) to confirm now, 0 = no sight */
 s32  arkTacTestFireLine(struct ChrRecord *c, s32 *sight);

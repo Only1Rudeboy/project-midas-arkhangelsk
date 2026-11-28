@@ -827,6 +827,7 @@ static void tickAct(ChrRecord *c, Tac *t, s32 dt)
         break;
     case ARK_TACT_SPREAD:
         if (distTo(c, t->gx, t->gz) < 8.0f || t->actT > 100 || (!moving(c) && t->actT > 10)) {
+            if (t->backT > 0) printf(TAC ": dbg chr 0x%x step back ends after %d ticks: %.0f auth from his goal, %.0f auth from Bond, moving %d, action %d\n", (u32)(u16)c->chrnum, t->actT, distTo(c, t->gx, t->gz), distBond(c), moving(c), c->actiontype);
             stand(c);
             bondFeet(&bx, &by, &bz);
             turnToward(c, bx, bz, PI_F);
@@ -1125,6 +1126,23 @@ static void envScan(ChrRecord *c, Tac *t)
         if (bestTrace) be->trace = 1;
         if (be->kind == ARK_EV_TRACE || be->kind == ARK_EV_DOOR) be->noticed = 1;
     }
+}
+/* tests: why a witness does not see a body (0 = he would see it; else a reason code) + the numbers */
+s32 arkTacTestBodyWhy(ChrRecord *c, ChrRecord *o, f32 *d, f32 *off, s32 *dead, s32 *already)
+{
+    f32 ax, ay, az, ox, oy, oz;
+    if (!c || !o || !c->prop || !o->prop) return -1;
+    authOf(c, &ax, &ay, &az); authOf(o, &ox, &oy, &oz);
+    *d = sqrtf((ox - ax) * (ox - ax) + (oz - az) * (oz - az)); *off = fabsf(offAngle(c, ox, oz)) * DEG;
+    *dead = chrIsDead(o) || o->actiontype == ACT_DEAD || o->actiontype == ACT_DIE;
+    *already = o->chrnum >= 0 && g_NumChrSlots > 0 && (o - g_ChrSlots) >= 0 && (o - g_ChrSlots) < TSLOTS && G.bodyNum[o - g_ChrSlots] == o->chrnum + 1;
+    if (!*dead) return 1;
+    if (*already) return 2;
+    if (fabsf(oy - ay) > 150.0f) return 3;
+    if (*d > BODY_RANGE) return 4;
+    if (*off > 75.0f) return 5;
+    if (!seePoint(c, ox, oy, oz) && !seePoint(c, ox, oy + 20.0f, oz)) return 6;
+    return 0;
 }
 /* M2 #4: a body in view (each body is found once) */
 static void bodyScan(ChrRecord *c, Tac *t)
