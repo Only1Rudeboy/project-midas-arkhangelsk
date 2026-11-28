@@ -501,6 +501,7 @@ static void arkaiM2Spec(void)
                 arkTacTestWeapon(-1);
                 lg("arkai_m2 see: soldier 0x%x, Bond %.0f auth in front - detection T standing %.2f s, half crouch %.2f, squatting %.2f; rocket launcher %.2f, pistol %.2f, unarmed %.2f",
                    (u32)(u16)c->chrnum, mDistB(c), tS, tH, tC, tRk, tPk, tUn);
+                if (tS > 0 && tS == tC && tS == tH && g_CurrentPlayer->autocrouchpos < CROUCH_STAND) { lg("arkai_m2 see: Bond stands under a low ceiling (auto crouch %d forces his stance) - next spot", (s32)g_CurrentPlayer->autocrouchpos); mRetry("see: low ceiling", 30); return; }   /* the stance is not ours to set there */
                 if (tS > 0 && tC >= 1.8f * tS && tH > tS) M.crouchOk++; else issue("arkai_m2 see: crouching does not delay detection (stand %.2f, half %.2f, squat %.2f)", tS, tH, tC);
                 if (tRk > 0 && tRk < tPk && tPk < tUn) M.weaponOk++; else issue("arkai_m2 see: a heavy weapon is not noticed faster (rocket %.2f, pistol %.2f, unarmed %.2f)", tRk, tPk, tUn); }
             M.step = 1; M.k = 0; K.t = 0; return;

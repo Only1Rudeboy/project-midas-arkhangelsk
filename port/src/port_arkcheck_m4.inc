@@ -135,15 +135,16 @@ static void arkaiM4Spec(void)
             c2 = aqChr(R4.g2);
             if (!qPlaceView(c, 220.0f, 450.0f, 0.0f)) { if (K.t > 40) rNext("no spot in his view"); return; }
             bondAuth(b); arkTacTestHold(c, b[0], b[2]); arkTacTestHold(c2, b[0], b[2]); arkTacTestForceCombat(c); arkTacTestForceCombat(c2);
-            R4.t0 = ti; R4.c0 = o.m4Moves; R4.c1 = o2.m4Moves; R4.p[0] = b[0]; R4.p[2] = b[2];
+            R4.t0 = ti; R4.c0 = o.m4Moves; R4.c1 = o2.m4Moves; R4.p[0] = b[0]; R4.p[2] = b[2]; R4.c2 = 0;
             R4.step = 3; K.t = 0; return;
         }
         bondAuth(b); face(b[0], b[1], b[2]);
         {   s32 fl = (o.m4Moves > R4.c0 && o.m4Last == ARK_M4_FLANK) ? 1 : (o2.m4Moves > R4.c1 && o2.m4Last == ARK_M4_FLANK) ? 2 : 0;
             if (fl) {
                 ChrRecord *f = fl == 1 ? c : c2, *s = fl == 1 ? c2 : c; ArkTacChrInfo *of = fl == 1 ? &o : &o2;
+                if (!R4.c2) { R4.c2 = 1; R4.a0 = rBear(s, b[0], b[2]); }   /* the supporter's bearing when the order came: he may side-step later */
                 if (of->act == ARK_TACT_M4MOVE && K.t < 10 * TPS) return;   /* on his way */
-                {   f32 a = rBear(f, b[0], b[2]) - rBear(s, b[0], b[2]);
+                {   f32 a = rBear(f, b[0], b[2]) - R4.a0;
                     while (a > M_PI_F) a -= M_TAU_F;
                     while (a < -M_PI_F) a += M_TAU_F;
                     a = fabsf(a) * 57.29578f;

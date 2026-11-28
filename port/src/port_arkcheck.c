@@ -3511,7 +3511,7 @@ static struct {
     s32 z, step, k, g1, g2, g3, t0, suspT, combatT, searchT, surpT, rb0, fireOn, shotDone, zonesRun;
     f32 old[3], dmin, d0, suppMax, ang0, lk[2];
     s32 ducks0, spreads0, steps0;
-    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp, lkMoved, lkMovedT, lkCoverT;
+    s32 behindBad, orderOk, orderBad, suppOk, lkpOk, surpOk, spreadOk, nSurp, lkMoved, lkMovedT, lkCoverT, marks0;
     s32 tried[64], nTried, zTries, hearBad, quietOk, see5, magSet;
 } AQ = { .g1 = -1, .g2 = -1, .g3 = -1 };
 static ChrRecord *aqChr(s32 i) { extern ChrRecord *g_ChrSlots; extern s32 g_NumChrSlots; return (i >= 0 && i < g_NumChrSlots) ? &g_ChrSlots[i] : NULL; }
@@ -3679,6 +3679,7 @@ static void arkaiSpec(void)
             c = aqChr(AQ.g1);
             if (!aqInfo(AQ.g1, &o)) { lg("arkai %s: the soldier is gone - LKP check skipped", aqZn(AQ.z)); AQ.step = 7; AQ.k = 0; K.t = 0; return; }
             if (AQ.k == 0) {
+                AQ.marks0 = o.marksRecv;   /* marks received while he fights; later ones are a spotter's report */
                 if (o.st != ARK_TAC_COMBAT) { if (K.t > 5 * TPS) { lg("arkai %s: soldier not in combat (%s) - LKP check skipped", aqZn(AQ.z), arkTacStateName(o.st)); AQ.step = 7; K.t = 0; } return; }
                 bondAuth(AQ.old); AQ.k = 1; K.t = 0; AQ.rb0 = o.roundsBlocked;
             }
@@ -3700,6 +3701,10 @@ static void arkaiSpec(void)
             }
             if (o.st == ARK_TAC_SEARCH && AQ.searchT < 0) {
                 AQ.searchT = K.t; AQ.lk[0] = o.lkx; AQ.lk[1] = o.lkz;
+                if (o.marksRecv > AQ.marks0) {   /* GM-27 M4 #42: a comrade who really saw Bond marked his spot - the search spot is the spotter's sight, not X-ray; judged against it */
+                    AQ.lkMoved = 1; AQ.lkMovedT = K.t; AQ.d0 = aqDist2(c, AQ.lk[0], AQ.lk[1]); AQ.dmin = AQ.d0;
+                    lg("arkai %s: LKP: a spotter marked Bond's spot (comrade sight) - judged against the marked spot %.0f %.0f", aqZn(AQ.z), o.lkx, o.lkz);
+                }
                 lg("arkai %s: search after %d ticks, last known spot %.0f %.0f (%.0f auth from Bond's old spot)", aqZn(AQ.z), K.t, o.lkx, o.lkz, sqrtf((o.lkx - AQ.old[0]) * (o.lkx - AQ.old[0]) + (o.lkz - AQ.old[2]) * (o.lkz - AQ.old[2])));
             }
             if (AQ.searchT < 0 && o.seeNow) bondAuth(AQ.old);   /* he saw Bond in his hiding spot: that is the last seen spot now */
