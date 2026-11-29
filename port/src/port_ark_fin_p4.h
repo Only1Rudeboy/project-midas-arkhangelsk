@@ -40,7 +40,7 @@ struct DoorRecord;
 #define P4_SURRENDER_BEAT          40         /* GM-25: gun down, then the walk */
 #define FACEND_P4_RAIL_SURRENDER   5          /* GM-28 (t997u): live men on the railing at once -> Alec gives up */
 #define FACEND_P4_AMMO_OUT         (60 * 60)  /* GM-28 (t999u): 60 s after the blast Alec is out of ammo -> he gives up */
-#define FACEND_P4_UNARMED_GRACE    300        /* GM-28 (t1016u): from the hostage moment Bond has 5 s to go unarmed, else Alec is shot */
+#define FACEND_P4_UNARMED_GRACE    300        /* GM-28 (t1016u) 5 s weapon window - REMOVED (Rudi t1020u), the rule never switches on */
 #define FACEND_P4_GLASS_TO_BLAST   (20 * 60)  /* GM-28 (t1016u): the decoder door blows 20 s after the glass breaks (not the bomb) */
 #define FACEND_P4_STORM_AFTER_BLAST 20        /* GM-28 (t1016u): ticks blast -> Ourumov runs down (with the storm) */
 #define FACEND_P4_OURU_DOWN_WAIT   (25 * 60)  /* GM-28 (t1016u): Ourumov not down in the hall this long after the storm start: Alec gives up anyway */
@@ -124,7 +124,7 @@ s32 facend_p4_storm_in_transit(struct ChrRecord *c);   /* GM-28 #12: a storm man
 s32 facend_p4_surrendered(void);                                /* GM-28: 1 once Alec has given up */
 s32 facend_p4_route_down(f32 legs[][2], s32 max, s32 toFloor);   /* room 61 -> through the blown frame (-> the stairs down) */
 s32 facend_fire_gate(void);              /* GM-28 #9: 1 = nobody may fire at Bond (seal .. the conveyor button) */
-s32 facend_p4_unarmed_rule(void);       /* GM-28 (t1000u): 1 = Bond must be unarmed now (surrender .. DONE) */
+s32 facend_p4_unarmed_rule(void);       /* GM-28 (t1000u): REMOVED (Rudi t1020u) - always 0 */
 s32 facend_p4_test_rogue(void);          /* GM-28 #10 test: a storm soldier fires at Bond against the gate */
 s32 facend_p4_squad_behave(void);                                /* SQB_*: what the squad does now */                                    /* hall soldiers firing at Bond right now */
 #endif

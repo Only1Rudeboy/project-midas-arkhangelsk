@@ -395,7 +395,7 @@ void portArkCheckInit(int argc, char **argv)
     {   const char *e1 = getenv("GE_ARK_P4NOSUR"), *e2 = getenv("GE_ARK_P4ARMED");
         K.p4NoSur = e1 && e1[0] == '1'; K.p4Armed = e2 && e2[0] == '1';
         if (K.p4NoSur) lg("GM-28 test mode P4NOSUR (t1017u): Bond kills landed jumpers - every kill of his gets a replacement from the glass room too");
-        if (K.p4Armed) lg("GM-28 test mode P4ARMED: Bond keeps his weapon after the surrender - Alec is shot, mission failed"); }
+        if (K.p4Armed) lg("GM-28 test mode P4ARMED: Bond keeps his weapon drawn through the hostage scene - no weapon rule (t1020u), the original scene plays to DONE"); }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
         if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the tunnel door locked from ark_finale (real use/B checks; the conveyor mouth open, no shutter), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
     {   const char *sd = getenv("GE_ARK_FINDEC");
@@ -2484,19 +2484,18 @@ static void gm28Tests(void)
     gm28Line(9, "nobody shoots Bond before the button (but the nervous soldier)", i.entered || facend_phase() >= FACEND_PHASE_SEAL_AND_SPRINT, i.voidRunMax <= 1 && !i.volley, "no round reached Bond: %d attempt(s) voided before the rogue test by %d soldier(s), most in a row %d (1 = locked at his first), volley %d", pre, i.voidChrs, i.voidRunMax, i.volley);
     gm28Line(10, "a rogue shooter is shot by Ourumov", K.gm28Rogue > 0 && (i.rogueSaw || i.gateVoided - pre > 0), i.exDone >= 1, "voids %d, executions %d", i.gateVoided - pre, i.exDone);
     gm28Line(12, "railing guns half on Alec, half on Bond (t997u Q2)", i.splitSamples > 0, i.splitBad * 10 <= i.splitSamples, "%d samples, %d off the split (<= 10%% allowed: men dying / stepping on)", i.splitSamples, i.splitBad);
-    gm28Line(13, "Alec gives up when Ourumov is down in the hall (t1016u)", i.sur, i.surWhy == 3,
-             "why %s, %d ticks after Ourumov started down, railing %d at the surrender", i.surWhy == 3 ? "Ourumov down" : i.surWhy == 4 ? "timeout" : "old trigger", i.ouruDownT ? i.ouruDownT - i.ouruRunStartT : -1, i.surRail);
+    gm28Line(13, "no surrender: Alec fights on until Ourumov is at him (t1020u)", i.hostage, !i.sur && i.alecStormTicks > 0 && i.ouruReach,
+             "surrender %d, Alec fought %d ticks in the storm, Ourumov at Alec %d (%.1f), down in the hall at +%d", i.sur, i.alecStormTicks, i.ouruReach, i.ouruReachD, i.ouruDownT ? i.ouruDownT - i.ouruRunStartT : -1);
     gm28Line(14, "countdown only once Ourumov is at Alec", i.hostage, i.ouruReach && i.hostAfterReach && K.gm28HostLines == 0, "reached %d (%.1f), lines before %d", i.ouruReach, i.ouruReachD, K.gm28HostLines);
-    gm28Line(15, K.p4Armed ? "5 s weapon window: still armed -> Alec shot, mission failed (t1016u)" : "5 s weapon window: unarmed inside it -> the finale goes on (t1016u)", i.unarmStartT > 0,
-             K.p4Armed ? (i.armedFail && i.bondKilled && i.armedFailT - i.unarmStartT >= FACEND_P4_UNARMED_GRACE - 2 && i.armedFailT - i.unarmStartT <= FACEND_P4_UNARMED_GRACE + 20)
-                       : (!i.armedFail && i.unarmDoneT >= 0 && i.unarmDoneT < FACEND_P4_UNARMED_GRACE && (K.gm28ReArm || i.unarmTicks > 0)),
-             "window from clock %d, unarmed at +%d, armed fail %d at +%d (limit %d), Bond dead %d, unarmed ticks %d, DONE reached %d", i.unarmStartT, i.unarmDoneT, i.armedFail,
-             i.armedFail ? i.armedFailT - i.unarmStartT : -1, FACEND_P4_UNARMED_GRACE, i.bondKilled, i.unarmTicks, K.gm28ReArm);
+    gm28Line(15, K.p4Armed ? "the original hostage scene plays with Bond armed - no weapon rule, no fail (t1020u / t1021u)" : "the original hostage scene plays: countdown, Ourumov shoots Alec - no weapon rule (t1020u / t1021u)", i.hostage,
+             !i.unarmOn && !i.armedFail && i.unarmStartT <= 0 && !i.bondKilled && i.executed && i.lines >= 1,
+             "countdown lines %d, executed %d (early %d), weapon window %d, armed fail %d, Bond dead by it %d, Bond weapon now %d", i.lines, i.executed, i.execEarly, i.unarmOn || i.unarmStartT > 0, i.armedFail, i.bondKilled,
+             (s32)getCurrentPlayerWeaponId(GUNRIGHT));
     {   FacendP3Info o3; FacendBombInfo bb; f32 gate = 0.5f * TPS;
         facend_p3_info(&o3); facend_bomb_info(&bb);
         gm28Line(17, K.p4NoSur ? "the glass room keeps sending jumpers - Bond's kills too (t1016u / t1017u)" : "the glass room keeps sending jumpers on every kill (t1016u / t1017u)", o3.respawnOwed > 0,
                  o3.respawns >= 1 && o3.respawnJumped >= 1 && o3.respawns + o3.respawnDropped + o3.respawnPending == o3.respawnOwed && (!K.p4NoSur || o3.respawnByBond >= 1),
-                 "jumper deaths %d (Alec %d, Bond %d), owed %d, replacements %d (for Bond's kills %d), jumped %d, landed %d, dropped at the surrender %d, pending %d",
+                 "jumper deaths %d (Alec %d, Bond %d), owed %d, replacements %d (for Bond's kills %d), jumped %d, landed %d, dropped at the hostage %d, pending %d",
                  o3.jumperDeaths, o3.deathsAlec, o3.deathsBond, o3.respawnOwed, o3.respawns, o3.respawnByBond, o3.respawnJumped, o3.respawnLanded, o3.respawnDropped, o3.respawnPending);
         gm28Line(18, "the decoder door blows 20 s after the glass broke (+-0.5 s, t1016u)", i.blasted && o3.glassT >= 0, i.blastByGlass && fabsf((f32)(i.blastGlassDt - FACEND_P4_GLASS_TO_BLAST)) <= gate,
                  "glass at clock %d, blast %d ticks (%.2f s) after it", o3.glassT, i.blastGlassDt, i.blastGlassDt / 60.0f);
@@ -2903,18 +2902,6 @@ static void finp4Cases(void)
         if (i.stormArrived < 1) issue("finp4: no storm soldier around Alec 15 s into the hostage moment (live %d)", i.stormLive);
         else lg("finp4: %d storm soldier(s) around Alec 15 s into the hostage moment", i.stormArrived);
     }
-    /* GM-28 (t1016u): the 5 s window from the hostage moment - the unarmed legs switch 4 s in (inside the window) */
-    if (!K.p4Armed && i.unarmStartT > 0 && !K.gm28Holst && i.absT - i.unarmStartT >= 4 * TPS) {
-        K.gm28Holst = 1; K.gm28Sur = 1; K.gm28Wpn = (s32)getCurrentPlayerWeaponId(GUNRIGHT); currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_UNARMED);
-        lg("finp4: GM-28: Bond holsters his weapon %d ticks into the 5 s window (the player's switch to unarmed)", i.absT - i.unarmStartT);
-    }
-    if (K.gm28Sur && !K.gm28ReArm && !K.p4Armed && facend_phase() == FACEND_PHASE_DONE) {   /* GM-28 (t1000u): the rule ends at DONE - he draws again */
-        K.gm28ReArm = 1;
-        if (i.armedFail) issue("GM-28 TEST unarmed: Bond was unarmed, but the armed fail ran");
-        if (i.unarmTicks < 1) issue("GM-28 TEST unarmed: no unarmed ticks counted after the surrender");
-        lg("finp4: GM-28 unarmed path: DONE reached unarmed (%d unarmed ticks, armed fail %d) - Bond draws weapon %d again", i.unarmTicks, i.armedFail, K.gm28Wpn);
-        if (K.gm28Wpn > 0) currentPlayerEquipWeaponWrapper(GUNRIGHT, K.gm28Wpn);
-    }
     if (K.t > 0 && (K.t % (5 * TPS)) == 0)
         lg("finp4: t %d sub %d stage %s (%d) | blast %d expl %d door %d slab %d/%d | storm surv %d spawned %d live %d arrived %d dead %d reinf %d assist %d engaged %d | ouru 0x%x inv %d arrived %d hits %d/%d | alec hits %d/%d dead %d | hostage %d t %d lines %d exec %d early %d | music %d phase %d | exits mode %d locked %d/%d closed %d/%d open %.2f/%.2f | tunnel door locked %d open %d | room61 %d room65 %d clamps %d",
            K.t, K.sub, facend_p4_stage_name(i.stage), i.stT, i.blasted, i.explosion, i.doorOpen, i.slab, i.slabLanded, i.stormSurvivors, i.stormSpawned, i.stormLive, i.stormArrived, i.stormDead, i.reinforcements, i.stormAssist, i.stormEngaged,
@@ -2993,37 +2980,15 @@ static void finp4Cases(void)
             }
             if (K.p4WhatIf == 2 && P4X(st, 4 * TPS + 30) && i.bondRoom65 < 1) issue("finp4: What-If: Bond in room 65 not seen (room %d)", bondRoom());
         }
-        {   /* GM-28 v2 (t997u - t1000u): the railing, the surrender, Bond's weapon */
-            if (i.sur && !K.gm28Sur) {
-                K.gm28Sur = 1; K.gm28SurT = K.t;
-                lg("finp4: GM-28 surrender (%s) at storm t %.2f s, %d ticks after Ourumov started down, Bond's jumper kills %d",
-                   i.surWhy == 3 ? "Ourumov down in the hall" : i.surWhy == 4 ? "timeout" : "old trigger", K.t / 60.0f, i.absT - i.ouruRunStartT, K.gm28RailKills);
-                if (K.p4Armed) K.esLetDie = 1;
-            }
-
-            if (K.p4Armed && i.sur) {
-                if (i.armedFail && g_CurrentPlayer->bonddead) {
-                    ChrRecord *al = facend_role_chr(FACEND_ROLE_ALEC);
-                    lg("finp4: GM-28 armed path: Bond armed -> Alec shot (alive %d), Bond dead %d after %d ticks", al && facend_chr_live(al), i.bondKilled, K.t - K.gm28SurT);
-                    if (al && facend_chr_live(al) && !(al->actiontype == ACT_DIE || al->actiontype == ACT_DEAD)) issue("GM-28 TEST armed: Alec still alive after Bond kept his weapon");
-                    if (i.stage >= 4 && i.lines > 0 && !i.executed) issue("GM-28 TEST armed: the countdown ran on");
-                    K.gm28Done = 1;
-                    finish("finp4 armed: mission failed");
-                    return;
-                }
-                if (K.t - K.gm28SurT > 20 * TPS) { issue("GM-28 TEST armed: Bond armed 20 s after the surrender - no fail (armedFail %d, Bond dead %d)", i.armedFail, g_CurrentPlayer->bonddead); finish("finp4 armed"); return; }
-                K.esLetDie = 1;
-                return;
-            }
-        }
+        if (i.sur) issue("GM-28 TEST #13: Alec surrendered (removed, Rudi t1020u)");
+        if (i.unarmOn || i.armedFail) issue("GM-28 TEST #15: the weapon rule ran (removed, Rudi t1020u) - window %d, fail %d", i.unarmOn, i.armedFail);
         if (facend_phase() == FACEND_PHASE_HOSTAGE_FACILITY_X) {
             K.gm28HostLines = i.lines;
-            lg("finp4: GM-28 hostage entry: surrender %d (%s), Ourumov at Alec %d (%.1f, %d ticks after), hostage lines so far %d, split samples %d bad %d (last %d Alec / %d Bond / %d other), railing max before %d",
-               i.sur, i.surWhy == 1 ? "rail" : i.surWhy == 2 ? "ammo" : "-", i.ouruReach, i.ouruReachD, i.ouruReachT - i.surAt, i.lines, i.splitSamples, i.splitBad, i.splitA, i.splitB, i.splitO, i.railMaxPre);
-            if (!i.sur) issue("GM-28 TEST surrender: the hostage moment came without Alec's surrender");
+            lg("finp4: GM-28 hostage entry (the original scene): surrender %d, Ourumov at Alec %d (%.1f), Alec fought %d storm ticks, hostage lines so far %d, split samples %d bad %d (last %d Alec / %d Bond / %d other)",
+               i.sur, i.ouruReach, i.ouruReachD, i.alecStormTicks, i.lines, i.splitSamples, i.splitBad, i.splitA, i.splitB, i.splitO);
+            if (i.sur) issue("GM-28 TEST surrender: Alec surrendered before the hostage moment (removed, t1020u)");
             if (!i.ouruReach) issue("GM-28 TEST countdown: the hostage moment came before Ourumov reached Alec");
             if (i.lines) issue("GM-28 TEST countdown: %d countdown line(s) before Ourumov reached Alec", i.lines);
-            if (i.surWhy != 3) issue("GM-28 TEST surrender: Alec gave up by %s, want when Ourumov is down in the hall (t1016u)", i.surWhy == 4 ? "the timeout" : "an old trigger");
             lg("finp4: leg %d: HOSTAGE after %.2f s of storm: survivors %d spawned %d reinf %d live %d arrived %d dead %d assist %d engaged %d, Ourumov arrived %d, music flag %d hostage %d",
                K.p2Leg + 1, K.t / 60.0f, i.stormSurvivors, i.stormSpawned, i.reinforcements, i.stormLive, i.stormArrived, i.stormDead, i.stormAssist, i.stormEngaged, i.ouruArrived, i.music, portArkFacendHostage());
             if (i.stormSurvivors + i.stormSpawned < FACEND_P4_STORM_N) issue("finp4: only %d soldier(s) in the storm, want %d", i.stormSurvivors + i.stormSpawned, FACEND_P4_STORM_N);
@@ -3105,7 +3070,7 @@ static void finp4Cases(void)
                 /* GM-25 (Rudi t918u / t919u): Ourumov in the middle aims at Alec; Alec gives up, walks to him and kneels */
                 lg("finp4: GM-25 surrender: Ourumov %s at %.1f %.1f, Alec state %d (3 = kneeling) at hostage t %d, %.1f from Ourumov (kneel spot %.1f %.1f), assists %d, spawns before the blast %d",
                    i.ouruMid ? "in the middle" : "NOT in the middle", i.ouruX, i.ouruZ, i.surSt, i.kneelT, i.alecToOuru, i.kneelX, i.kneelZ, i.surAssist, i.spawnBeforeBlast);
-                if (!i.ouruMid && !i.sur) issue("finp4: GM-25: Ourumov's spot is not the middle in front of the line");   /* GM-28 v2: with the surrender he stands behind Alec */
+                if (0 && !i.ouruMid) issue("finp4: GM-25: Ourumov's spot is not the middle in front of the line");   /* GM-28 v2: with the surrender he stands behind Alec */
                 if (i.surSt < 3) issue("finp4: GM-25: Alec did not kneel in front of Ourumov (state %d)", i.surSt);
                 else if (i.kneelT > 900) issue("finp4: GM-25: Alec knelt only %d ticks into the countdown, want within 15 s", i.kneelT);
                 if (i.surAssist) issue("finp4: GM-25: Alec's surrender walk needed %d assist(s)", i.surAssist);

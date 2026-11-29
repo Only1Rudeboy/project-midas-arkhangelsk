@@ -1101,20 +1101,6 @@ static void splitAim(ChrRecord *c, s32 idx)
     if (a && liveChr(a) && !R.alecHitDone && facend_squad_split_alec(c, idx)) arkAiDirAim(c, TARGET_CHR, a->chrnum, 0);
     else arkAiDirAim(c, TARGET_BOND, 0, 0);
 }
-static void handsUp(ChrRecord *a)
-{
-    ModelAnimation *an = p4StockAnim(ANIM_surrendering_armed);
-    f32 end;
-    if (!a || !a->model || !an) return;
-    chrStopFiring(a);
-    modelSetAnimation(a->model, an, 0, 0.0f, 0.5f, 16.0f);
-    end = modelGetAnimEndFrame(a->model);
-    modelSetAnimation(a->model, an, 0, end * 0.45f, 0.0f, 0.0f);   /* the hands-up pose held (as port_ark_scene.c) */
-    a->chrflags &= ~CHRFLAG_02000000;
-    a->actiontype = ACT_ANIM;
-    a->act_anim.unk02c = 0; a->act_anim.holdLastFrame = 1; a->act_anim.playSfx = 0; a->act_anim.idleOnEnd = 0; a->act_anim.noTranslate = 1;
-    a->sleep = 0;
-}
 /* Ourumov's spot: behind Alec as Bond sees him, the original finale's hostage distance */
 static void ouruSpotAlec(void)
 {
@@ -1132,25 +1118,6 @@ static void ouruSpotAlec(void)
     }
     R.hx = ax + dx * kf; R.hz = az + dz * kf;
     printf(P4 ": GM-28: Ourumov's spot %.1f %.1f (no clear floor found - straight behind Alec)\n", R.hx, R.hz);
-}
-static void surrender(ChrRecord *a, s32 why, s32 rail)
-{
-    ChrRecord *o = ouruC();
-    R.sur = 1; R.surWhy = why; R.surAt = R.stT; R.surRail = rail; R.railMaxPre = R.railMax;
-    if (a) { setAi(a, kP4Sleep); a->chrflags |= CHRFLAG_INVINCIBLE; handsUp(a); }
-    hudmsgTopShow(why == 3 ? "Ourumov: Drop it, Alec!\n" : "Alec: I'm out!\n");
-    printf(P4 ": GM-28 SURRENDER (%s): %d men on the railing (most at once before %d), %d ticks after the blast - Alec's hands up\n",
-           why == 3 ? "Ourumov is down in the hall (t1016u)" : why == 4 ? "Ourumov late - timeout" : why == 1 ? ">= 5 on the railing" : "out of ammo", rail, R.railMax, R.absT - R.blastT);
-    ouruSpotAlec();
-    if (o && R.ouruIdx >= 0) {
-        P4Storm *m = &R.s[R.ouruIdx];
-        if (!m->slot) { addLeg(m, R.hx, R.hz); m->slot = 1; }
-        else { m->lx[m->nLeg - 1] = R.hx; m->lz[m->nLeg - 1] = R.hz; }
-        R.ouruArrived = 0; m->arrived = 0;
-        if (m->st == SS_HOLD) { m->st = SS_RUN; m->leg = m->nLeg - 1; m->legT = 0; m->bestD = 0; m->noProgT = 0; }
-        runTo(o, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT);   /* GM-28 t1016u: he comes running */
-        printf(P4 ": GM-28: Ourumov runs up to Alec (leg %d of %d)\n", m->leg, m->nLeg);
-    }
 }
 static ChrRecord *stormTarget(ChrRecord *a)
 {
@@ -1174,14 +1141,13 @@ static void alecStormTick(ChrRecord *a, s32 dt)
     rail = facend_squad_rail();
     if (!R.sur) {
         if (rail > R.railMax) R.railMax = rail;
-        /* GM-28 (Rudi t1016u): Alec gives up when Ourumov is down in the hall (he ran down the stairs after the blast);
-         * the old railing count (t997u) / 60 s ammo (t999u) triggers are gone */
+        /* GM-28 (Rudi t1016u): Ourumov runs down to Alec after the blast (t1020u: the surrender is gone again) */
         if (R.stormOn && R.ouruIdx >= 0 && ouruC()) {
             P4Storm *om = &R.s[R.ouruIdx];
             f32 ox, oy, oz; authOf(ouruC(), &ox, &oy, &oz);
-            if (oy < P4_HALL_FLOOR + 30.0f && om->leg >= 4) { if (!R.ouruDownT) R.ouruDownT = R.absT; surrender(a, 3, rail); return; }
+            if (oy < P4_HALL_FLOOR + 30.0f && om->leg >= 4 && !R.ouruDownT) { R.ouruDownT = R.absT; printf(P4 ": GM-28: Ourumov is down in the hall %d ticks after he started - Alec fights on until he is at him\n", R.absT - R.ouruRunStartT); }
         }
-        if (R.stormOn && R.absT - R.ouruRunStartT >= FACEND_P4_OURU_DOWN_WAIT) { surrender(a, 4, rail); return; }
+        /* GM-28 (Rudi t1020u / t1021u): no surrender - Alec fights on until Ourumov is at him, then the original hostage scene */
         R.alecStormTicks += dt;
         if (facend_p3_fight_on(a, dt)) return;
         {   ChrRecord *t = stormTarget(a);
@@ -1195,7 +1161,6 @@ static void alecStormTick(ChrRecord *a, s32 dt)
         }
         return;
     }
-    if (a->actiontype != ACT_ANIM) handsUp(a);   /* he keeps his hands up until Ourumov is there */
 }
 /* chraction.c gun-line test (via port_ark_fin_p2.c): the scripted shooters of the beat - the nervous soldier in his
  * burst, the #10 test's rogue, Ourumov's execution round - fire from the railing too */
@@ -1318,19 +1283,19 @@ void facend_p4_tick_blast(s32 dt)
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st == SS_HOLD && R.s[i].arrived && R.s[i].c && R.s[i].c->chrnum == R.s[i].num && (R.stT % 20) < dt) splitAim(R.s[i].c, i);
         splitSample(R.stT, dt);
     }
-    /* the hostage moment: only after the surrender, once Ourumov is at Alec (t997u) */
+    /* the hostage moment (Rudi t1021u: "die übliche Geiselnahme"): once Ourumov is at Alec - the original scene */
     ready = 0;
-    if (R.sur && (o = ouruC()) && a) {
+    if (R.stormOn && (o = ouruC()) && a) {
         f32 d = distTo(o, a->prop->pos.x / sc(), a->prop->pos.z / sc());
         if (R.ouruArrived && d <= kneelFront() + 8.0f) ready = 1;
-        else if (R.stT - R.surAt > FACEND_P4_OURU_REACH * TPS) {
-            printf(P4 ": GM-28: Ourumov still %.1f from Alec %d s after the surrender - set beside him\n", d, FACEND_P4_OURU_REACH);
-            placeChr(o, R.hx, P4_HALL_FLOOR, R.hz); R.ouruArrived = 1; R.stormAssist++; ready = 1;
+        else if (R.absT - R.ouruRunStartT > FACEND_P4_OURU_DOWN_WAIT) {
+            printf(P4 ": GM-28: Ourumov still %.1f from Alec %d s after the blast - set behind him\n", d, FACEND_P4_OURU_DOWN_WAIT / TPS);
+            ouruSpotAlec(); placeChr(o, R.hx, P4_HALL_FLOOR, R.hz); R.ouruArrived = 1; R.stormAssist++; ready = 1;
         }
         if (ready) {
             R.ouruReach = 1; R.ouruReachT = R.stT; R.ouruReachD = distTo(o, a->prop->pos.x / sc(), a->prop->pos.z / sc());
-            printf(P4 ": GM-28: Ourumov is at Alec (%.1f, %d ticks after the surrender) - the countdown may start\n", R.ouruReachD, R.stT - R.surAt);
-            facend_set_phase(FACEND_PHASE_HOSTAGE_FACILITY_X, "Ourumov is at the surrendered Alec");
+            printf(P4 ": GM-28: Ourumov is at Alec (%.1f, %d ticks after the blast) - the hostage scene starts\n", R.ouruReachD, R.absT - R.blastT);
+            facend_set_phase(FACEND_PHASE_HOSTAGE_FACILITY_X, "Ourumov is at Alec");
         }
     }
 }
@@ -1361,17 +1326,13 @@ void facend_p4_enter_hostage(void)
     for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) { R.s[i].hostageHold = 1; if (R.s[i].arrived) splitAim(R.s[i].c, i); }
     jumpersToBond();
     if (!R.tableau) { R.surSt = 0; R.surT = 0; R.kneelSet = 0; }   /* GM-25: the plant view's tableau keeps Alec down */
-    if (R.sur && a && !R.tableau) {   /* GM-28 v2: Ourumov came to him - Alec kneels where he stands (hands down) */
+    if (a && !R.tableau) {   /* GM-28: Ourumov came up behind him - Alec stops firing and kneels where he stands */
+        chrStopFiring(a); setAi(a, kP4Sleep); a->chrflags |= CHRFLAG_INVINCIBLE;
         R.kx = a->prop->pos.x / sc(); R.kz = a->prop->pos.z / sc(); R.kneelSet = 1; R.surSt = 2; R.surT = 0;
         standStill(a);
     }
     R.hostAfterReach = R.ouruReach;
-    if (!R.armedFail && !R.unarmOn) {   /* GM-28 (Rudi t1016u): the hostage moment - 5 s to switch to unarmed, else Alec is shot */
-        R.unarmOn = 1; R.unarmGrace = 0; R.unarmStartT = R.absT; R.hostStartT = R.absT; R.unarmDoneT = -1;
-        hudmsgTopShow("Ourumov: Drop your weapon, James - or he dies!\n");
-        HUDMESSAGEBOTTOM("Holster your weapon (5 seconds).");
-        printf(P4 ": GM-28: the 5 s weapon window opens (Bond weapon %d / %d)\n", (s32)getCurrentPlayerWeaponId(GUNRIGHT), (s32)getCurrentPlayerWeaponId(GUNLEFT));
-    }
+    R.hostStartT = R.absT;   /* GM-28 (Rudi t1020u): no weapon window / unarmed rule any more - the original countdown runs */
     printf(P4 ": HOSTAGE: Ourumov holds Alec at gunpoint (storm in place %d of %d live), Facility X\n", stormArrived(), stormLive());
 }
 static void execute(const char *why)
