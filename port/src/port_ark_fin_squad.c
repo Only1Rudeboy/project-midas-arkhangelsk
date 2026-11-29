@@ -581,6 +581,7 @@ static s32 onRail(SqMember *m)
 {
     if (m->st == MS_DEAD || m->st == MS_NONE || m->tier != SQT_UPPER || !liveChr(m->c) || m->c->chrnum != m->num) return 0;
     if (m->byScene && (m->c->actiontype == ACT_GOPOS || m->c->actiontype == ACT_RUNPOS)) return 0;   /* GM-28 #12: a scene man the finale still walks (stand-in / walk-back) is not on it yet, even on a post */
+    if (m->byScene && facend_p4_storm_in_transit(m->c)) return 0;   /* GM-28 #12: a storm man passing / blocked on his way is not on the line */
     if (m->st == MS_POST) return 1;
     return m->byScene && m->c->actiontype != ACT_GOPOS && m->c->actiontype != ACT_RUNPOS   /* (a scene man still walking onto it: not yet) */
         && distTo(m->c, S.post[SQT_UPPER][m->post].x, S.post[SQT_UPPER][m->post].z) <= 10.0f;

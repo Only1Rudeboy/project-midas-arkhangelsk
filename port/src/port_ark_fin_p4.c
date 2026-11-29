@@ -919,6 +919,14 @@ s32 facend_p4_bond_hit_through(void)
     printf(P4 ": the nervous soldier's round hits Bond (%d)\n", R.nervBondHits);
     return 1;
 }
+/* GM-28 #12: 1 = a storm soldier still on his way (not yet on his post) - the squad does not count him on the railing line */
+s32 facend_p4_storm_in_transit(ChrRecord *c)
+{
+    s32 i;
+    if (!c) return 0;
+    for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].c == c && R.s[i].num == c->chrnum) return R.s[i].st != SS_DEAD && !R.s[i].arrived;
+    return 0;
+}
 static ChrRecord *chrByNum(s32 num)
 {
     s32 i;
@@ -1348,7 +1356,9 @@ void facend_p4_enter_hostage(void)
         o->chrflags |= CHRFLAG_INVINCIBLE;
         if (a) actor_aim_at_actor(o, TARGET_CHR | TARGET_AIM_ONLY, a->chrnum);
     }
-    for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) { R.s[i].hostageHold = 1; holdAim(R.s[i].c); }
+    /* GM-28 #12 (t1016u: Ourumov is often there first): the men in place split their guns; the ones still on their way
+     * run on (an aim order stopped them mid-route, standing on the catwalk aimed at Bond, never 'arrived') */
+    for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) { R.s[i].hostageHold = 1; if (R.s[i].arrived) splitAim(R.s[i].c, i); }
     jumpersToBond();
     if (!R.tableau) { R.surSt = 0; R.surT = 0; R.kneelSet = 0; }   /* GM-25: the plant view's tableau keeps Alec down */
     if (R.sur && a && !R.tableau) {   /* GM-28 v2: Ourumov came to him - Alec kneels where he stands (hands down) */

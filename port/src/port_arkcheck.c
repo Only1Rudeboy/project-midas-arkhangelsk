@@ -2900,8 +2900,8 @@ static void finp4Cases(void)
     K.p4T++;
     if (K.gm28StormChk > 0 && i.absT >= K.gm28StormChk) {
         K.gm28StormChk = -1;
-        if (i.stormArrived < 1) issue("finp4: no storm soldier around Alec by the end of the 5 s window (live %d)", i.stormLive);
-        else lg("finp4: %d storm soldier(s) around Alec by the end of the 5 s window", i.stormArrived);
+        if (i.stormArrived < 1) issue("finp4: no storm soldier around Alec 15 s into the hostage moment (live %d)", i.stormLive);
+        else lg("finp4: %d storm soldier(s) around Alec 15 s into the hostage moment", i.stormArrived);
     }
     /* GM-28 (t1016u): the 5 s window from the hostage moment - the unarmed legs switch 4 s in (inside the window) */
     if (!K.p4Armed && i.unarmStartT > 0 && !K.gm28Holst && i.absT - i.unarmStartT >= 4 * TPS) {
@@ -3028,8 +3028,8 @@ static void finp4Cases(void)
                K.p2Leg + 1, K.t / 60.0f, i.stormSurvivors, i.stormSpawned, i.reinforcements, i.stormLive, i.stormArrived, i.stormDead, i.stormAssist, i.stormEngaged, i.ouruArrived, i.music, portArkFacendHostage());
             if (i.stormSurvivors + i.stormSpawned < FACEND_P4_STORM_N) issue("finp4: only %d soldier(s) in the storm, want %d", i.stormSurvivors + i.stormSpawned, FACEND_P4_STORM_N);
             if (!i.ouruArrived) issue("finp4: Ourumov not behind Alec at the hostage moment");
-            /* GM-28 t1016u: Ourumov sprints and is often first - his men must be around Alec by the end of the 5 s window */
-            if (i.stormArrived < 1 && !K.p4NoSur && K.p2Leg == 0) { K.gm28StormChk = i.absT + FACEND_P4_UNARMED_GRACE; lg("finp4: Ourumov is at Alec before his men (arrived %d) - checked at the end of the 5 s window", i.stormArrived); }
+            /* GM-28 t1016u: Ourumov sprints and is often first - his men must be around Alec during the hostage moment (15 s in) */
+            if (i.stormArrived < 1 && !K.p4NoSur && K.p2Leg == 0) { K.gm28StormChk = i.absT + 15 * TPS; lg("finp4: Ourumov is at Alec before his men (arrived %d) - checked 15 s into the hostage moment", i.stormArrived); }
             if (!i.music || !portArkFacendHostage()) issue("finp4: the Facility X cue is off at the hostage moment (flag %d, hook %d)", i.music, portArkFacendHostage());
             if (K.p2Leg != 0 && K.p4Kills > 0 && i.reinforcements < 1) issue("finp4: What-If: no reinforcement after Bond killed %d storm soldier(s)", K.p4Kills);
             /* GM-25 (t919u): a plant forces the tableau in the plant view - no storm phase to camp in. The room-61 /

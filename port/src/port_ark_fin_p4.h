@@ -118,9 +118,10 @@ s32 facend_p4_cart_free(void);                                 /* 1 from the cea
 s32 facend_p4_distract(s32 on, f32 x, f32 z);                  /* the hall soldiers look round at (x, z) / fight again */
 s32 facend_p4_firing(void);
 /* GM-26: the squad (port_ark_fin_squad.c) */
-s32 facend_p4_blasted(void); 
-s32 facend_p4_abs_t(void);                                      /* GM-28: the finale clock (ticks, every phase != IDLE) */
-s32 facend_p4_surrendered(void);                                /* GM-28: 1 once Alec has given up */                                    /* 1 once the decoder door is blown */
+s32 facend_p4_blasted(void);   /* 1 once the decoder door is blown */
+s32 facend_p4_abs_t(void);   /* GM-28: the finale clock (ticks, every phase != IDLE) */
+s32 facend_p4_storm_in_transit(struct ChrRecord *c);   /* GM-28 #12: a storm man still on his way */
+s32 facend_p4_surrendered(void);                                /* GM-28: 1 once Alec has given up */
 s32 facend_p4_route_down(f32 legs[][2], s32 max, s32 toFloor);   /* room 61 -> through the blown frame (-> the stairs down) */
 s32 facend_fire_gate(void);              /* GM-28 #9: 1 = nobody may fire at Bond (seal .. the conveyor button) */
 s32 facend_p4_unarmed_rule(void);       /* GM-28 (t1000u): 1 = Bond must be unarmed now (surrender .. DONE) */
