@@ -145,6 +145,8 @@ static struct {
     /* GM-19 (5.8): the bomb-triggered blast, the storm on Bond's "Alec?", the post-shot film beat */
     s32 tableau, tableauT, tableauOnLock;   /* GM-25 (t919u): the plant view's tableau */
     s32 rollAt, rollByB, rollFallback, holdFiredAfter, holdChecks, nervRoll, execRoll;   /* GM-25 (t920u): the beat after the cease fire keyed to the cart roll */
+    s32 blastByGlass, blastGlassDt, ouruRunStartT, ouruDownT, ouruRunMax, ouruWalkTicks, unarmStartT, unarmDoneT, hostStartT;   /* GM-28 t1016u */
+    f32 ouruDist, ouruLx, ouruLz; s32 ouruMoveT, ouruMeasOn, ouruExHoldT, ouruResume, ouLeg, ouNoProgT; f32 ouBestD;
     s32 draftT, blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervIdx, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
     /* GM-28 #8 / #9 / #10 / #5 */
     s32 gateWas, gateHeld, gateSwept, gateVoided, gateOpenT, nervRounds, nervBondHits, nervHitsLeft, turnSt, turnT, turnMax, alignT, backT, backDone;
@@ -461,7 +463,7 @@ static void ouruSpot(void)
     f32 ax, az, mx = 0, mz = 0, dx, dz, l;
     s32 i, n = 0, k;
     alecPos(&ax, &az);
-    for (i = 0; i < FACEND_P3_JUMPERS; i++) { ChrRecord *c = facend_p3_jumper(i); f32 x, y, z; if (!liveChr(c)) continue; authOf(c, &x, &y, &z); mx += x; mz += z; n++; }
+    for (i = 0; i < FACEND_P3_SLOTS; i++) { ChrRecord *c = facend_p3_jumper(i); f32 x, y, z; if (!liveChr(c)) continue; authOf(c, &x, &y, &z); mx += x; mz += z; n++; }
     if (n) { mx /= (f32)n; mz /= (f32)n; } else { mx = P4_OURU_LINE_X; mz = P4_OURU_LINE_Z; }
     dx = ax - mx; dz = az - mz; l = sqrtf(dx * dx + dz * dz);
     if (l < 1.0f) { dx = 0.0f; dz = -1.0f; l = 1.0f; }
@@ -475,6 +477,7 @@ static void ouruSpot(void)
     printf(P4 ": Ourumov's spot %.1f %.1f (no clear floor found - straight in front of the line)\n", R.hx, R.hz);
 }
 static void alecHold(ChrRecord *a);
+static void ouruSpotAlec(void);
 static void splitAim(ChrRecord *c, s32 idx);
 static s32 adoptSquad(void);
 /* GM-26 (Rudi t938u): Alec kneels in front of Ourumov as far from him as in the original Facility finale - the stock
@@ -681,6 +684,14 @@ static void tickMember(P4Storm *m, s32 i, s32 dt)
     if (!c || c->chrnum != m->num || !liveChr(c)) { m->st = SS_DEAD; printf(P4 ": storm %s %d (chr 0x%x) down\n", i == R.ouruIdx ? "Ourumov" : "soldier", i, (u32)(u16)m->num); return; }
     m->t += dt;
     if (i == R.ouruIdx) c->chrflags |= CHRFLAG_INVINCIBLE;
+    if (i == R.ouruIdx && R.stormOn && !R.ouruReach) {   /* GM-28 t1016u: how fast he comes down (run, not walk) */
+        f32 ox, oy, oz; authOf(c, &ox, &oy, &oz);
+        if (R.ouruMeasOn && m->st == SS_RUN && !R.exSt) { f32 dd = sqrtf((ox - R.ouruLx) * (ox - R.ouruLx) + (oz - R.ouruLz) * (oz - R.ouruLz)); if (dd < 20.0f) { R.ouruDist += dd; R.ouruMoveT += dt; } }
+        R.ouruLx = ox; R.ouruLz = oz; R.ouruMeasOn = 1;
+    }
+    /* GM-28 t1016u: his #10 execution beat (a man fired at Bond) holds the run; it goes on after the turn back */
+    if (i == R.ouruIdx && R.exSt && m->st == SS_RUN) { R.ouruExHoldT += dt; R.ouruResume = 1; return; }
+    if (i == R.ouruIdx && R.ouruResume && m->st == SS_RUN) { R.ouruResume = 0; runTo(c, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT); }
     if (m->st == SS_HOLD) {
         /* GM-28 #6: a storm man on a catwalk post keeps his place in the line (pushed / knocked off it: back onto it) */
         if (i != R.ouruIdx && i != R.nervIdx && m->arrived && m->nLeg > 0 && facend_squad_tier(c) == SQT_UPPER
@@ -719,12 +730,16 @@ static void tickMember(P4Storm *m, s32 i, s32 dt)
     if (m->st == SS_ENGAGE) { m->st = SS_RUN; setAi(c, kP4Sleep); }
     /* the hall slot is chosen when he gets to the bottling floor (Bond's position then) */
     if (m->leg == m->nLeg - 1 && !m->slot) {
-        if (i == R.ouruIdx) { ouruSpot(); addLeg(m, R.hx, R.hz); }
+        if (i == R.ouruIdx) { ouruSpotAlec(); addLeg(m, R.hx, R.hz); }   /* GM-28 t1016u: he runs straight to Alec */
         else { f32 sx, sz; pickSlot(i, &sx, &sz); addLeg(m, sx, sz); }
         m->slot = 1;
     }
     x = m->lx[m->leg]; z = m->lz[m->leg];
-    if (distTo(c, x, z) < (m->leg == m->nLeg - 1 && m->slot ? 6.0f : 10.0f)) {
+    /* GM-28 #12: a soldier standing on his catwalk post (route finder gave up a few auth short): he is there - aim */
+    if (i != R.ouruIdx && m->leg == m->nLeg - 1 && m->slot && c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS
+        && arkAiDirState(c) != ARK_DIR_MOVING && distTo(c, x, z) <= 10.0f) { arrive(m, i); return; }
+    /* GM-28 t1016u: Ourumov sprints his legs - a looser waypoint (the stock go-pos stops ~12 short) and a fast assist */
+    if (distTo(c, x, z) < (m->leg == m->nLeg - 1 && m->slot ? 6.0f : i == R.ouruIdx ? 14.0f : 10.0f)) {
         if (m->leg == m->nLeg - 1 && m->slot) { arrive(m, i); return; }
         m->leg++; m->legT = 0; m->assist = 0; m->bestD = 0; m->noProgT = 0;
         runTo(c, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT);
@@ -732,7 +747,11 @@ static void tickMember(P4Storm *m, s32 i, s32 dt)
     }
     m->legT += dt;
     if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && (m->legT % 30) < dt) runTo(c, x, z, SPEED_SPRINT);
-    if (m->legT > 5 * TPS) {   /* stalled on this leg: walk him along it */
+    if (i == R.ouruIdx) {   /* GM-28 t1016u: no progress on his leg for 1/3 s (the route finder gave up / runs on the spot): the glide */
+        f32 d0 = distTo(c, x, z);
+        if (m->leg != R.ouLeg || d0 < R.ouBestD - 0.5f) { R.ouLeg = m->leg; R.ouBestD = d0; R.ouNoProgT = 0; } else R.ouNoProgT += dt;
+    }
+    if (m->legT > 5 * TPS || (i == R.ouruIdx && (m->assist || (m->legT > 20 && R.ouNoProgT > 20)))) {   /* stalled on this leg: walk him along it */
         f32 d = distTo(c, x, z);
         s32 moved;
         if (!m->assist++) { R.stormAssist++; printf(P4 ": storm %d slow on leg %d (%.1f off, act %d) - assist steps\n", i, m->leg, d, c->actiontype); }
@@ -772,7 +791,7 @@ static void jumpersToBond(void)
 {
     s32 i, n = 0;
     ChrRecord *a = alecC();
-    for (i = 0; i < FACEND_P3_JUMPERS; i++) {
+    for (i = 0; i < FACEND_P3_SLOTS; i++) {
         ChrRecord *c = facend_p3_jumper(i);
         if (!liveChr(c)) continue;
         if (c->ailist != (AIRecord *)kP4Sleep) { setAi(c, kP4Sleep); n++; }
@@ -800,7 +819,7 @@ static void allFight(void)
         if (R.s[i].st == SS_RUN) R.s[i].st = SS_HOLD;
         setAi(c, kP4Fight); c->seen_bond_time = g_GlobalTimer;
     }
-    for (i = 0; i < FACEND_P3_JUMPERS; i++) { ChrRecord *c = facend_p3_jumper(i); if (c) { chrStopFiring(c); setAi(c, kP4Fight); c->seen_bond_time = g_GlobalTimer; } }
+    for (i = 0; i < FACEND_P3_SLOTS; i++) { ChrRecord *c = facend_p3_jumper(i); if (c) { chrStopFiring(c); setAi(c, kP4Fight); c->seen_bond_time = g_GlobalTimer; } }
 }
 
 /* ------------------------------------------------------------------ GM-28 #9 / #10: the fire gate */
@@ -1070,7 +1089,7 @@ static void splitAim(ChrRecord *c, s32 idx)
     if (R.rogueNum >= 0 && (s32)(u16)c->chrnum == R.rogueNum) return;   /* GM-28 #10: the test's rogue fires on */
     if (c->ailist != (AIRecord *)kP4Sleep) setAi(c, kP4Sleep);
     if (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS) return;
-    if (arkAiDirState(c) == ARK_DIR_MOVING) arkAiDirHold(c);   /* GM-28 Q2: a finished walk still marked moving kept his aim off (seen: railing men aiming nowhere) */
+    if (arkAiDirState(c) == ARK_DIR_MOVING || arkAiDirState(c) == ARK_DIR_BLOCKED) arkAiDirHold(c);   /* GM-28 #12: a blocked walk too (seen: dir 3, standing, aim never taken); Q2: a finished walk still marked moving kept his aim off (seen: railing men aiming nowhere) */
     if (a && liveChr(a) && !R.alecHitDone && facend_squad_split_alec(c, idx)) arkAiDirAim(c, TARGET_CHR, a->chrnum, 0);
     else arkAiDirAim(c, TARGET_BOND, 0, 0);
 }
@@ -1111,12 +1130,9 @@ static void surrender(ChrRecord *a, s32 why, s32 rail)
     ChrRecord *o = ouruC();
     R.sur = 1; R.surWhy = why; R.surAt = R.stT; R.surRail = rail; R.railMaxPre = R.railMax;
     if (a) { setAi(a, kP4Sleep); a->chrflags |= CHRFLAG_INVINCIBLE; handsUp(a); }
-    if (why == 1) hudmsgTopShow("Ourumov: Drop it, Alec!\n");
-    else hudmsgTopShow("Alec: I'm out!\n");
-    HUDMESSAGEBOTTOM("Holster your weapon.");
-    R.unarmOn = 1; R.unarmGrace = 0;
+    hudmsgTopShow(why == 3 ? "Ourumov: Drop it, Alec!\n" : "Alec: I'm out!\n");
     printf(P4 ": GM-28 SURRENDER (%s): %d men on the railing (most at once before %d), %d ticks after the blast - Alec's hands up\n",
-           why == 1 ? ">= 5 on the railing" : "out of ammo 60 s after the blast", rail, R.railMax, R.absT - R.blastT);
+           why == 3 ? "Ourumov is down in the hall (t1016u)" : why == 4 ? "Ourumov late - timeout" : why == 1 ? ">= 5 on the railing" : "out of ammo", rail, R.railMax, R.absT - R.blastT);
     ouruSpotAlec();
     if (o && R.ouruIdx >= 0) {
         P4Storm *m = &R.s[R.ouruIdx];
@@ -1124,8 +1140,8 @@ static void surrender(ChrRecord *a, s32 why, s32 rail)
         else { m->lx[m->nLeg - 1] = R.hx; m->lz[m->nLeg - 1] = R.hz; }
         R.ouruArrived = 0; m->arrived = 0;
         if (m->st == SS_HOLD) { m->st = SS_RUN; m->leg = m->nLeg - 1; m->legT = 0; m->bestD = 0; m->noProgT = 0; }
-        runTo(o, m->lx[m->leg], m->lz[m->leg], SPEED_WALK);
-        printf(P4 ": GM-28: Ourumov walks up to Alec (leg %d of %d)\n", m->leg, m->nLeg);
+        runTo(o, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT);   /* GM-28 t1016u: he comes running */
+        printf(P4 ": GM-28: Ourumov runs up to Alec (leg %d of %d)\n", m->leg, m->nLeg);
     }
 }
 static ChrRecord *stormTarget(ChrRecord *a)
@@ -1150,8 +1166,14 @@ static void alecStormTick(ChrRecord *a, s32 dt)
     rail = facend_squad_rail();
     if (!R.sur) {
         if (rail > R.railMax) R.railMax = rail;
-        if (R.stormOn && rail >= FACEND_P4_RAIL_SURRENDER) { surrender(a, 1, rail); return; }
-        if (R.blasted && R.absT - R.blastT >= FACEND_P4_AMMO_OUT) { surrender(a, 2, rail); return; }
+        /* GM-28 (Rudi t1016u): Alec gives up when Ourumov is down in the hall (he ran down the stairs after the blast);
+         * the old railing count (t997u) / 60 s ammo (t999u) triggers are gone */
+        if (R.stormOn && R.ouruIdx >= 0 && ouruC()) {
+            P4Storm *om = &R.s[R.ouruIdx];
+            f32 ox, oy, oz; authOf(ouruC(), &ox, &oy, &oz);
+            if (oy < P4_HALL_FLOOR + 30.0f && om->leg >= 4) { if (!R.ouruDownT) R.ouruDownT = R.absT; surrender(a, 3, rail); return; }
+        }
+        if (R.stormOn && R.absT - R.ouruRunStartT >= FACEND_P4_OURU_DOWN_WAIT) { surrender(a, 4, rail); return; }
         R.alecStormTicks += dt;
         if (facend_p3_fight_on(a, dt)) return;
         {   ChrRecord *t = stormTarget(a);
@@ -1184,10 +1206,14 @@ static void unarmedTick(s32 dt)
     if (!R.unarmOn || R.armedFail) return;
     if (facend_phase() == FACEND_PHASE_DONE || R.stage == P4S_DONE) { R.unarmOn = 0; printf(P4 ": GM-28: the unarmed rule ends (DONE) after %d unarmed ticks\n", R.unarmTicks); return; }
     armed = getCurrentPlayerWeaponId(GUNRIGHT) != ITEM_UNARMED || getCurrentPlayerWeaponId(GUNLEFT) != ITEM_UNARMED;   /* the Statue Park test */
-    if (!armed) { R.unarmTicks += dt; R.unarmGrace = FACEND_P4_UNARMED_GRACE; return; }   /* once holstered, no second grace */
+    if (!armed) {
+        if (R.unarmDoneT < 0) { R.unarmDoneT = R.absT - R.unarmStartT; printf(P4 ": GM-28: Bond is unarmed %d ticks (%.2f s) into the 5 s window\n", R.unarmDoneT, R.unarmDoneT / 60.0f); }
+        R.unarmTicks += dt; R.unarmGrace = FACEND_P4_UNARMED_GRACE; return;   /* once holstered, no second grace */
+    }
     R.unarmGrace += dt;
     if (R.unarmGrace <= FACEND_P4_UNARMED_GRACE) return;
     R.armedFail = 1; R.armedFailT = R.absT;
+    printf(P4 ": GM-28: the 5 s window ran out %d ticks (%.2f s) after it opened\n", R.absT - R.unarmStartT, (R.absT - R.unarmStartT) / 60.0f);
     printf(P4 ": GM-28: Bond is armed (weapon %d / %d) after the surrender - Ourumov shoots Alec, MISSION FAILED\n", (s32)getCurrentPlayerWeaponId(GUNRIGHT), (s32)getCurrentPlayerWeaponId(GUNLEFT));
     hudmsgTopShow("Ourumov: I warned you, James.\n");
     {   ChrRecord *o = ouruC(), *a = alecC();
@@ -1204,6 +1230,17 @@ static void armedFailTick(s32 dt)
     if (g_CurrentPlayer && g_CurrentPlayer->bonddead && !R.bondKilled) { R.bondKilled = 1; printf(P4 ": GM-28: Bond is dead %d ticks after he drew his weapon - MISSION FAILED\n", t); }
 }
 
+/* GM-28 (t997u Q2): a sample of the railing guns for the #12 test every 30 ticks - in the storm and (t1016u: the storm
+ * is short now) in the hostage moment until Alec is hit */
+static void splitSample(s32 t, s32 dt)
+{
+    s32 na = 0, nb = 0, no = 0;
+    if (t % 30 >= dt || facend_squad_rail() < 2 || R.alecHitDone) return;
+    facend_squad_rail_aims(&na, &nb, &no);
+    R.splitSamples++; R.splitA = na; R.splitB = nb; R.splitO = no;
+    if (na - nb > 1 || nb - na > 1 || no > 0) R.splitPrevBad++; else R.splitPrevBad = 0;
+    if (R.splitPrevBad >= 2) { R.splitBad++;   /* off the split two samples running (not a man just turning) */ if (R.splitBad <= 4) { printf(P4 ": GM-28: railing aims off the split: %d on Alec, %d on Bond, %d elsewhere\n", na, nb, no); if (no) facend_squad_rail_other_diag(); } }
+}
 /* ------------------------------------------------------------------ phases */
 void facend_p4_enter_blast(void)
 {
@@ -1227,31 +1264,34 @@ void facend_p4_tick_blast(s32 dt)
     if (R.stage == P4S_BLAST_WAIT) {
         /* GM-19 (5.8): the 6-minute bomb set on the rear-right tank blows the decoder door - at once. Without a bomb
          * to set (the module off / none left) the old timed blast keeps the finale from holding. */
-        if (facend_bomb_planted()) R.blastByBomb = 1;
-        else if (!facend_bomb_available() && R.stT >= FACEND_P4_BLAST_DELAY) { R.blastFallback = 1; printf(P4 ": no 6-minute bomb to set - the timed blast\n"); }
+        /* GM-28 (Rudi t1016u): the door blows 20 s after the glass broke - the bomb is no longer the trigger (it stays
+         * Bond's objective on the green marker). No glass time (a What-If without the break): the old timed blast. */
+        s32 gt = facend_p3_glass_t();
+        if (gt >= 0 && R.absT - gt >= FACEND_P4_GLASS_TO_BLAST) { R.blastByGlass = 1; R.blastByBomb = facend_bomb_planted(); }
+        else if (gt < 0 && R.stT >= FACEND_P4_BLAST_DELAY) { R.blastFallback = 1; printf(P4 ": no glass time - the timed blast\n"); }
         else {
-            if (R.stT % (20 * TPS) < dt && R.stT > 0) { HUDMESSAGEBOTTOM("Set the bomb on the green marker."); printf(P4 ": waiting for the bomb on the rear-right tank (%d s)\n", R.stT / TPS); }
+            if (R.stT % (20 * TPS) < dt && R.stT > 0 && !facend_bomb_planted()) { HUDMESSAGEBOTTOM("Set the bomb on the green marker."); printf(P4 ": waiting for the 20 s after the glass (%d s to go)\n", gt >= 0 ? (FACEND_P4_GLASS_TO_BLAST - (R.absT - gt)) / TPS : -1); }
             return;
         }
         blast();
+        R.blastGlassDt = gt >= 0 ? R.absT - gt : -1;
+        printf(P4 ": GM-28: the decoder door blows %d ticks (%.2f s) after the glass broke (bomb planted %d)\n", R.blastGlassDt, R.blastGlassDt / 60.0f, facend_bomb_planted());
         facend_bomb_say(FBL_DRAFT, NULL, 0, "the door blast");
-        stage(P4S_STORM, R.blastByBomb ? "the bomb is set: the door is down" : "the door is down (timed)");
+        stage(P4S_STORM, R.blastByGlass ? "20 s after the glass: the door is down" : "the door is down (timed)");
         return;
     }
     if (R.stage != P4S_STORM) return;
     if (!R.stormOn) {   /* a beat of silence, then "Alec?" - and Ourumov's men come in */
-        if (!R.draftT) {   /* Bond's line first (it may wait behind a line still in the queue), then the beat */
-            if (facend_bomb_said(FBL_DRAFT)) R.draftT = R.stT + 1;
-            else if (R.stT < 8 * TPS) return;
-            else R.draftT = R.stT + 1 - FACEND_P4_ALEC_BEAT;
-        }
-        if (R.stT + 1 - R.draftT < FACEND_P4_ALEC_BEAT) return;
+        /* GM-28 (t1016u): "die Tuere explodiert und Ourumov kommt nach unten gerannt" - at once, no beat */
+        if (R.stT < FACEND_P4_STORM_AFTER_BLAST) return;
+        R.draftT = R.stT;
         R.stormOn = 1; R.stormOnT = R.stT;
         facend_bomb_say(FBL_ALECQ, NULL, 0, "the storm comes in");
         facend_bomb_shield(0, "the storm comes in");
         stormStart();
         jumpersToBond();
-        printf(P4 ": the storm comes in %d ticks after the blast\n", R.stT);
+        R.ouruRunStartT = R.absT;
+        printf(P4 ": the storm comes in %d ticks after the blast - Ourumov runs down to Alec\n", R.stT);
         return;
     }
     portArkFacendDoorBlown(0);
@@ -1268,13 +1308,7 @@ void facend_p4_tick_blast(s32 dt)
                                   R.ouruIdx >= 0 ? R.s[R.ouruIdx].leg : -1, bondRoom());
     {   /* GM-28 v2: the guns - half on Alec, half on Bond (Q2); a sample for the test every 30 ticks */
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st == SS_HOLD && R.s[i].arrived && R.s[i].c && R.s[i].c->chrnum == R.s[i].num && (R.stT % 20) < dt) splitAim(R.s[i].c, i);
-        if (R.stT % 30 < dt && facend_squad_rail() >= 2) {
-            s32 na = 0, nb = 0, no = 0;
-            facend_squad_rail_aims(&na, &nb, &no);
-            R.splitSamples++; R.splitA = na; R.splitB = nb; R.splitO = no;
-            if (na - nb > 1 || nb - na > 1 || no > 0) R.splitPrevBad++; else R.splitPrevBad = 0;
-            if (R.splitPrevBad >= 2) { R.splitBad++;   /* off the split two samples running (not a man just turning) */ if (R.splitBad <= 4) { printf(P4 ": GM-28: railing aims off the split: %d on Alec, %d on Bond, %d elsewhere\n", na, nb, no); if (no) facend_squad_rail_other_diag(); } }
-        }
+        splitSample(R.stT, dt);
     }
     /* the hostage moment: only after the surrender, once Ourumov is at Alec (t997u) */
     ready = 0;
@@ -1322,6 +1356,12 @@ void facend_p4_enter_hostage(void)
         standStill(a);
     }
     R.hostAfterReach = R.ouruReach;
+    if (!R.armedFail && !R.unarmOn) {   /* GM-28 (Rudi t1016u): the hostage moment - 5 s to switch to unarmed, else Alec is shot */
+        R.unarmOn = 1; R.unarmGrace = 0; R.unarmStartT = R.absT; R.hostStartT = R.absT; R.unarmDoneT = -1;
+        hudmsgTopShow("Ourumov: Drop your weapon, James - or he dies!\n");
+        HUDMESSAGEBOTTOM("Holster your weapon (5 seconds).");
+        printf(P4 ": GM-28: the 5 s weapon window opens (Bond weapon %d / %d)\n", (s32)getCurrentPlayerWeaponId(GUNRIGHT), (s32)getCurrentPlayerWeaponId(GUNLEFT));
+    }
     printf(P4 ": HOSTAGE: Ourumov holds Alec at gunpoint (storm in place %d of %d live), Facility X\n", stormArrived(), stormLive());
 }
 static void execute(const char *why)
@@ -1399,14 +1439,14 @@ static void shotBeat(s32 dt)
     if (R.seq < 2 && R.seqT >= FACEND_P4_SQ_UNLOCK) {
         R.seq = 2; R.volley = 0;
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) holdAim(R.s[i].c);
-        for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+        for (i = 0; i < FACEND_P3_SLOTS; i++) holdAim(facend_p3_jumper(i));
         printf(P4 ": after the shot: guns on Bond, nobody fires (GM-28: no volley)\n");
     }
     if (R.seq < 3 && R.seqT >= FACEND_P4_SQ_HOLD) {
         R.seq = 3;
         facend_bomb_say(FBL_HOLD, NULL, 0, "Ourumov stops the volley (the gas tanks)");
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD) holdAim(R.s[i].c);
-        for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+        for (i = 0; i < FACEND_P3_SLOTS; i++) holdAim(facend_p3_jumper(i));
         if (o) { chrStopFiring(o); actor_aim_at_actor(o, TARGET_BOND | TARGET_AIM_ONLY, 0); }
         printf(P4 ": cease fire - everyone holds his aim on Bond\n");
     }
@@ -1421,14 +1461,14 @@ static void shotBeat(s32 dt)
     if (R.seq >= 3 && R.seq < 6 && R.seqT % 10 < dt) {   /* the hold: nobody fires (sampled) */
         s32 f = 0;
         for (i = 0; i < R.nS; i++) { ChrRecord *c = R.s[i].c; if (R.s[i].st != SS_DEAD && liveChr(c) && c->chrnum == R.s[i].num && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) f++; }
-        for (i = 0; i < FACEND_P3_JUMPERS; i++) { ChrRecord *c = facend_p3_jumper(i); if (liveChr(c) && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) f++; }
+        for (i = 0; i < FACEND_P3_SLOTS; i++) { ChrRecord *c = facend_p3_jumper(i); if (liveChr(c) && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) f++; }
         if (o && liveChr(o) && o->actiontype == ACT_ATTACK && !(o->act_attack.attacktype & TARGET_AIM_ONLY)) f++;
         R.holdChecks++;
         if (f && R.seqT > FACEND_P4_SQ_HOLD + 10) { if (!R.holdFiredAfter++) printf(P4 ": WARNING: %d soldier(s) still firing in the hold (t %d)\n", f, R.seqT); }
     }
     if (R.seq >= 2 && R.seq < 11) {   /* GM-28 #5 (Rudi t981u): every tick of the hold - every gun stays on Bond (the nervous soldier: his own beat) */
         for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && i != (R.seq >= 5 ? R.nervIdx : -1) && R.s[i].st != SS_DEAD) holdAim(R.s[i].c);
-        for (i = 0; i < FACEND_P3_JUMPERS; i++) holdAim(facend_p3_jumper(i));
+        for (i = 0; i < FACEND_P3_SLOTS; i++) holdAim(facend_p3_jumper(i));
         {   f32 hx, hy, hz; bondAuth(&hx, &hy, &hz);
             for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && i != R.nervIdx && R.s[i].st != SS_DEAD && R.s[i].arrived && R.s[i].c && R.s[i].c->chrnum == R.s[i].num
                                            && (R.rogueNum < 0 || (s32)(u16)R.s[i].c->chrnum != R.rogueNum) && (s32)(u16)R.s[i].c->chrnum != R.exNum) holdFace(R.s[i].c, hx, hz, dt); }
@@ -1555,6 +1595,7 @@ void facend_p4_tick_hostage(s32 dt)
             for (i = 0; i < R.nS; i++) if (i != R.ouruIdx && R.s[i].st != SS_DEAD && R.s[i].arrived && R.s[i].c && R.s[i].c->chrnum == R.s[i].num) splitAim(R.s[i].c, i);   /* GM-28 Q2 */
             jumpersToBond();   /* GM-25: the line keeps its guns on Alec */
         }
+        if (!R.exSt) splitSample(R.hT, dt);
         if (R.execEarly) { execute("What-If: Bond fired at Ourumov / Alec during the countdown"); return; }
         if (R.hT >= P4_KILL_T) execute("the countdown ran out");
         return;
@@ -1623,7 +1664,7 @@ s32 facend_p4_distract(s32 on, f32 x, f32 z)
         arkAiDirHold(c); arkAiDirFace(c, x, z);
         faceXZ(c, x, z); n++;
     }
-    for (i = 0; i < FACEND_P3_JUMPERS; i++) {
+    for (i = 0; i < FACEND_P3_SLOTS; i++) {
         ChrRecord *c = facend_p3_jumper(i);
         if (!liveChr(c)) continue;
         chrStopFiring(c); setAi(c, kP4Sleep);
@@ -1642,7 +1683,7 @@ s32 facend_p4_firing(void)
         if (R.s[i].st == SS_DEAD || !liveChr(c) || c->chrnum != R.s[i].num) continue;
         if ((c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) n++;
     }
-    for (i = 0; i < FACEND_P3_JUMPERS; i++) {
+    for (i = 0; i < FACEND_P3_SLOTS; i++) {
         ChrRecord *c = facend_p3_jumper(i);
         if (liveChr(c) && (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) && !(c->act_attack.attacktype & TARGET_AIM_ONLY)) n++;
     }
@@ -1688,6 +1729,8 @@ void facend_p4_info(FacendP4Info *o)
     o->sur = R.sur; o->surWhy = R.surWhy; o->surAt = R.surAt; o->surRail = R.surRail; o->railMax = R.railMax; o->railMaxPre = R.railMaxPre;
     o->ouruReach = R.ouruReach; o->ouruReachT = R.ouruReachT; o->ouruReachD = R.ouruReachD; o->hostAfterReach = R.hostAfterReach;
     o->splitSamples = R.splitSamples; o->splitBad = R.splitBad; o->splitA = R.splitA; o->splitB = R.splitB; o->splitO = R.splitO;
+    o->blastByGlass = R.blastByGlass; o->blastGlassDt = R.blastGlassDt; o->ouruRunStartT = R.ouruRunStartT; o->ouruDownT = R.ouruDownT; o->unarmStartT = R.unarmStartT; o->unarmDoneT = R.unarmDoneT; o->hostStartT = R.hostStartT;
+    o->ouruAvgSpeed = R.ouruMoveT > 0 ? R.ouruDist / (f32)R.ouruMoveT : 0.0f; o->ouruMoveT = R.ouruMoveT; o->ouruExHoldT = R.ouruExHoldT; o->absT = R.absT;
     o->unarmOn = R.unarmOn; o->unarmGrace = R.unarmGrace; o->unarmTicks = R.unarmTicks; o->armedFail = R.armedFail; o->armedFailT = R.armedFailT; o->bondKilled = R.bondKilled; o->alecStormTicks = R.alecStormTicks; o->voidRunMax = R.voidRunMax; o->voidChrs = R.voidChrs;
     o->tableau = R.tableau; o->tableauT = R.tableauT; o->tableauOnLock = R.tableauOnLock;
     o->rollAt = R.rollAt; o->rollByB = R.rollByB; o->rollFallback = R.rollFallback; o->holdFiredAfter = R.holdFiredAfter; o->holdChecks = R.holdChecks; o->nervRoll = R.nervRoll; o->execRoll = R.execRoll;
@@ -1695,6 +1738,8 @@ void facend_p4_info(FacendP4Info *o)
 
 /* ------------------------------------------------------------------ GM-26 hooks for the squad */
 s32 facend_p4_blasted(void) { return R.blasted; }
+s32 facend_p4_abs_t(void) { return R.absT; }
+s32 facend_p4_surrendered(void) { return R.sur; }
 s32 facend_p4_route_down(f32 legs[][2], s32 max, s32 toFloor)
 {
     P4Storm m;

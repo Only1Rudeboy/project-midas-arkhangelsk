@@ -3,6 +3,7 @@
  * Facility placement of port_ark_setup.c, world = auth * get_room_data_float2()). The target tank and its faces are
  * read from the live gas-tank props and probed on the live floor (never hard-coded beyond the search point). */
 #include <stdio.h>
+#include <stdlib.h>
 #include <math.h>
 #include <ultra64.h>
 extern void *memset(void *, int, size_t);
@@ -52,6 +53,7 @@ extern s32 portBomb6mDetonating(void);
 #define TPS 60
 #define FB_HALL ((f32)ARK_DY)
 #define FB_FXS 8.0f
+#define FB_MARK_BACK 0.0f   /* GM-28 #3 (t1018u): the marker box's back face lies on the tank surface */
 #define FACEND_BOMB_USE_R 64.0f   /* GM-26: the 3:00 switch within this much of the bomb (auth) - generous: Bond 40 back and nudged by a body still reaches it */
 extern void sub_GAME_7F0439B8(ObjectRecord *obj, coord3d *pos, StandTile *stan, coord3d *arg3);
 extern void projectileFree(struct Projectile *p);
@@ -81,6 +83,7 @@ static struct {
     /* the target */
     PropRecord *tank; s32 tankOk, tankRoom, tankTry; f32 tx, tz, mx, my, mz, nx, nz, sx, sz;
     f32 bhx, bhz, bylo, byhi;   /* GM-28 #3: the tank's world box (auth) */
+    f32 surfX, surfY, surfZ, surfR; s32 surfOk, surfVerts, surfSlab, surfHull;   /* GM-28 #3 (t1018u): the tank's real surface at the marker */
     f32 tr;   /* GM-28 #3: the tank's measured half-extent along the chosen face normal (auth); 0 = not measured */
     s32 markerOn, markerOnT, markerDraws, markerBeforeGlass, glassDown, glassT;
     /* the gate */
@@ -152,6 +155,69 @@ s32 facend_bomb_tank_box(PropRecord *q, f32 *cx, f32 *cz, f32 *hx, f32 *hz, f32 
     *ylo = lo[1]; *yhi = hi[1];
     return 1;
 }
+/* GM-28 #3 (Rudi t1018u: the marker still floated - the model bbox is wider than the drawn tank): the tank's real
+ * surface from its own display-list vertices (model space, then the object matrix, auth units). The vertices in a slab around the marker height make a convex outline in x/z (the tank is convex there);
+ * the marker ray from the tank axis along the face normal meets that outline at the surface. 1 = found. */
+#define FB_SV_MAX 40000
+static f32 s_sv[FB_SV_MAX][3];
+static s32 s_svN;
+static void svWalk(const ModelNode *n, f32 ox, f32 oy, f32 oz, s32 depth)
+{
+    for (; n != NULL && depth < 64; n = n->Next) {
+        u16 op = n->Opcode & 0xff;
+        f32 cx = ox, cy = oy, cz = oz;
+        const Vertex *v = NULL; s32 nv = 0, i;
+        /* (gm28h3: the vertices are in model space already - summing the group origins put them 670 / 2015 off the
+         * tank; without them their extent is the model bbox exactly) */
+        if (n->Data && op == MODELNODE_OPCODE_DL) { v = n->Data->DisplayList.Vertices; nv = n->Data->DisplayList.numVertices; }
+        else if (n->Data && op == MODELNODE_OPCODE_DLPRIMARY) { v = n->Data->DisplayListPrimary.Vertices; nv = n->Data->DisplayListPrimary.numVertices; }
+        else if (n->Data && op == MODELNODE_OPCODE_DLCOLLISION) { v = n->Data->DisplayListCollisions.Vertices; nv = (u16)n->Data->DisplayListCollisions.numVertices; }   /* the tank: ge_canister_tank_hq.obj (port_models.c sets these) */
+        if (v && nv > 0 && nv < 60000)
+            for (i = 0; i < nv && s_svN < FB_SV_MAX; i++) { s_sv[s_svN][0] = v[i].coord.x + ox; s_sv[s_svN][1] = v[i].coord.y + oy; s_sv[s_svN][2] = v[i].coord.z + oz; s_svN++; }
+        if (n->Child) svWalk(n->Child, cx, cy, cz, depth + 1);
+    }
+}
+static f32 svCross(const f32 *o, const f32 *a, const f32 *b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+static int svCmp(const void *a, const void *b) { const f32 *p = a, *q = b; return p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : (p[1] < q[1] ? -1 : p[1] > q[1] ? 1 : 0); }
+/* the surface point on the ray (cx, cz) + t (nx, nz) at height y (auth); slab = half height of the vertex slab */
+static s32 tankSurface(PropRecord *q, f32 cx, f32 cz, f32 nx, f32 nz, f32 y, f32 slab, f32 *t, s32 *verts, s32 *inSlab, s32 *hullN)
+{
+    static f32 pts[FB_SV_MAX][2], hull[2 * FB_SV_MAX][2];
+    ObjectRecord *o = q ? q->obj : NULL;
+    f32 s = sc(), best = -1.0f;
+    s32 i, n = 0, k = 0, lo;
+    if (!o || !o->model || !o->model->obj || !o->model->obj->RootNode) return 0;
+    s_svN = 0;
+    svWalk(o->model->obj->RootNode, 0.0f, 0.0f, 0.0f, 0);
+    *verts = s_svN;
+    {   f32 lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f };
+        for (i = 0; i < s_svN; i++) { f32 w[3]; s32 r; for (r = 0; r < 3; r++) { w[r] = (o->mtx.m[0][r] * s_sv[i][0] + o->mtx.m[1][r] * s_sv[i][1] + o->mtx.m[2][r] * s_sv[i][2] + q->pos.f[r]) / s; if (w[r] < lo[r]) lo[r] = w[r]; if (w[r] > hi[r]) hi[r] = w[r]; } }
+        printf(FB ": GM-28 #3: tank vertices (%d): x %.1f..%.1f y %.1f..%.1f z %.1f..%.1f (slab y %.1f +- %.1f)\n", s_svN, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], y, slab); }
+    for (i = 0; i < s_svN; i++) {
+        f32 w[3]; s32 r;
+        for (r = 0; r < 3; r++) w[r] = (o->mtx.m[0][r] * s_sv[i][0] + o->mtx.m[1][r] * s_sv[i][1] + o->mtx.m[2][r] * s_sv[i][2] + q->pos.f[r]) / s;
+        if (fabsf(w[1] - y) > slab) continue;
+        pts[n][0] = w[0]; pts[n][1] = w[2]; n++;
+    }
+    *inSlab = n;
+    if (n < 3) return 0;
+    qsort(pts, n, sizeof pts[0], svCmp);
+    for (i = 0; i < n; i++) { while (k >= 2 && svCross(hull[k - 2], hull[k - 1], pts[i]) <= 0.0f) k--; hull[k][0] = pts[i][0]; hull[k][1] = pts[i][1]; k++; }
+    for (i = n - 2, lo = k + 1; i >= 0; i--) { while (k >= lo && svCross(hull[k - 2], hull[k - 1], pts[i]) <= 0.0f) k--; hull[k][0] = pts[i][0]; hull[k][1] = pts[i][1]; k++; }
+    *hullN = k - 1;
+    for (i = 0; i + 1 < k; i++) {   /* ray (cx, cz) + t n against hull edge a-b */
+        f32 ax = hull[i][0], az = hull[i][1], ex = hull[i + 1][0] - ax, ez = hull[i + 1][1] - az;
+        f32 den = nx * ez - nz * ex, tt, u;
+        if (fabsf(den) < 1e-6f) continue;
+        tt = ((ax - cx) * ez - (az - cz) * ex) / den;
+        u = ((ax - cx) * nz - (az - cz) * nx) / den;
+        if (u < -1e-4f || u > 1.0001f || tt <= 0.0f) continue;
+        if (tt > best) best = tt;
+    }
+    if (best <= 0.0f) return 0;
+    *t = best;
+    return 1;
+}
 static s32 countTanks(void)
 {
     PropRecord *q; s32 n = 0;
@@ -220,6 +286,20 @@ static void resolveTank(void)
         B.nx = nx; B.nz = nz; B.sx = fx; B.sz = fz;
         B.mx = B.tx + nx * (TR() + 0.6f); B.mz = B.tz + nz * (TR() + 0.6f); B.my = fy / s + FACEND_BOMB_MARK_UP;
         if (B.byhi > B.bylo + 10.0f && B.my > B.byhi - 6.0f) B.my = (B.bylo + B.byhi) * 0.5f;   /* GM-28: on the tank, not above a short one */
+        {   /* GM-28 #3 (t1018u): on the tank's drawn surface - the marker's back face lies on it (no air gap) */
+            f32 t = 0; s32 nv = 0, ns = 0, nh = 0;
+            B.surfOk = tankSurface(best, B.tx, B.tz, nx, nz, B.my, 4.0f, &t, &nv, &ns, &nh) || tankSurface(best, B.tx, B.tz, nx, nz, B.my, 12.0f, &t, &nv, &ns, &nh);
+            B.surfVerts = nv; B.surfSlab = ns; B.surfHull = nh;
+            if (B.surfOk && t > 2.0f && t < TR() + 20.0f) {
+                B.surfR = t; B.surfX = B.tx + nx * t; B.surfZ = B.tz + nz * t; B.surfY = B.my;
+                B.mx = B.surfX - nx * FB_MARK_BACK; B.mz = B.surfZ - nz * FB_MARK_BACK;   /* the marker box's back corners sit FB_MARK_BACK out from its point */
+                printf(FB ": GM-28 #3: the tank's drawn surface at the marker height: %.2f from the axis (bbox half %.1f) - %d vertices, %d in the slab, hull %d; marker on it at %.2f %.2f %.2f\n",
+                       t, TR(), nv, ns, nh, B.mx, B.my, B.mz);
+            } else {
+                B.surfOk = 0;
+                printf(FB ": GM-28 #3: WARNING: no drawn surface found (%d vertices, %d in the slab, t %.2f) - the bbox face\n", nv, ns, t);
+            }
+        }
         B.tankOk = 1;
         printf(FB ": target = the rear-right gas tank at %.1f %.1f (room %d, %.1f from the search point), face %s: marker %.1f %.1f %.1f, stand %.1f %.1f\n",
                B.tx, B.tz, B.tankRoom, sqrtf(bd), k == 0 ? "rear (south)" : k == 1 ? "east" : k == 2 ? "west" : "north", B.mx, B.my, B.mz, B.sx, B.sz);
@@ -732,7 +812,8 @@ static void snapToTank(PropRecord *bp)
         obj->projectile = NULL;
         obj->runtime_bitflags &= ~RUNTIMEBITFLAG_HASPROJECTILE;
     }
-    pos.x = (B.mx - B.nx * 0.6f) * s; pos.y = B.my * s; pos.z = (B.mz - B.nz * 0.6f) * s;   /* on the surface (the marker floats 0.6 off it) */
+    if (B.surfOk) { pos.x = B.surfX * s; pos.y = B.surfY * s; pos.z = B.surfZ * s; }   /* GM-28 #3: on the drawn surface */
+    else { pos.x = (B.mx - B.nx * 0.6f) * s; pos.y = B.my * s; pos.z = (B.mz - B.nz * 0.6f) * s; }
     n.x = B.nx; n.y = 0.0f; n.z = B.nz;
     obj->runtime_pos.f[0] = pos.x; obj->runtime_pos.f[1] = pos.y; obj->runtime_pos.f[2] = pos.z;
     sub_GAME_7F0439B8(obj, &pos, bp->stan ? bp->stan : B.tank->stan, &n);
@@ -839,7 +920,7 @@ static Gfx *markerDraw(Gfx *gdl)
         for (b = 0; b < 2; b++) {
             f32 c8[8][3];
             for (i = 0; i < 8; i++) {
-                f32 sx = (i & 1) ? box[b][0] : -box[b][0], sy = ((i & 2) ? box[b][1] : -box[b][1]) + box[b][3], sd = (i & 4) ? box[b][2] : 0.2f;
+                f32 sx = (i & 1) ? box[b][0] : -box[b][0], sy = ((i & 2) ? box[b][1] : -box[b][1]) + box[b][3], sd = (i & 4) ? box[b][2] : FB_MARK_BACK;
                 c8[i][0] = cx + rx * sx + B.nx * sd; c8[i][1] = cy + sy; c8[i][2] = cz + rz * sx + B.nz * sd;
             }
             for (j = 0; j < 6; j++) for (i = 0; i < 4; i++) {
@@ -888,6 +969,8 @@ void facend_bomb_info(FacendBombInfo *o)
     o->active = facend_bomb_active(); o->armed = B.armed; o->gaveBomb = B.gaveBomb;
     o->haveBomb = bondinvHasInvItem(ITEM_BOMBCASE); o->ammo = bombCount();
     o->markerOn = B.markerOn; o->markerOnT = B.markerOn || B.markerOnT ? B.markerOnT : -1; o->markerDraws = B.markerDraws; o->markerBeforeGlass = B.markerBeforeGlass;
+    o->surfOk = B.surfOk; o->surfR = B.surfR; o->surfX = B.surfX; o->surfZ = B.surfZ; o->surfVerts = B.surfVerts;
+    o->markGap = B.surfOk ? (B.mx - B.surfX) * B.nx + (B.mz - B.surfZ) * B.nz + FB_MARK_BACK : 99.0f;   /* the marker's back face to the surface along the normal */
     o->tankOk = B.tankOk; o->tankRoom = B.tankRoom; o->tankX = B.tx; o->tankZ = B.tz; o->markX = B.mx; o->markY = B.my; o->markZ = B.mz; o->nx = B.nx; o->nz = B.nz;
     o->standX = B.sx; o->standZ = B.sz;
     o->gateBlockedEarly = B.blockEarly; o->gateBlockedSpot = B.blockSpot; o->gateAllowed = B.allowed;

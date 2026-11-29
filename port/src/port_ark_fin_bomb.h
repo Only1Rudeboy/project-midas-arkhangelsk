@@ -66,6 +66,7 @@ Gfx *facend_bomb_draw(Gfx *gdl);    /* portArkWorldDraw: the green ghost */
 
 typedef struct FacendBombInfo {
     s32 active, armed, gaveBomb, haveBomb, ammo, markerOn, markerOnT, markerDraws, markerBeforeGlass;
+    s32 surfOk, surfVerts; f32 surfR, surfX, surfZ, markGap;   /* GM-28 #3 (t1018u): the drawn surface, the marker's gap to it (want ~0) */
     s32 tankOk, tankRoom; f32 tankX, tankZ, markX, markY, markZ, nx, nz, standX, standZ;
     s32 gateBlockedEarly, gateBlockedSpot, gateAllowed, thrown, thrownT, planted, plantT, plantOnTank, plantParentTank; f32 plantDist;
     s32 remain, switched, switchT, switchDuringCountdown, pressBlocked, countdownOn;

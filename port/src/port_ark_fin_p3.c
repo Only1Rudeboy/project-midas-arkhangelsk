@@ -100,7 +100,7 @@ static const char *const kStage[] = { "none", "squad", "volley", "broken", "jump
 enum { JS_NONE, JS_TO_WINDOW, JS_AIR, JS_DONE, JS_DEAD };
 
 typedef struct P3Jumper {
-    ChrRecord *c; s16 num; s32 slot, pane, st, t, assist, stuck, hits, lastHitT, killTarget, dead, boosted, landed;
+    ChrRecord *c; s16 num; s32 slot, pane, st, t, assist, stuck, hits, lastHitT, killTarget, dead, boosted, landed, lane, repl, killedBy;   /* killedBy 1 Alec 2 Bond (t1017u) */
     f32 realMax, wx, wy, wz, lx, ly, lz;
     FacendClip clip; s32 useClip, crossed;   /* GM-9: the box-authored jump clip drives him (port_ark_fin_clip.c) */
 } P3Jumper;
@@ -113,8 +113,10 @@ static struct {
     s32 crossed, crossJumper, crossT, alecRoundsPreCross, alecAimTicks, aimPane, suppressIdx, clipJumps, clipEnded;
     f32 laneIx, laneIz;   /* the glass wall's inside normal the lanes were laid out on */
     s32 lined, lineFired;   /* GM-25: jumpers in the line below / rounds a lined-up jumper fired (want 0) */
-    P3Jumper j[FACEND_P3_JUMPERS];
+    P3Jumper j[FACEND_P3_SLOTS];
     s32 fightOn, fightOnTicks;   /* GM-28 #1: Alec fights on in the bomb wait */
+    s32 nJ0, glassT, respawns, respawnJumped, respawnLanded, jumperDeaths, deathsAlec, deathsBond, respawnByBond, spawnFails, laneRr, nextNum;   /* GM-28 t1016u / t1017u */
+    s32 owedT[FACEND_P3_RESPAWN_MAX], owedBond[FACEND_P3_RESPAWN_MAX], nOwed, owedTotal, owedDropped;
 } Q;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
@@ -379,9 +381,11 @@ static void pickJumpers(void)
             if (!j->useClip && !landingFor(Q.nJ, pane, &j->lx, &j->ly, &j->lz)) { j->lx = j->wx; j->lz = j->wz; j->ly = ly + 22.0f; printf(P3 ": jumper %d: no landing found - stays at the opening\n", Q.nJ); }
             printf(P3 ": jumper %d = squad %d (chr 0x%x) through pane %d: window %.1f %.1f -> landing %.1f %.1f %.1f%s\n", Q.nJ, best, (u32)(u16)c->chrnum,
                    pane == 1 ? 311 : 312, j->wx, j->wz, j->lx, j->ly, j->lz, j->killTarget ? " (Alec's target)" : "");
+            j->lane = Q.nJ;
             Q.nJ++;
         }
     }
+    Q.nJ0 = Q.nJ;
     Q.nextJumpT = 0;
 }
 static void jumpBegin(P3Jumper *j, s32 i)
@@ -398,7 +402,7 @@ static void jumpBegin(P3Jumper *j, s32 i)
         if (!tileAt(ax, ay - 22.0f, az, &fy)) fy = (j->wy) * s;
         if (facend_clip_begin(&j->clip, c, portAnimExtAnim(FACEND_P3_JUMP_ANIM), port_anim_p3_glass_jump_path, FACEND_P3_JUMP_FRAMES,
                               j->wx, j->wz, atan2f(-Q.laneIx, -Q.laneIz), fy / s, FACEND_P3_JUMP_SPEED, 6.0f, 1, 8.0f)) {
-            j->st = JS_AIR; j->t = 0; Q.clipJumps++;
+            j->st = JS_AIR; j->t = 0; if (j->repl) Q.respawnJumped++; else Q.clipJumps++;
             printf(P3 ": jumper %d (chr 0x%x) jumps through pane %d (clip %d, lane %.1f %.1f -> %.1f %.1f)\n", i, (u32)(u16)j->num, j->pane == 1 ? 311 : 312,
                    FACEND_P3_JUMP_ANIM, j->wx, j->wz, j->lx, j->lz);
             return;
@@ -416,7 +420,7 @@ static void jumpBegin(P3Jumper *j, s32 i)
         ModelAnimation *an = portAnimExtAnim(FACEND_P3_JUMP_ANIM);
         if (an) modelSetAnimation(c->model, an, 0, 0.0f, 0.5f, 0.0f);
     }
-    j->st = JS_AIR; j->t = 0;
+    j->st = JS_AIR; j->t = 0; if (j->repl) Q.respawnJumped++;
     printf(P3 ": jumper %d (chr 0x%x) jumps through pane %d\n", i, (u32)(u16)j->num, j->pane == 1 ? 311 : 312);
 }
 /* GM-25 (Rudi t918u): a landed jumper lines up on his landing spot (the lanes put the eight in one row along the
@@ -449,16 +453,96 @@ static void jumpLand(P3Jumper *j, s32 i)
     if (a) faceXZ(c, a->prop->pos.x / sc(), a->prop->pos.z / sc());
     c->seen_bond_time = g_GlobalTimer;
     j->st = JS_DONE; j->landed = 1;
+    if (j->repl) Q.respawnLanded++;
     holdLine(c);   /* GM-25: lines up and holds - no fire (was kP3Fight / kP3FightAlec) */
-    Q.lined++;
+    if (!j->repl) Q.lined++;   /* (the first eight - the replacements are counted in respawnLanded) */
     facend_squad_join(c, SQT_LOWER, j->lx, j->lz, NULL, NULL, 1, "a jumper landed: his post in the line below the glass");   /* GM-26 */
     printf(P3 ": jumper %d landed at %.1f %.1f %.1f room %d (%d ticks) - in the line below the glass, aim only at Alec\n", i, j->lx, c->prop->pos.y / sc(), j->lz,
            c->prop->stan ? (s32)c->prop->stan->room : -1, j->t);
+}
+/* GM-28 (Rudi t1016u / t1017u): "es sollen immer guards aus dem glasraum kommen und runterspringen" - every jumper
+ * down (Alec's kill or Bond's) owes a replacement: FACEND_P3_RESPAWN_DELAY later a soldier appears at the back of
+ * room 62 and takes a free lane (its first man is down) - the run to the opening, the jump, the line below */
+#define FACEND_P3_RESPAWN_DELAY 45
+extern s32 facend_p4_abs_t(void);
+extern s32 facend_p4_surrendered(void);
+extern ChrRecord *portArkFacendSpawnSoldier(s32 body, s32 chrnum);
+extern s32 chrGetNumFree(void);
+s32 facend_p3_respawn_on(void)
+{
+    FacendPhase ph = facend_phase();
+    return Q.entered && Q.nJ0 > 0 && portArkFacendGlassBroken() && !facend_p4_surrendered()
+        && ph >= FACEND_PHASE_GLASS_VOLLEY && ph <= FACEND_PHASE_DOOR_BLAST_STORM;
+}
+s32 facend_p3_glass_t(void) { return Q.entered && Q.glassT > 0 ? Q.glassT - 1 : -1; }
+static void oweReplacement(s32 byBond, s32 i)
+{
+    if (!facend_p3_respawn_on()) return;
+    if (Q.owedTotal >= FACEND_P3_RESPAWN_MAX) { printf(P3 ": jumper %d down - the replacement cap (%d) is reached\n", i, FACEND_P3_RESPAWN_MAX); return; }
+    Q.owedT[Q.nOwed] = Q.stT + FACEND_P3_RESPAWN_DELAY; Q.owedBond[Q.nOwed] = byBond; Q.nOwed++; Q.owedTotal++;
+    printf(P3 ": GM-28: jumper %d down (%s) - the glass room sends a replacement (%d owed)\n", i, byBond ? "Bond's kill" : "Alec's kill", Q.nOwed);
+}
+static s32 freeLane(void)
+{
+    s32 k, i, n = Q.nJ0;
+    for (k = 0; k < n; k++) {
+        s32 L = (Q.laneRr + k) % n, busy = 0;
+        for (i = 0; i < Q.nJ; i++) if (Q.j[i].lane == L && Q.j[i].st != JS_DEAD) { busy = 1; break; }
+        if (!busy) { Q.laneRr = (L + 1) % n; return L; }
+    }
+    return -1;
+}
+static s32 claimNum3(void)
+{
+    s32 n;
+    for (n = 0; n < 64; n++) {
+        s32 num = 0x1C0 + (Q.nextNum++ & 0x3f), i, used = 0;   /* replacement jumpers 0x1c0 .. 0x1ff (squad 0x180.., pursuers 0x140.., storm 0xd0..) */
+        for (i = 0; i < g_NumChrSlots; i++) if (g_ChrSlots[i].model && g_ChrSlots[i].chrnum == num) { used = 1; break; }
+        if (!used) return num;
+    }
+    return 0x1ff;
+}
+static void respawnTick(void)
+{
+    s32 k, L;
+    ChrRecord *c;
+    P3Jumper *j, *src;
+    if (!Q.nOwed) return;
+    if (!facend_p3_respawn_on()) { printf(P3 ": GM-28: the glass room stops sending men (%d owed dropped)\n", Q.nOwed); Q.owedDropped += Q.nOwed; Q.nOwed = 0; return; }
+    if (Q.stT < Q.owedT[0] || Q.nJ >= FACEND_P3_SLOTS) return;
+    if ((L = freeLane()) < 0) return;
+    if (chrGetNumFree() < 2 || facend_slot_claimable() < 0) { Q.spawnFails++; Q.owedT[0] = Q.stT + 30; return; }
+    if (!(c = portArkFacendSpawnSoldier(BODY_Russian_Soldier, claimNum3()))) { Q.spawnFails++; Q.owedT[0] = Q.stT + 30; return; }
+    src = &Q.j[L];
+    {   /* he comes in at the back of room 62, behind his lane (out of the line of the panes) */
+        f32 x = src->wx + Q.laneIx * 70.0f, z = src->wz + Q.laneIz * 70.0f;
+        if (!placeChr(c, x, P3_UPPER_FLOOR, z) && !placeChr(c, src->wx + Q.laneIx * 40.0f, P3_UPPER_FLOOR, src->wz + Q.laneIz * 40.0f) && !placeChr(c, 1600.0f, P3_UPPER_FLOOR, -470.0f)) {
+            c->hidden |= CHRHIDDEN_REMOVE; Q.spawnFails++; Q.owedT[0] = Q.stT + 30;
+            printf(P3 ": GM-28: no floor in room 62 for a replacement\n");
+            return;
+        }
+    }
+    j = &Q.j[Q.nJ];
+    memset(j, 0, sizeof *j);
+    j->c = c; j->num = c->chrnum; j->slot = -1; j->pane = src->pane; j->st = JS_NONE; j->lane = L; j->repl = 1;
+    j->wx = src->wx; j->wz = src->wz; j->wy = src->wy; j->lx = src->lx; j->ly = src->ly; j->lz = src->lz;
+    j->useClip = src->useClip;
+    j->realMax = c->maxdamage > 0.5f ? c->maxdamage : 4.0f;
+    j->killTarget = 1;
+    c->alertness = 255;
+    setAi(c, kP3Sleep);
+    Q.respawns++; if (Q.owedBond[0]) Q.respawnByBond++;
+    printf(P3 ": GM-28: REPLACEMENT %d (jumper %d, chr 0x%x, for %s) comes into room 62 - lane %d, pane %d\n", Q.respawns, Q.nJ, (u32)(u16)c->chrnum,
+           Q.owedBond[0] ? "Bond's kill" : "Alec's kill", L, j->pane == 1 ? 311 : 312);
+    Q.nJ++;
+    for (k = 1; k < Q.nOwed; k++) { Q.owedT[k - 1] = Q.owedT[k]; Q.owedBond[k - 1] = Q.owedBond[k]; }
+    Q.nOwed--;
 }
 static void tickJumpers(s32 dt)
 {
     s32 i;
     Q.nextJumpT -= dt;
+    respawnTick();
     for (i = 0; i < Q.nJ; i++) {
         P3Jumper *j = &Q.j[i];
         ChrRecord *c = j->c;
@@ -469,7 +553,12 @@ static void tickJumpers(s32 dt)
                 f32 fy = 0;
                 facend_clip_release(&j->clip, tileAt(j->clip.x, j->clip.y, j->clip.z, &fy) ? fy / sc() : P3_HALL_FLOOR);
             }
-            if (!j->dead) printf(P3 ": jumper %d (chr 0x%x) down (%s)\n", i, (u32)(u16)j->num, j->st == JS_DONE ? "after landing" : "before the jump");
+            if (!j->dead) {
+                j->killedBy = (j->hits >= FACEND_P3_NEED(i)) ? 1 : 2;   /* Alec's counted kill, else Bond's (or a stray) */
+                Q.jumperDeaths++; if (j->killedBy == 1) Q.deathsAlec++; else Q.deathsBond++;
+                printf(P3 ": jumper %d (chr 0x%x) down (%s, killed by %s)\n", i, (u32)(u16)j->num, j->st == JS_DONE ? "after landing" : "before the jump", j->killedBy == 1 ? "Alec" : "Bond");
+                oweReplacement(j->killedBy == 2, i);
+            }
             j->dead = 1; j->st = JS_DEAD;
             continue;
         }
@@ -508,7 +597,7 @@ static void tickJumpers(s32 dt)
             break;
         case JS_AIR:
             if (j->useClip) {
-                if (j->clip.ended) { Q.clipEnded++; jumpLand(j, i); }
+                if (j->clip.ended) { if (!j->repl) Q.clipEnded++; jumpLand(j, i); }
                 else if (j->t > 8 * TPS) { j->stuck++; printf(P3 ": jumper %d: the clip did not end in 8 s (frame %.1f) - landed\n", i, j->clip.frame); jumpLand(j, i); }
                 break;
             }
@@ -521,7 +610,7 @@ static void tickJumpers(s32 dt)
 static s32 jumpersResolved(void)
 {
     s32 i;
-    for (i = 0; i < Q.nJ; i++) if (Q.j[i].st != JS_DONE && Q.j[i].st != JS_DEAD) return 0;
+    for (i = 0; i < Q.nJ0; i++) if (Q.j[i].st != JS_DONE && Q.j[i].st != JS_DEAD) return 0;
     return 1;
 }
 
@@ -570,7 +659,7 @@ void facend_p3_note_hit(ChrRecord *c, s32 byPlayer)
 }
 /* GM-28 #1 (Rudi t976u): after the handoff (the bomb wait) Alec does not stand idle - he fights on against every
  * landed jumper still up (facend_p3_fight_on, port_ark_fin_p4.c); package 3 itself keeps its kill count */
-static s32 p3Cap(void) { return Q.fightOn ? FACEND_P3_JUMPERS : FACEND_P3_ALEC_KILLS; }
+static s32 p3Cap(void) { return Q.fightOn ? 100000 : FACEND_P3_ALEC_KILLS; }   /* GM-28 t1016u: in the fight-on the glass room keeps sending men - no cap */
 extern void facend_alec_engaged(void);
 static void alecFight(ChrRecord *a, s32 dt);
 s32 facend_p3_fight_on(ChrRecord *a, s32 dt)
@@ -722,9 +811,14 @@ void facend_p3_tick(s32 dt)
     if (!Q.entered) facend_p3_enter();
     Q.stT += dt; Q.abT += dt;
     watchPanes();
+    if (!Q.glassT && portArkFacendGlassBroken()) { Q.glassT = facend_p4_abs_t() + 1; printf(P3 ": GM-28: the glass is down at clock %d - the decoder door blows at +%d s\n", Q.glassT - 1, FACEND_P4_GLASS_TO_BLAST / TPS); }
     facend_decals_tick();
     ourumovSafe();
     if (a) alecCover(a, dt);
+    if (Q.glassT && Q.stage >= P3S_BROKEN && Q.stage < P3S_HANDOFF && facend_p4_abs_t() - (Q.glassT - 1) >= FACEND_P4_GLASS_TO_BLAST - 2) {   /* GM-28 t1016u */
+        printf(P3 ": GM-28: 20 s since the glass broke during %s (kills %d) - handoff: the decoder door blows\n", kStage[Q.stage], Q.kills);
+        stage(P3S_HANDOFF, "20 s after the glass");
+    }
     if (facend_bomb_planted() && Q.stage >= P3S_BROKEN && Q.stage < P3S_HANDOFF) {   /* GM-19: the bomb is set - the door blows now */
         printf(P3 ": the 6-minute bomb is set during %s (kills %d) - handoff: the decoder door blows\n", kStage[Q.stage], Q.kills);
         stage(P3S_HANDOFF, "the bomb is set");
@@ -787,8 +881,10 @@ void facend_p3_info(FacendP3Info *o)
     portArkFacendAlecVolley(&shots, &hits); o->alecShots = shots; o->alecHits = hits;
     for (k = 0; k < 3; k++) { ObjectRecord *p = portArkFacendPaneObj(k); o->holes[k] = p ? facend_decals_count(p->prop) : 0; }
     o->holesCaptured = facend_decals_captured(); o->holesCapped = facend_decals_capped(); o->holesCleared = facend_decals_cleared(); o->holeAge = facend_decals_oldest_age();
-    o->jumpers = Q.nJ;
-    for (i = 0; i < Q.nJ; i++) {
+    o->jumpers = Q.nJ0;
+    o->nJ0 = Q.nJ0; o->respawns = Q.respawns; o->respawnJumped = Q.respawnJumped; o->respawnLanded = Q.respawnLanded; o->jumperDeaths = Q.jumperDeaths;
+    o->deathsAlec = Q.deathsAlec; o->deathsBond = Q.deathsBond; o->respawnByBond = Q.respawnByBond; o->respawnOwed = Q.owedTotal; o->respawnDropped = Q.owedDropped; o->respawnPending = Q.nOwed; o->glassT = facend_p3_glass_t();
+    for (i = 0; i < Q.nJ0; i++) {
         P3Jumper *j = &Q.j[i];
         if (j->st >= JS_AIR) o->jumpStarted++;
         if (j->landed) o->jumpLanded++;
@@ -798,7 +894,7 @@ void facend_p3_info(FacendP3Info *o)
         o->landRoom[i] = (j->c && j->c->chrnum == j->num && j->c->prop && j->c->prop->stan) ? (s32)j->c->prop->stan->room : -1;
     }
     o->alecKills = Q.kills; o->killedByBond = Q.killedByBond; o->handoff = Q.handoff; o->handoffRefused = Q.handoffRefused; o->line = Q.line;
-    for (i = 0; i < Q.nJ; i++) o->alecHitN += Q.j[i].hits;
+    for (i = 0; i < Q.nJ0; i++) o->alecHitN += Q.j[i].hits;
     o->whatIfGlass = Q.whatIfGlass; o->whatIfSquad = Q.whatIfSquad;
     o->lined = Q.lined; o->lineFired = Q.lineFired;
     o->crossed = Q.crossed; o->crossJumper = Q.crossed ? Q.crossJumper : -1; o->crossT = Q.crossT;
@@ -814,6 +910,26 @@ s32 facend_p3_test_bond_breaks(s32 k)
     o->flags &= ~PROPFLAG_INVINCIBLE;
     sub_GAME_7F04DCB4(o);
     return 1;
+}
+/* GM-28 (t1017u) test: Bond kills one landed jumper (a real player kill through the stock hit path) - 1 = done */
+s32 facend_p3_test_bond_kill_jumper(void)
+{
+    s32 i;
+    for (i = Q.nJ - 1; i >= 0; i--) {
+        P3Jumper *j = &Q.j[i];
+        ChrRecord *c = j->c;
+        coord3d dir;
+        if (j->st != JS_DONE || !liveChr(c) || i == Q.fightIdx) continue;
+        c->chrflags &= ~CHRFLAG_INVINCIBLE;
+        if (j->boosted) { c->maxdamage = j->realMax; j->boosted = 0; }
+        c->damage = c->maxdamage > 0.5f ? c->maxdamage : 4.0f;
+        dir.x = 0.0f; dir.y = 0.0f; dir.z = 1.0f;
+        if (g_CurrentPlayer && g_CurrentPlayer->prop) { dir.x = c->prop->pos.x - g_CurrentPlayer->prop->pos.x; dir.z = c->prop->pos.z - g_CurrentPlayer->prop->pos.z; }
+        handles_shot_actors(c, HIT_CHEST, &dir, ITEM_WPPK, 1);
+        printf(P3 ": TEST: Bond kills landed jumper %d (chr 0x%x)\n", i, (u32)(u16)j->num);
+        return 1;
+    }
+    return 0;
 }
 s32 facend_p3_test_bond_kills_squad(void)
 {
@@ -867,7 +983,7 @@ s32 facend_p3_post(s32 k, s32 upper, f32 *x, f32 *z)
     f32 ix = 0.0f, iz = 1.0f, px, py, pz;
     s32 pane;
     if (k < 0 || k >= FACEND_P3_JUMPERS) return 0;
-    if (k < Q.nJ) { *x = upper ? Q.j[k].wx : Q.j[k].lx; *z = upper ? Q.j[k].wz : Q.j[k].lz; return 1; }
+    if (k < Q.nJ0) { *x = upper ? Q.j[k].wx : Q.j[k].lx; *z = upper ? Q.j[k].wz : Q.j[k].lz; return 1; }
     if (!insideNormal(&ix, &iz)) { ix = 0.0f; iz = 1.0f; }
     pane = k < 4 ? FACEND_P3_LANE_PANE : 3 - FACEND_P3_LANE_PANE;
     if (!portArkFacendPaneObj(pane)) pane = 3 - pane;
@@ -875,11 +991,12 @@ s32 facend_p3_post(s32 k, s32 upper, f32 *x, f32 *z)
     if (upper) { *x = px - iz * kOff[k] + ix * FACEND_P3_LANE_IN; *z = pz + ix * kOff[k] + iz * FACEND_P3_LANE_IN; return 1; }
     {   /* below the glass: as far out as the jumpers landed (their mean), else 60 */
         f32 dsum = 0.0f; s32 i, n = 0;
-        for (i = 0; i < Q.nJ; i++) { dsum += -(Q.j[i].lx - Q.j[i].wx) * ix - (Q.j[i].lz - Q.j[i].wz) * iz - FACEND_P3_LANE_IN; n++; }
+        for (i = 0; i < Q.nJ0; i++) { dsum += -(Q.j[i].lx - Q.j[i].wx) * ix - (Q.j[i].lz - Q.j[i].wz) * iz - FACEND_P3_LANE_IN; n++; }
         dsum = n ? dsum / (f32)n : 60.0f;
         if (dsum < 30.0f || dsum > 200.0f) dsum = 60.0f;
         *x = px - iz * kOff[k] - ix * dsum; *z = pz + ix * kOff[k] - iz * dsum;
     }
     return 1;
 }
-s32 facend_p3_lanes(void) { return Q.nJ; }
+s32 facend_p3_lanes(void) { return Q.nJ0; }
+s32 facend_p3_num_jumper(s32 num) { s32 i; for (i = 0; i < Q.nJ; i++) if ((s32)(u16)Q.j[i].num == (s32)(u16)num) return 1; return 0; }

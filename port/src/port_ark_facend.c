@@ -3822,7 +3822,7 @@ s32 portArkFacendKeepOpenActs(void) { return S.keepOpenActs; }   /* GM-28 #7 tes
 /* GM-28 #7: propobj.c doorActivate - every OPENING start of a door in Arkhangelsk; the most starts of one door within
  * one second (60 ticks) are kept for the test (a stuck-sounding door restarts every tick) */
 static struct { DoorRecord *d; s32 t0, n; } s_dact[8];
-static s32 s_dactMax, s_dactWarn;
+static s32 s_dactMax, s_dactWarn, s_dactOther;
 s32 portArkDoorActivated(DoorRecord *door, s32 state)
 {
     extern s32 g_GlobalTimer;
@@ -3842,13 +3842,20 @@ s32 portArkDoorActivated(DoorRecord *door, s32 state)
     if (g_GlobalTimer - s_dact[k].t0 > 60 || g_GlobalTimer < s_dact[k].t0) { s_dact[k].t0 = g_GlobalTimer; s_dact[k].n = 0; }
     s_dact[k].n++;
     if (door == decoderDoor()) { static s32 said; if (said++ < 3) printf(FE ": decoder door start #%d: at %.2f, maxFrac %.2f, state %d\n", said, door->openPosition, door->maxFrac, (s32)door->openstate); }
-    if (s_dact[k].n > s_dactMax) s_dactMax = s_dact[k].n;
+    {   /* GM-28 #7 (t1007u: finale-only suite): the test judges the finale's doors (finale corridor + bottling hall, rooms 59-70,
+         * and the decoder door); a door elsewhere in the Facility bouncing on a guard the NPC layer parks in its frame is
+         * logged for the NPC bot, not counted here */
+        s32 rm = (door->prop && door->prop->stan) ? (s32)door->prop->stan->room : -1;
+        s32 fin = door == decoderDoor() || rm < 0 || (rm >= 136 + 59 && rm <= 136 + 70);
+        if (fin) { if (s_dact[k].n > s_dactMax) s_dactMax = s_dact[k].n; }
+        else if (s_dact[k].n > s_dactOther) { s_dactOther = s_dact[k].n; if (s_dactOther == 4) printf(FE ": GM-28 #7: a door outside the finale (room %d) restarted %d times within 1 s - NPC layer (not the finale test)\n", rm, s_dactOther); }
+    }
     if (s_dact[k].n == 4 && s_dactWarn++ < 6) printf(FE ": WARNING: door %p restarted %d times within 1 s (%s) at raw %.0f %.0f %.0f, phase %d\n", (void *)door, s_dact[k].n, door == decoderDoor() ? "the decoder door" : "a door", door->prop ? door->prop->pos.x : 0.0f, door->prop ? door->prop->pos.y : 0.0f, door->prop ? door->prop->pos.z : 0.0f, (s32)S.phase);
     return 0;
 }
 s32 portArkDoorHoldBlocked(void) { return s_holdBlocked; }
 s32 portArkDoorRestartMax(void) { return s_dactMax; }
-void portArkDoorRestartReset(void) { s_dactMax = 0; s_dactWarn = 0; s_holdBlocked = 0; s_holdShutT = -100; memset(s_dact, 0, sizeof s_dact); }
+void portArkDoorRestartReset(void) { s_dactMax = 0; s_dactOther = 0; s_dactWarn = 0; s_holdBlocked = 0; s_holdShutT = -100; memset(s_dact, 0, sizeof s_dact); }
 s32 portArkFacendBreakTicks(void) { return S.broken ? S.breakTicks : -1; }
 
 s32 portArkFacendTestOpenDoor(void)

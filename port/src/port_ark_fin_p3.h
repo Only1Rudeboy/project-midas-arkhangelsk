@@ -35,6 +35,8 @@ struct ChrRecord;
 #define FACEND_P3_START_DELAY      20      /* GM-18 (5.7): ticks in cover with the KF7 before package 3 (was 90) */
 #define FACEND_P3_FIRE_BEAT        40      /* GM-18 (5.7): package 3 start -> Ourumov's "Fire!" (the pre-staged squad is in place) */
 #define FACEND_P3_JUMPERS          8       /* GM-25 (Rudi t918u): ALL the glass-room soldiers jump through the openings (PORT_ARK_FE_N_GLASS - 1) */
+#define FACEND_P3_SLOTS            32      /* GM-28 (t1016u/t1017u): the first eight + the replacements that come out of the glass room */
+#define FACEND_P3_RESPAWN_MAX      24      /* replacements per run at most (any kill of a jumper - Alec's or Bond's - sends one) */
 #define FACEND_P3_ALEC_KILLS       3       /* of them Alec drops (some, not all) - GM-25: the others line up below and hold */
 #define FACEND_P3_HITS             3       /* GM-28 #2: counted hits per kill - 3 or 4 like Bond's (FACEND_P3_NEED) */
 #define FACEND_P3_NEED(i)          (FACEND_P3_HITS + ((i) & 1))
@@ -66,11 +68,13 @@ typedef struct FacendP3Info {
     s32 lined, lineFired;   /* GM-25: jumpers lined up below / rounds fired by a lined-up jumper */
     f32 landY[FACEND_P3_JUMPERS], landX[FACEND_P3_JUMPERS], landZ[FACEND_P3_JUMPERS];
     s32 landRoom[FACEND_P3_JUMPERS];
+    s32 nJ0, respawns, respawnJumped, respawnLanded, jumperDeaths, deathsAlec, deathsBond, respawnByBond, glassT, respawnOwed, respawnDropped, respawnPending;   /* GM-28 t1016u / t1017u */
 } FacendP3Info;
 void facend_p3_info(FacendP3Info *o);
 const char *facend_p3_stage_name(s32 st);
 s32  facend_p3_test_bond_breaks(s32 k);        /* What-If test: Bond's round breaks pane k (1 = 311, 2 = 312) */
-s32  facend_p3_test_bond_kills_squad(void);    /* What-If test: Bond kills every live squad soldier */
+s32  facend_p3_test_bond_kills_squad(void);
+s32  facend_p3_test_bond_kill_jumper(void);     /* GM-28 t1017u test: Bond kills one landed jumper */    /* What-If test: Bond kills every live squad soldier */
 /* package 4 */
 void facend_p3_tail(s32 dt);                    /* after the handoff: a jumper still in the air lands */
 struct ChrRecord *facend_p3_jumper(s32 i);      /* landed live jumper i, else NULL (i < FACEND_P3_JUMPERS) */
@@ -78,6 +82,12 @@ s32  facend_p3_is_jumper(struct ChrRecord *c);
 /* GM-26: the formation posts (port_ark_fin_squad.c): lane k's window spot (upper 1) or its landing below (upper 0) */
 s32 facend_p3_post(s32 k, s32 upper, f32 *x, f32 *z);
 s32 facend_p3_lanes(void);
+/* GM-28 (t1016u / t1017u): the glass room keeps sending men - every jumper down (Alec's kill or Bond's) gets a
+ * replacement that comes into room 62 (port_ark_fin_squad.c) and jumps; open from the break to Alec's surrender */
+s32 facend_p3_respawn_on(void);
+s32 facend_p3_adopt(struct ChrRecord *c);       /* a replacement is at his room-62 post: he runs to a lane and jumps (1 = taken) */
+s32 facend_p3_num_jumper(s32 num);             /* 1 = chrnum belongs to a jumper (first eight or a replacement) */
+s32 facend_p3_glass_t(void);                    /* p4 clock (facend_p4_abs_t) at the break, -1 before */
 s32 facend_p3_fight_on(struct ChrRecord *a, s32 dt);   /* GM-28 #1: 1 = Alec fights the landed jumpers still up */
 s32 facend_p3_fight_on_ticks(void);
 #endif

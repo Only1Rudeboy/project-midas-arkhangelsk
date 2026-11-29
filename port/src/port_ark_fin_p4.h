@@ -40,7 +40,10 @@ struct DoorRecord;
 #define P4_SURRENDER_BEAT          40         /* GM-25: gun down, then the walk */
 #define FACEND_P4_RAIL_SURRENDER   5          /* GM-28 (t997u): live men on the railing at once -> Alec gives up */
 #define FACEND_P4_AMMO_OUT         (60 * 60)  /* GM-28 (t999u): 60 s after the blast Alec is out of ammo -> he gives up */
-#define FACEND_P4_UNARMED_GRACE    120        /* GM-28 (t1000u): ticks after "Holster your weapon." */
+#define FACEND_P4_UNARMED_GRACE    300        /* GM-28 (t1016u): from the hostage moment Bond has 5 s to go unarmed, else Alec is shot */
+#define FACEND_P4_GLASS_TO_BLAST   (20 * 60)  /* GM-28 (t1016u): the decoder door blows 20 s after the glass breaks (not the bomb) */
+#define FACEND_P4_STORM_AFTER_BLAST 20        /* GM-28 (t1016u): ticks blast -> Ourumov runs down (with the storm) */
+#define FACEND_P4_OURU_DOWN_WAIT   (25 * 60)  /* GM-28 (t1016u): Ourumov not down in the hall this long after the storm start: Alec gives up anyway */
 #define FACEND_P4_OURU_REACH       25         /* GM-28: s - Ourumov still not at Alec: set beside him (assist) */
 #define FACEND_P4_ALEC_BEAT        120        /* blast -> "Alec?" + the storm comes in */
 #define FACEND_P4_SQ_ENGLAND       10         /* Alec's last line */
@@ -90,6 +93,7 @@ typedef struct FacendP4Info {
     /* GM-19 (5.8) */
     s32 tableau, tableauT, tableauOnLock;   /* GM-25: the plant view's tableau */
     s32 rollAt, rollByB, rollFallback, holdFiredAfter, holdChecks, nervRoll, execRoll;   /* GM-25: the cart-roll beat */
+    s32 blastByGlass, blastGlassDt, ouruRunStartT, ouruDownT, ouruRunMax, ouruWalkTicks, unarmStartT, unarmDoneT, hostStartT, ouruMoveT, ouruExHoldT, absT; f32 ouruAvgSpeed;   /* GM-28 t1016u */
     s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
     s32 gateHeld, gateSwept, gateVoided, gateOpenT, nervRounds, nervBondHits, turnMax, backDone, exDone, exVoidNum, offAim, offAimMax, offAimSamples, holdTicks, rogueNum;   /* GM-28 */
     f32 turnMaxStep;
@@ -114,7 +118,9 @@ s32 facend_p4_cart_free(void);                                 /* 1 from the cea
 s32 facend_p4_distract(s32 on, f32 x, f32 z);                  /* the hall soldiers look round at (x, z) / fight again */
 s32 facend_p4_firing(void);
 /* GM-26: the squad (port_ark_fin_squad.c) */
-s32 facend_p4_blasted(void);                                     /* 1 once the decoder door is blown */
+s32 facend_p4_blasted(void); 
+s32 facend_p4_abs_t(void);                                      /* GM-28: the finale clock (ticks, every phase != IDLE) */
+s32 facend_p4_surrendered(void);                                /* GM-28: 1 once Alec has given up */                                    /* 1 once the decoder door is blown */
 s32 facend_p4_route_down(f32 legs[][2], s32 max, s32 toFloor);   /* room 61 -> through the blown frame (-> the stairs down) */
 s32 facend_fire_gate(void);              /* GM-28 #9: 1 = nobody may fire at Bond (seal .. the conveyor button) */
 s32 facend_p4_unarmed_rule(void);       /* GM-28 (t1000u): 1 = Bond must be unarmed now (surrender .. DONE) */

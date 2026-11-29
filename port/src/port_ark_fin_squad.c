@@ -425,6 +425,7 @@ static void tickMember(SqMember *m, s32 i, s32 dt)
         m->st = MS_DEAD; S.deaths++;
         printf(SQL ": %s chr 0x%x down (%s post %d)%s\n", m->repl ? "replacement" : "squad soldier", (u32)(u16)m->num, tierName(m->tier), m->post,
                S.replaceOn ? " - a replacement comes from the lab rooms behind" : "");
+        if (facend_p3_respawn_on() && facend_p3_num_jumper(m->num)) { printf(SQL ": chr 0x%x was a jumper - the glass room replaces him (package 3)\n", (u32)(u16)m->num); return; }   /* GM-28 t1016u */
         if (S.replaceOn && S.nPend < SQ_MAXM && S.replSpawned + S.nPend < FACEND_SQUAD_MAXREPL) { S.pending[S.nPend] = S.absT + FACEND_SQUAD_RESPAWN; S.pendTier[S.nPend] = m->tier; S.pendPost[S.nPend] = m->post; S.nPend++; }
         return;
     }

@@ -1441,7 +1441,7 @@ void facend_p2_tick_ambush(s32 dt)
             P.rfSpeed = sqrtf((ax - P.rfX) * (ax - P.rfX) + (az - P.rfZ) * (az - P.rfZ)) / (f32)(dt > 0 ? dt : 1);
             if (anyLive()) {
                 P.rfEngT += dt;
-                if (P.rfSpeed < FACEND_P2_RF_STILL) { P.rfStill += dt; P.rfStillRun += dt; if (P.rfStillRun > P.rfStillMax) P.rfStillMax = P.rfStillRun; }
+                if (P.rfSpeed < FACEND_P2_RF_STILL) { P.rfStill += dt; P.rfStillRun++; if (P.rfStillRun > P.rfStillMax) P.rfStillMax = P.rfStillRun; }   /* GM-28 #16: the longest stop in frames (a slow box runs 2-3 ticks a frame - the hand-off is frames) */
                 else P.rfStillRun = 0;
             }
         } else P.rfSpeed = 9.0f;
