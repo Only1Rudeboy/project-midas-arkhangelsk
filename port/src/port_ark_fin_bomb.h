@@ -25,6 +25,8 @@ struct ChrRecord;
 #define FACEND_BOMB_TANK_X      2061.4f    /* auth: the rear-right tank - the last tank of the row on the right as Bond faces the glass room (+z: +x is left) */
 #define FACEND_BOMB_TANK_Z      (-1120.5f)
 #define FACEND_BOMB_TANK_R      27.5f      /* auth: tank radius (the storm's tank circles, port_ark_fin_p4.c) */
+f32 facend_bomb_tank_radius(void);   /* GM-28: measured from the tank's bbox (fallback FACEND_BOMB_TANK_R) */
+s32 facend_bomb_tank_box(struct PropRecord *q, f32 *cx, f32 *cz, f32 *hx, f32 *hz, f32 *ylo, f32 *yhi);   /* GM-28: world box (auth) */
 #define FACEND_BOMB_MARK_UP     36.0f      /* auth above the hall floor: the marker's centre on the tank face */
 #define FACEND_BOMB_STAND       24.0f      /* auth from the tank face: where Bond stands to set it */
 #define FACEND_BOMB_REACH       44.0f      /* auth from the tank face: farther than this the gate refuses */

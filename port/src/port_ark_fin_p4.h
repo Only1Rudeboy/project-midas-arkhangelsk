@@ -38,6 +38,10 @@ struct DoorRecord;
 #define P4_KNEEL_STOCK             34.7f      /* GM-26 (t938u): Alec kneels this far in front of Ourumov - the original finale's
                                                  * pads 122 / 123 (179 stock units), measured on the runtime pads when they are there */
 #define P4_SURRENDER_BEAT          40         /* GM-25: gun down, then the walk */
+#define FACEND_P4_RAIL_SURRENDER   5          /* GM-28 (t997u): live men on the railing at once -> Alec gives up */
+#define FACEND_P4_AMMO_OUT         (60 * 60)  /* GM-28 (t999u): 60 s after the blast Alec is out of ammo -> he gives up */
+#define FACEND_P4_UNARMED_GRACE    120        /* GM-28 (t1000u): ticks after "Holster your weapon." */
+#define FACEND_P4_OURU_REACH       25         /* GM-28: s - Ourumov still not at Alec: set beside him (assist) */
 #define FACEND_P4_ALEC_BEAT        120        /* blast -> "Alec?" + the storm comes in */
 #define FACEND_P4_SQ_ENGLAND       10         /* Alec's last line */
 #define FACEND_P4_SQ_SHOT          70         /* Ourumov shoots Alec */
@@ -52,6 +56,10 @@ struct DoorRecord;
 #define FACEND_P4_RL_EXECUTE       100        /* Ourumov turns and shoots him */
 #define FACEND_P4_RL_EXEC_HIT      116
 #define FACEND_P4_RL_CANTWIN       180
+/* GM-28 #8 (Rudi t983u): Ourumov's turns are smooth - onto the nervous soldier, then slowly back onto Bond */
+#define FACEND_P4_TURN_STEP        0.07f      /* rad per tick onto the man he shoots (~4 deg) */
+#define FACEND_P4_TURN_BACK        0.035f     /* rad per tick back onto Bond (slow) */
+#define FACEND_P4_NERV_HITS        2          /* the nervous soldier's burst: at most this many real hits on Bond */
 #define FACEND_P4_RL_FIGHT         240        /* everyone fights, Ourumov mortal, phase DONE (once the cart is at the belt) */
 
 void facend_p4_reset(void);
@@ -83,6 +91,12 @@ typedef struct FacendP4Info {
     s32 tableau, tableauT, tableauOnLock;   /* GM-25: the plant view's tableau */
     s32 rollAt, rollByB, rollFallback, holdFiredAfter, holdChecks, nervRoll, execRoll;   /* GM-25: the cart-roll beat */
     s32 blastByBomb, blastFallback, stormOn, stormOnT, shotT, seq, seqT, nervNum, nervFired, nervHitTank, nervDead, nervShotBy, ouruTurned, volley;
+    s32 gateHeld, gateSwept, gateVoided, gateOpenT, nervRounds, nervBondHits, turnMax, backDone, exDone, exVoidNum, offAim, offAimMax, offAimSamples, holdTicks, rogueNum;   /* GM-28 */
+    f32 turnMaxStep;
+    /* GM-28 v2 (t997u-t1000u): the railing, Alec's surrender, Bond unarmed */
+    s32 nervSaw, rogueSaw;   /* GM-28 #8: the nervous soldier saw Bond when he fired (a What-If leg can have Bond out of the hall) */
+    s32 sur, surWhy, surAt, surRail, railMax, railMaxPre, ouruReach, ouruReachT, hostAfterReach, splitSamples, splitBad, splitA, splitB, splitO;
+    s32 unarmOn, unarmGrace, unarmTicks, armedFail, armedFailT, bondKilled, alecStormTicks, voidRunMax, voidChrs; f32 ouruReachD;
     /* GM-25 */
     s32 ouruMid, surSt, surAssist, kneelT, firstSpawnT, spawnBeforeBlast; f32 ouruX, ouruZ, kneelX, kneelZ, alecToOuru, kneelD;
 } FacendP4Info;
@@ -102,5 +116,8 @@ s32 facend_p4_firing(void);
 /* GM-26: the squad (port_ark_fin_squad.c) */
 s32 facend_p4_blasted(void);                                     /* 1 once the decoder door is blown */
 s32 facend_p4_route_down(f32 legs[][2], s32 max, s32 toFloor);   /* room 61 -> through the blown frame (-> the stairs down) */
+s32 facend_fire_gate(void);              /* GM-28 #9: 1 = nobody may fire at Bond (seal .. the conveyor button) */
+s32 facend_p4_unarmed_rule(void);       /* GM-28 (t1000u): 1 = Bond must be unarmed now (surrender .. DONE) */
+s32 facend_p4_test_rogue(void);          /* GM-28 #10 test: a storm soldier fires at Bond against the gate */
 s32 facend_p4_squad_behave(void);                                /* SQB_*: what the squad does now */                                    /* hall soldiers firing at Bond right now */
 #endif

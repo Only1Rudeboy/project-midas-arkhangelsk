@@ -50,8 +50,8 @@ extern void sub_GAME_7F04DCB4(ObjectRecord *obj);
 #define P3 "ark: facend: p3"
 #define TPS 60
 #define P3_ALEC_CHR     0x83
-#define P3_COVER_X      2005.0f    /* package 2's cover spot: rear third of the tanks */
-#define P3_COVER_Z      (-1054.0f)
+#define P3_COVER_X      FACEND_ALEC_COVER_X   /* GM-28 #1: the front tank row (port_ark_fin_p2.h) */
+#define P3_COVER_Z      FACEND_ALEC_COVER_Z
 #define P3_HALL_FLOOR   ((f32)ARK_DY)
 #define P3_UPPER_FLOOR  ((f32)ARK_FY)
 #define P3_STAGGER      25         /* ticks between two jumpers */
@@ -114,6 +114,7 @@ static struct {
     f32 laneIx, laneIz;   /* the glass wall's inside normal the lanes were laid out on */
     s32 lined, lineFired;   /* GM-25: jumpers in the line below / rounds a lined-up jumper fired (want 0) */
     P3Jumper j[FACEND_P3_JUMPERS];
+    s32 fightOn, fightOnTicks;   /* GM-28 #1: Alec fights on in the bomb wait */
 } Q;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
@@ -533,7 +534,7 @@ static void ownHit(s32 i, const char *why)
     s32 lethal;
     if (!liveChr(c) || j->st != JS_DONE) return;   /* only a landed jumper takes counted hits (mid-jump he is a stunt) */
     j->hits++; j->lastHitT = Q.fightT;
-    lethal = j->hits >= FACEND_P3_HITS;
+    lethal = j->hits >= FACEND_P3_NEED(i);
     dir.x = a ? c->prop->pos.x - a->prop->pos.x : 0.0f; dir.y = 0.0f; dir.z = a ? c->prop->pos.z - a->prop->pos.z : 1.0f;
     c->chrflags &= ~CHRFLAG_INVINCIBLE;
     if (lethal) { c->maxdamage = j->realMax; j->boosted = 0; c->damage = j->realMax; }
@@ -541,7 +542,7 @@ static void ownHit(s32 i, const char *why)
     Q.inOwn = 1;
     handles_shot_actors(c, HIT_CHEST, &dir, ITEM_AK47, 0);
     Q.inOwn = 0;
-    printf(P3 ": Alec hit %d/%d on jumper %d (chr 0x%x)%s (%s)\n", j->hits, FACEND_P3_HITS, i, (u32)(u16)j->num, lethal ? " - lethal" : "", why);
+    printf(P3 ": Alec hit %d/%d on jumper %d (chr 0x%x)%s (%s)\n", j->hits, FACEND_P3_NEED(i), i, (u32)(u16)j->num, lethal ? " - lethal" : "", why);
     if (lethal) Q.kills++;
 }
 void facend_p3_alec_fired(ChrRecord *shooter)
@@ -567,21 +568,41 @@ void facend_p3_note_hit(ChrRecord *c, s32 byPlayer)
     if (Q.inOwn || !j->killTarget) return;
     if (!j->boosted) { j->realMax = c->maxdamage > 0.5f ? c->maxdamage : j->realMax; c->maxdamage = 1000.0f; j->boosted = 1; }   /* a stray round: Alec's count decides */
 }
+/* GM-28 #1 (Rudi t976u): after the handoff (the bomb wait) Alec does not stand idle - he fights on against every
+ * landed jumper still up (facend_p3_fight_on, port_ark_fin_p4.c); package 3 itself keeps its kill count */
+static s32 p3Cap(void) { return Q.fightOn ? FACEND_P3_JUMPERS : FACEND_P3_ALEC_KILLS; }
+extern void facend_alec_engaged(void);
+static void alecFight(ChrRecord *a, s32 dt);
+s32 facend_p3_fight_on(ChrRecord *a, s32 dt)
+{
+    s32 k, live = 0;
+    if (!Q.entered || !a || !facend_chr_live(a)) return 0;
+    for (k = 0; k < Q.nJ; k++) if (Q.j[k].st == JS_DONE && liveChr(Q.j[k].c)) live++;
+    if (!live) { if (Q.fightOn == 1) { Q.fightOn = 2; printf(P3 ": GM-28: Alec fought on - no landed jumper left (%d kills)\n", Q.kills); } return 0; }
+    if (!Q.fightOn) { Q.fightOn = 1; Q.fightIdx = -1; printf(P3 ": GM-28: the bomb wait - Alec fights on against the %d landed jumper(s) still up\n", live); }
+    if (Q.fightOn == 2) Q.fightOn = 1;
+    for (k = 0; k < Q.nJ; k++) if (Q.j[k].st == JS_DONE && liveChr(Q.j[k].c)) Q.j[k].killTarget = 1;
+    a->chrflags |= CHRFLAG_INVINCIBLE;
+    Q.fightOnTicks += dt;
+    alecFight(a, dt);
+    return 1;
+}
+s32 facend_p3_fight_on_ticks(void) { return Q.fightOnTicks; }
 static void alecFight(ChrRecord *a, s32 dt)
 {
     s32 i = Q.fightIdx;
     if (facend_gun_held(a) != FACEND_GUN_KF7) facend_gun_set(a, FACEND_GUN_KF7, 1, "package 3: Alec fights with the KF7 Soviet");
-    if (Q.kills >= FACEND_P3_ALEC_KILLS) { if (a->actiontype == ACT_ATTACK) standStill(a); faceGlass(a); return; }
+    if (Q.kills >= p3Cap()) { if (a->actiontype == ACT_ATTACK) standStill(a); faceGlass(a); return; }
     if (!Q.crossed) { alecAimOpening(a, dt); return; }   /* FINALE_SPEC 3.3: aim only until the first jumper is across */
     if (i < 0 || i >= Q.nJ || Q.j[i].st != JS_DONE || !liveChr(Q.j[i].c)) {
         s32 k;
-        if (i >= 0 && i < Q.nJ && Q.j[i].killTarget && Q.j[i].st == JS_DEAD && Q.j[i].hits < FACEND_P3_HITS) {
+        if (i >= 0 && i < Q.nJ && Q.j[i].killTarget && Q.j[i].st == JS_DEAD && Q.j[i].hits < FACEND_P3_NEED(i)) {
             Q.killedByBond++; Q.j[i].killTarget = 0;
         }
         Q.fightIdx = -1;
         for (k = 0; k < Q.nJ; k++) if (Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c)) { Q.fightIdx = k; break; }
         if (Q.fightIdx < 0)   /* a target went to Bond: the next landed jumper takes his place, never more than the kill count */
-            for (k = 0; k < Q.nJ; k++) if (!Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c) && Q.kills < FACEND_P3_ALEC_KILLS) { Q.j[k].killTarget = 1; Q.fightIdx = k; break; }
+            for (k = 0; k < Q.nJ; k++) if (!Q.j[k].killTarget && Q.j[k].st == JS_DONE && liveChr(Q.j[k].c) && Q.kills < p3Cap()) { Q.j[k].killTarget = 1; Q.fightIdx = k; break; }
         if (Q.fightIdx < 0) {   /* nobody landed yet: he opens up on the jumper who is across (a stunt: the rounds only flinch him) */
             s32 sIdx = -1;
             for (k = 0; k < Q.nJ; k++) if (Q.j[k].crossed && Q.j[k].st == JS_AIR && facend_chr_live(Q.j[k].c)) { sIdx = k; break; }
@@ -599,6 +620,7 @@ static void alecFight(ChrRecord *a, s32 dt)
         printf(P3 ": Alec KF7 at jumper %d (chr 0x%x)\n", Q.fightIdx, (u32)(u16)Q.j[Q.fightIdx].num);
         return;
     }
+    facend_alec_engaged();
     Q.fightT += dt;
     if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)Q.j[i].num) actor_kneel_aim_at_actor(a, TARGET_CHR, (s32)Q.j[i].num);
     if (Q.fightT - Q.j[i].lastHitT > 75 && Q.fightT > 75) ownHit(i, "no round landed in 1.25 s: forced");

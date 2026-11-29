@@ -91,8 +91,10 @@ extern s32 portArkFacendIsDecoderDoor(ObjectRecord *o);
 #define P2_FIRE_Z       (-960.0f)
 #define P2_FIRE2_X      1893.0f
 #define P2_FIRE2_Z      (-1000.0f)
-#define P2_COVER_X      2005.0f    /* rear third of the tanks, slightly left (west) of the corridor */
-#define P2_COVER_Z      (-1054.0f)
+/* GM-28 #16: Alec's run-and-gun lane on the hall floor below the balcony: 0 -> 1 -> 2, then 1 <-> 2 until both are down */
+static const f32 kRfWp[3][2] = { { 1881.0f, -960.0f }, { 1893.0f, -1040.0f }, { 1874.0f, -1120.0f } };
+#define P2_COVER_X      FACEND_ALEC_COVER_X   /* GM-28 #1: the front tank row (port_ark_fin_p2.h) */
+#define P2_COVER_Z      FACEND_ALEC_COVER_Z
 #define P2_GLASS_X      1665.0f    /* between panes 311 / 312 of room 62 (stock ~8720 / -2560) */
 #define P2_GLASS_Z      (-558.0f)
 #define P2_G1_X         1896.0f    /* top of the balcony stairs */
@@ -128,8 +130,8 @@ static const u8 kP2Fight[] = {
     ai_list_end
 };
 
-enum { PS_NONE, PS_ENTER, PS_IN_WAIT, PS_TO_PLACE, PS_PLACE, PS_LAND, PS_MID, PS_BOT, PS_TRIG, PS_RUN, PS_FIRE, PS_RUN2, PS_COVER_RUN, PS_COVER, PS_PICK_RUN, PS_PICKUP };
-static const char *const kStage[] = { "none", "enter", "in_wait", "to_place", "place", "landing", "mid", "bottom", "to_circle", "run", "fire", "run2", "to_cover", "cover", "to_kf7", "pickup" };
+enum { PS_NONE, PS_ENTER, PS_IN_WAIT, PS_TO_PLACE, PS_PLACE, PS_LAND, PS_MID, PS_BOT, PS_TRIG, PS_RUN, PS_FIRE, PS_RUN2, PS_COVER_RUN, PS_COVER, PS_PICK_RUN, PS_PICKUP, PS_RUNFIRE };
+static const char *const kStage[] = { "none", "enter", "in_wait", "to_place", "place", "landing", "mid", "bottom", "to_circle", "run", "fire", "run2", "to_cover", "cover", "to_kf7", "pickup", "runfire" };
 
 typedef struct P2Guard {
     ChrRecord *c; s16 num, bound;
@@ -141,6 +143,8 @@ typedef struct P2Guard {
     s32 fall, fallT, animSet; f32 x0, y0, z0, x1, y1, z1, yPeak;
     FacendClip clip; s32 gunDrop;   /* GM-9: the box-authored fall clip drives him (port_ark_fin_clip.c) */
 } P2Guard;
+static void tickGuards(s32 dt);
+static void guardsOutEarly(void);
 
 static struct {
     s32 armed, stage, stT, repath, legT;
@@ -150,10 +154,11 @@ static struct {
     s32 fireIdx, fireT, door69Opened, cover, coverTicks, line, ambushT, timeoutKill;
     s32 inOwn;
     s32 decGrab, decT;   /* t867u: Alec takes the decoder out of the room-61 plate (1 to the plate, 2 at it, 3 in hand) */
-    s32 decApplied, decAppliedT;   /* GM-17: Bond applied the decoder (gunfire.c hook) - seated at once, g_GlobalTimer */
+    s32 decApplied, decAppliedT, decRefused;   /* decRefused: GM-28 #11 'Wait for Alec.' */   /* GM-17: Bond applied the decoder (gunfire.c hook) - seated at once, g_GlobalTimer */
     s32 settle, talk, talkT, talkN, talkAt[FACEND_P2_TALK_N], plugT, fateTick, plugTick, doorShutT, plugAge, spotOk, toLeg; f32 spotX, spotZ, spotShift, spotErr, faceErr;   /* GM-17 */
     s32 pickup, pickT, pickCollected, pickGun, pickAssist, glassAsk; f32 pickX, pickZ;
     s32 frameOk; f32 dcx, dcz, dnx, dnz;
+    s32 refireAt;   /* GM-28 */
     s32 alecRounds, extraRounds, strayRounds, stopFire, killOrder[2], killN, killT[2], coverT, prestaged, kill2GT, coverGT;   /* GM-18 */
     DoorRecord *door69;
     P2Guard g[2];
@@ -162,6 +167,8 @@ static struct {
     s32 monOn, monYawSnaps, monKneel, monActChg, monLastAct, monRuns; f32 monYaw, monYawMax; s32 monHave;
     s32 decMonOn, decYawSnaps, decActChg, decLastAct, decHave, decYawEased, monKneelFix; f32 decYaw, decYawMax;
     s32 gunSeen, gunRetarget; f32 gunX, gunZ, pickGunDist;
+    /* GM-28 #16 (Rudi t1003u): Alec runs and guns the two room-65 guards - never stands still while engaging */
+    s32 monYawEased, earlyOut, earlyOutT, rfOn, rfWp, rfNext, rfShots, rfShotsStill, rfStill, rfStillRun, rfStillMax, rfEngT, rfLoops, rfHave; f32 rfX, rfZ, rfSpeed;
 } P;
 
 static f32 sc(void) { f32 s = get_room_data_float2(); return s > 0.0001f ? s : 1.0f; }
@@ -271,11 +278,11 @@ static s32 straightRun(ChrRecord *c, f32 x, f32 z, f32 near)
  * before the clip's shoot frame, he never kneels; re-issued only when he is not already on that target */
 extern bool actor_aim_at_actor(ChrRecord *self, s32 attack_type, s32 b);
 extern struct weapon_firing_animation_table pistol_firing_animation_group1[];
+static s32 clipOn;   /* GM-25: our standing clip is on this attack (GM-28: 0 = the next shot of the same attack) */
 static void standFireAt(ChrRecord *a, ChrRecord *t)
 {
     struct weapon_firing_animation_table *row = &pistol_firing_animation_group1[0];
     if (!a || !t || !a->model) return;
-    static s32 clipOn;   /* GM-25: our standing clip is on this attack */
     if (a->actiontype != ACT_ATTACK || (s32)(u16)a->act_attack.entityid != (s32)(u16)t->chrnum) {
         if (a->actiontype == ACT_ATTACK) chrStopFiring(a);
         actor_aim_at_actor(a, TARGET_CHR, (s32)t->chrnum);
@@ -483,24 +490,26 @@ PropRecord *facend_p2_alec_round(ChrRecord *self, f32 *from, f32 *dir)
     if (!P.armed || facend_phase() != FACEND_PHASE_BALCONY_AMBUSH || !self || self != alecC() || !from || !dir) return NULL;
     P.alecRounds++;
     i = P.fireIdx;
-    if (P.stage != PS_FIRE || i < 0 || i > 1 || !(c = gC(i)) || (self->act_attack.attacktype & TARGET_CHR) == 0
-        || (s32)(u16)self->act_attack.entityid != (s32)(u16)c->chrnum) {
+    if ((P.stage != PS_FIRE && P.stage != PS_RUNFIRE) || i < 0 || i > 1 || !(c = gC(i))
+        || (P.stage == PS_FIRE && ((self->act_attack.attacktype & TARGET_CHR) == 0 || (s32)(u16)self->act_attack.entityid != (s32)(u16)c->chrnum))) {
         P.strayRounds++;
         printf(P2 ": Alec round %d at nobody of the balcony (stage %s) - stray\n", P.alecRounds, kStage[P.stage]);
         return NULL;
     }
-    if (gDying(c) || P.g[i].rounds > 0) {
+    if (gDying(c) || P.g[i].spare) {
         P.extraRounds++; P.stopFire = 1;
-        printf(P2 ": Alec round %d at guard %d after his one round - extra (stopped)\n", P.alecRounds, i + 1);
+        printf(P2 ": Alec round %d at guard %d after the lethal hit - extra (stopped)\n", P.alecRounds, i + 1);
         return NULL;
     }
     d[0] = c->prop->pos.x - from[0]; d[1] = (c->prop->pos.y + 8.0f * sc()) - from[1]; d[2] = c->prop->pos.z - from[2];   /* chest height */
     l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     if (l > 1.0f) { dir[0] = d[0] / l; dir[1] = d[1] / l; dir[2] = d[2] / l; }
     P.g[i].rounds++;
-    printf(P2 ": Alec round %d: his one round at guard %d (chr 0x%x), %.0f auth, straight at him\n", P.alecRounds, i + 1, (u32)(u16)c->chrnum, l / sc());
-    countHit(i, "Alec's one round");
-    P.g[i].spare = 1; P.stopFire = 1;
+    if (P.stage == PS_RUNFIRE && P.rfSpeed < FACEND_P2_RF_STILL) P.rfShotsStill++;   /* GM-28 #16: a round from a standing Alec */
+    printf(P2 ": Alec round %d: round %d at guard %d (chr 0x%x), %.0f auth, straight at him%s\n", P.alecRounds, P.g[i].rounds, i + 1, (u32)(u16)c->chrnum, l / sc(),
+           P.stage == PS_RUNFIRE ? (P.rfSpeed < FACEND_P2_RF_STILL ? " (run-and-gun: STANDING)" : " (run-and-gun: on the run)") : "");
+    countHit(i, "Alec's round");
+    if (P.g[i].hits >= (i ? FACEND_R65_HITS_G2 : FACEND_R65_HITS_G1)) { P.g[i].spare = 1; P.stopFire = 1; }   /* GM-28 #2: the lethal one */
     return c->prop;
 }
 s32 facend_p2_alec_spare(ChrRecord *self, ChrRecord *victim)
@@ -663,7 +672,67 @@ void facend_p2_stamp(void)
 }
 
 /* ------------------------------------------------------------------ reset / arm / every tick */
-void facend_p2_reset(void) { memset(&P, 0, sizeof P); P.fireIdx = -1; P.killOrder[0] = P.killOrder[1] = -1; facend_dec_reset("package 2 reset"); }
+/* GM-28 #1 test: Alec fires continuously - the longest gap between his rounds while he has a live guard / jumper to
+ * fight (the P2 standing shots, the P3 fight, the P3 fight-on in the bomb wait); the window opens with the target */
+static s32 s_engRestarts, s_engNow, s_engLast = -1, s_engMaxGap, s_engTicks, s_engRounds, s_engFlag, s_engMaxAt;
+void facend_alec_engaged(void) { s_engFlag = 1; }
+void facend_alec_round_seen(ChrRecord *self)
+{
+    ChrRecord *a = alecC();
+    if (!a || self != a || s_engLast < 0) return;
+    s_engRounds++; s_engLast = s_engNow;
+}
+/* chraction.c, the gun-hand line test of a round: the finale's Alec kneels at the railing / cover, his muzzle past the
+ * line - the stock test dropped his rounds for seconds (GM-28 #1: no round for 2.5 - 4.5 s with a live target).
+ * The round starts from his own tile then (the flight to the target is the stock one). */
+static s32 s_engLineFix;
+s32 portArkFinAlecGunLine(ChrRecord *self, s32 ok)
+{
+    ChrRecord *a;
+    if (ok || !self) return ok;
+    a = alecC();
+    if (!a || self != a) {
+        extern s32 facend_p4_scripted_shooter(ChrRecord *c);
+        if (facend_p4_scripted_shooter(self)) { if (s_engLineFix++ < 8) printf("ark: facend: p2: GM-28 #8/#10: chr 0x%x's gun line blocked (the railing) - his scripted round leaves from his tile\n", (u32)(u16)self->chrnum); return 1; }
+        return ok;
+    }
+    if (s_engLineFix++ < 4) printf("ark: facend: p2: GM-28 #1: Alec's gun line blocked (phase %s) - the round leaves from his tile\n", facend_phase_name(facend_phase()));
+    return 1;
+}
+void facend_alec_fire_track(s32 dt)
+{
+    s_engNow += dt;
+    if (s_engFlag) {
+        s_engTicks += dt;
+        if (s_engLast < 0) s_engLast = s_engNow;
+        else {
+            s32 gap = s_engNow - s_engLast;
+            ChrRecord *a = alecC();
+            if (a && gap >= 80 && gap - dt < 80 && a->actiontype == ACT_ATTACK && !(a->act_attack.attacktype & TARGET_AIM_ONLY)) {
+                /* GM-28 #1 (Rudi): Alec keeps shooting - a stock attack that went quiet (aimed, no round for 80 ticks) restarts */
+                s32 ty = a->act_attack.attacktype, id = a->act_attack.entityid;
+                chrStopFiring(a); actor_aim_at_actor(a, ty, id);
+                s_engRestarts++;
+            }
+            if (a && gap > 110 && gap - dt <= 110)
+                printf("ark: facend: p2: GM-28 #1 diag: Alec %d ticks without a round (phase %s, act %d, attack 0x%x on 0x%x, gun %d, sleep %d)\n", gap, facend_phase_name(facend_phase()),
+                       a->actiontype, a->actiontype == ACT_ATTACK ? (u32)a->act_attack.attacktype : 0u, a->actiontype == ACT_ATTACK ? (u32)(u16)a->act_attack.entityid : 0u, facend_gun_held(a), (s32)a->sleep);
+        }
+        if (s_engLast >= 0 && s_engNow - s_engLast > s_engMaxGap) {
+            ChrRecord *a = alecC();
+            s_engMaxGap = s_engNow - s_engLast; s_engMaxAt = (s32)facend_phase();
+            if (s_engMaxGap > 150 && (s_engMaxGap % 30) == 0 && a)
+                printf("ark: facend: p2: GM-28 #1 diag: Alec %d ticks without a round (phase %s, act %d, attack 0x%x on 0x%x, gun %d)\n", s_engMaxGap, facend_phase_name(facend_phase()),
+                       a->actiontype, a->actiontype == ACT_ATTACK ? (u32)a->act_attack.attacktype : 0u, a->actiontype == ACT_ATTACK ? (u32)(u16)a->act_attack.entityid : 0u, facend_gun_held(a));
+        }
+    } else s_engLast = -1;
+    s_engFlag = 0;
+}
+void facend_alec_fire_info(s32 *ticks, s32 *rounds, s32 *maxGap, s32 *maxAt)
+{
+    if (ticks) *ticks = s_engTicks; if (rounds) *rounds = s_engRounds; if (maxGap) *maxGap = s_engMaxGap; if (maxAt) *maxAt = s_engMaxAt;
+}
+void facend_p2_reset(void) { s_engLineFix = 0; s_engLast = -1; s_engRestarts = 0; s_engMaxGap = s_engTicks = s_engRounds = s_engFlag = s_engMaxAt = 0; memset(&P, 0, sizeof P); P.fireIdx = -1; P.killOrder[0] = P.killOrder[1] = -1; facend_dec_reset("package 2 reset"); }
 void facend_p2_arm(void)
 {
     facend_p2_reset();
@@ -681,7 +750,7 @@ static void motionWatch(s32 dt)
     ChrRecord *a = alecC();
     FacendPhase ph = facend_phase();
     s32 dec = ph == FACEND_PHASE_SEAL_AND_SPRINT && P.placed && P.stage <= PS_MID;
-    s32 gal = ph == FACEND_PHASE_BALCONY_AMBUSH && P.stage >= PS_RUN && P.stage <= PS_PICKUP && !P.pickup;
+    s32 gal = ph == FACEND_PHASE_BALCONY_AMBUSH && ((P.stage >= PS_RUN && P.stage <= PS_PICKUP) || P.stage == PS_RUNFIRE) && !P.pickup;
     f32 y, e;
     if (!a || !a->model || dt <= 0) { P.monHave = P.decHave = 0; return; }
     y = getsubroty(a->model);
@@ -706,6 +775,14 @@ static void motionWatch(s32 dt)
         if (P.monHave) {
             e = y - P.monYaw; while (e > 3.14159265f) e -= 6.2831853f; while (e < -3.14159265f) e += 6.2831853f; e = fabsf(e) / (f32)dt;
             if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS) {   /* the run's own turn is the stock path turn */
+                if (e > FACEND_P2_SNAP && a->actiontype != ACT_ANIM && a->actiontype != ACT_DIE && a->actiontype != ACT_DEAD) {
+                    /* GM-28 #16: a one-tick turn between two run orders (run and gun) / a stock stand turning him - eased as in the decoder beat */
+                    f32 d = y - P.monYaw, st = FACEND_P2_PRETURN_STEP * (f32)dt;
+                    while (d > 3.14159265f) d -= 6.2831853f; while (d < -3.14159265f) d += 6.2831853f;
+                    y = P.monYaw + (d > 0.0f ? st : -st); while (y > 6.2831853f) y -= 6.2831853f; while (y < 0.0f) y += 6.2831853f;
+                    setsubroty(a->model, y); e = st / (f32)dt;
+                    if (P.monYawEased++ < 6) printf(P2 ": GM-28 motion: a one-tick turn in the gallery fight eased (%.2f rad, stage %s, act %d)\n", fabsf(d), kStage[P.stage], a->actiontype);
+                }
                 if (e > P.monYawMax) P.monYawMax = e;
                 if (e > FACEND_P2_SNAP) P.monYawSnaps++;
             }
@@ -784,6 +861,20 @@ void portArkFinDecoderApplied(ObjectRecord *obj, s32 item)
         printf(P2 ": decoder applied to the door at t %d (door %.2f open) - seated in the room-61 plate at once\n", g_GlobalTimer, portArkFacendDoorOpenPos());
     }
 }
+/* GM-28 #11 (normal play): Bond lands next to the decoder door with the decoder. Before Alec waits there (the vent,
+ * the lab, his run back) the decoder does not open it: "Wait for Alec." - and the vent opens now if it is still shut. */
+s32 portArkFinDecoderAllowed(ObjectRecord *obj, s32 item)
+{
+    static s32 lastT = -1000;
+    FacendPhase ph = facend_phase();
+    if (item != ITEM_DOORDECODER || !P.armed || !obj || ph == FACEND_PHASE_IDLE || ph >= FACEND_PHASE_WAIT_DECODER) return 1;
+    if (!portArkFacendIsDecoderDoor(obj)) return 1;
+    P.decRefused++;
+    if (g_GlobalTimer - lastT > 60 || g_GlobalTimer < lastT) { { extern void hudmsgBottomShow(char *text); hudmsgBottomShow((char *)"Wait for Alec."); } lastT = g_GlobalTimer; }
+    printf(P2 ": decoder on the decoder door refused in %s - Alec is not at the door yet (%d)\n", facend_phase_name(ph), P.decRefused);
+    facend_hatch_trigger_now("Bond tried the decoder on the door (normal play)");
+    return 0;
+}
 /* GM-25 (chraction.c door-on-path hook): while Alec waits at the decoder door for Bond's decoder, a character
  * pathing past it does not swing it open - only the decoder (or package 2's door handling, P.doorSeen) opens it.
  * Seen 1 in ~40 finp2 legs: Alec's run back to his wait spot after Bond walked off brushed the door open. */
@@ -792,7 +883,7 @@ s32 facend_p2_chr_door_blocked(PropRecord *who, DoorRecord *door)
     extern s32 portArkFacendIsDecoderDoor(ObjectRecord *o);
     static s32 said;
     if (!door || !who || who == (g_CurrentPlayer ? g_CurrentPlayer->prop : NULL)) return 0;
-    if (P.doorSeen || facend_phase() != FACEND_PHASE_WAIT_DECODER) return 0;
+    if (P.doorSeen || facend_phase() == FACEND_PHASE_IDLE || facend_phase() > FACEND_PHASE_WAIT_DECODER) return 0;   /* GM-28: from the arm on */
     if (door->openstate == DOORSTATE_OPENING || door->openPosition > 0.05f) return 0;
     if (!portArkFacendIsDecoderDoor((ObjectRecord *)door)) return 0;
     P.chrDoorBlocked++;
@@ -942,6 +1033,8 @@ void facend_p2_tick_seal(s32 dt)
     f32 tx = AUTHX(FACEND_P2_TRIG_STOCK_X), tz = AUTHZ(FACEND_P2_TRIG_STOCK_Z);
     P.stT += dt;
     if (P.placed) { P.sprintTicks += dt; P.plugAge += dt; }
+    if (P.placed && !P.earlyOut && P.stage >= PS_MID && P.stage <= PS_TRIG) guardsOutEarly();   /* GM-28 #16 */
+    if (P.earlyOut) tickGuards(dt);
     if (!P.sealed && portArkFacendDoorLocked()) { P.sealed = 1; printf(P2 ": decoder door shut and locked (%d ticks into the seal)\n", facend_phase_ticks()); }
     if (!a) { P.trigger = 1; P.trigForced = 1; facend_set_phase(FACEND_PHASE_BALCONY_AMBUSH, "alec lost: ambush anyway"); return; }
     switch (P.stage) {
@@ -1115,8 +1208,59 @@ static void holdDoor69(void)
 {
     DoorRecord *d = door69();
     if (!d) return;
-    if (d->openPosition >= 0.99f) d->openedTime = (u32)g_GlobalTimer;
+    if (d->openPosition >= d->maxFrac - 0.01f || d->openPosition >= 0.99f) d->openedTime = (u32)g_GlobalTimer;   /* GM-28 #7: open = maxFrac */
     else if (d->openstate != DOORSTATE_OPENING) doorActivate(d, DOORSTATE_OPENING);
+}
+/* the room-65 guards each tick once they are out (the ambush, or GM-28 #16's early release during Alec's sprint) */
+static void tickGuards(s32 dt)
+{
+    ChrRecord *a = alecC();
+    s32 i;
+    if ((P.g[0].out && !P.g[0].arrived && gLive(0)) || (P.g[1].out && !P.g[1].arrived && gLive(1))) holdDoor69();
+    for (i = 0; i < 2; i++) {   /* the guards: out, to their spots, then fight (GM-28 #16: out early, they hold until the ambush) */
+        P2Guard *g = &P.g[i];
+        ChrRecord *c = gC(i);
+        f32 sx = i ? P2_G2_X : P2_G1_X, sz = i ? P2_G2_Z : P2_G1_Z;
+        if (!g->out || !c || gDying(c)) continue;
+        g->outT += dt;
+        if (!g->arrived) {
+            if (distTo(c, sx, sz) < 8.0f) {
+                g->arrived = 1; standStill(c);
+                faceXZ(c, a ? a->prop->pos.x / sc() : 1881.0f, a ? a->prop->pos.z / sc() : -960.0f);
+                if (facend_phase() < FACEND_PHASE_BALCONY_AMBUSH) {   /* GM-28 #16: out early - on his spot, gun down, until Alec reaches the circle */
+                    printf(P2 ": room-65 guard %d on the balcony at %s after %d ticks%s - holds there until the ambush\n", i + 1, i ? "the railing" : "the stairs", g->outT, g->assist ? " (assisted)" : "");
+                    continue;
+                }
+                setAi(c, kP2Fight);
+                c->seen_bond_time = g_GlobalTimer;
+                printf(P2 ": room-65 guard %d on the balcony at %s after %d ticks%s - fighting\n", i + 1, i ? "the railing" : "the stairs", g->outT, g->assist ? " (assisted)" : "");
+            } else {
+                if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && g->outT % 40 < dt) runTo(c, sx, sz, SPEED_RUN);
+                if (g->outT > 5 * TPS) { if (!g->assist++) printf(P2 ": room-65 guard %d slow out of room 65 (%.1f off) - assist steps\n", i + 1, distTo(c, sx, sz)); glideStep(c, sx, sz, 2.0f); }
+            }
+        } else if (distTo(c, sx, sz) > 8.0f && (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL || c->actiontype == ACT_ATTACKWALK)) {
+            standStill(c); placeChr(c, sx, P2_BALC_FLOOR, sz);   /* he holds his spot (stairs / railing) */
+        }
+    }
+}
+/* GM-28 #16 (Rudi t1003u): the two room-65 guards leave the gallery while Alec is still on the stairs, so they are on
+ * their spots when he reaches the circle and he can take both on the run (no stop below the balcony) */
+static void guardsOutEarly(void)
+{
+    s32 i;
+    P.earlyOut = 1; P.earlyOutT = P.sprintTicks;
+    if (door69()) { holdDoor69(); P.door69Opened = 1; printf(P2 ": prop 69 opens (GM-28 #16: the guards come out early)\n"); }
+    for (i = 0; i < 2; i++) {
+        P2Guard *g = &P.g[i];
+        ChrRecord *c = gC(i);
+        if (!c || gDying(c) || g->out) continue;
+        restoreSight(i, "early out (GM-28 #16)");
+        g->out = 1; g->outT = 0;
+        setAi(c, kP2Sleep);
+        standStill(c);
+        runTo(c, i ? P2_G2_X : P2_G1_X, i ? P2_G2_Z : P2_G1_Z, SPEED_RUN);
+        printf(P2 ": room-65 guard %d (chr 0x%x) leaves the gallery early (sprint t %d) through prop 69 to %s\n", i + 1, (u32)(u16)g->num, P.sprintTicks, i ? "the railing" : "the top of the balcony stairs");
+    }
 }
 void facend_p2_enter_ambush(void)
 {
@@ -1129,16 +1273,26 @@ void facend_p2_enter_ambush(void)
         ChrRecord *c = gC(i);
         restoreSight(i, "ambush: combat ready");
         if (!c || gDying(c)) { printf(P2 ": room-65 guard %d already down at the trigger (What-If)\n", i + 1); continue; }
-        g->out = 1; g->outT = 0;
         c->chrflags &= ~CHRFLAG_INVINCIBLE; c->chrflags |= CHRFLAG_CAN_SHOOT_CHRS;
         c->alertness = 255;
+        if (g->out && g->arrived) {   /* GM-28 #16: out early and already on his spot - he fights now */
+            setAi(c, kP2Fight); c->seen_bond_time = g_GlobalTimer;
+            faceXZ(c, a ? a->prop->pos.x / sc() : 1881.0f, a ? a->prop->pos.z / sc() : -960.0f);
+            printf(P2 ": room-65 guard %d (chr 0x%x) on his spot since the early release - fighting\n", i + 1, (u32)(u16)g->num);
+            continue;
+        }
+        if (!g->out) { g->out = 1; g->outT = 0; }
         setAi(c, kP2Sleep);
         standStill(c);
         runTo(c, i ? P2_G2_X : P2_G1_X, i ? P2_G2_Z : P2_G1_Z, SPEED_RUN);
         printf(P2 ": room-65 guard %d (chr 0x%x) runs out through prop 69 to %s\n", i + 1, (u32)(u16)g->num, i ? "the railing" : "the top of the balcony stairs");
     }
-    if (a) { a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS; a->accuracyrating = 100; runTo(a, P2_FIRE_X, P2_FIRE_Z, SPEED_SPRINT); }
-    stage(PS_RUN, "ambush: on toward the balcony");
+    if (a) {   /* GM-28 #16 (Rudi t1003u): run and gun - he never stops below the balcony, both guards fall to rounds fired on the run */
+        a->chrflags |= CHRFLAG_INVINCIBLE | CHRFLAG_CAN_SHOOT_CHRS; a->accuracyrating = 100;
+        P.rfOn = 1; P.rfWp = 0; P.rfNext = 0; P.rfHave = 0; P.rfEngT = 0;
+        runTo(a, kRfWp[0][0], kRfWp[0][1], SPEED_RUN);
+    }
+    stage(PS_RUNFIRE, "ambush: run and gun toward the balcony");
 }
 /* GM-18: the railing guard first (FACEND_R65_FIRST_GUARD), then the stairs guard - Alec waits for the first one to
  * reach his spot rather than taking them out of order (unless the first one is down / never came out) */
@@ -1202,7 +1356,7 @@ static void bothDown(ChrRecord *a, const char *why)
 {
     s32 byBond = (P.g[0].bound && P.g[0].killer == 2) + (P.g[1].bound && P.g[1].killer == 2);
     if (!P.line && byBond) { P.line = 1; line(byBond >= 2 ? FACEND_LINE_P2_QUICK : FACEND_LINE_P2_NICE, byBond >= 2 ? "Bond took both" : "Bond took one"); }
-    if (a) { setAi(a, kP2Sleep); standStill(a); }
+    if (a) { setAi(a, kP2Sleep); if (a->actiontype != ACT_RUNPOS && a->actiontype != ACT_GOPOS) standStill(a); }   /* GM-28 #16: a running Alec runs straight on */
     if (a && pickSpot(&P.pickX, &P.pickZ)) {   /* Rudi 26.11.: the KF7 Soviet of the guard who went over the railing */
         runTo(a, P.pickX, P.pickZ, SPEED_RUN);
         printf(P2 ": Alec goes for guard 2's KF7 Soviet at %.1f %.1f (%s)\n", P.pickX, P.pickZ, why);
@@ -1222,28 +1376,7 @@ void facend_p2_tick_ambush(s32 dt)
     s32 i;
     P.stT += dt; P.ambushT += dt;
     if (P.placed && P.talkN < FACEND_P2_TALK_N) { P.plugAge += dt; sprintTalk(); }   /* GM-17: the reply even if Alec reached the circle first */
-    if ((P.g[0].out && !P.g[0].arrived && gLive(0)) || (P.g[1].out && !P.g[1].arrived && gLive(1))) holdDoor69();
-    for (i = 0; i < 2; i++) {   /* the guards: out, to their spots, then fight */
-        P2Guard *g = &P.g[i];
-        ChrRecord *c = gC(i);
-        f32 sx = i ? P2_G2_X : P2_G1_X, sz = i ? P2_G2_Z : P2_G1_Z;
-        if (!g->out || !c || gDying(c)) continue;
-        g->outT += dt;
-        if (!g->arrived) {
-            if (distTo(c, sx, sz) < 8.0f) {
-                g->arrived = 1; standStill(c);
-                faceXZ(c, a ? a->prop->pos.x / sc() : 1881.0f, a ? a->prop->pos.z / sc() : -960.0f);
-                setAi(c, kP2Fight);
-                c->seen_bond_time = g_GlobalTimer;
-                printf(P2 ": room-65 guard %d on the balcony at %s after %d ticks%s - fighting\n", i + 1, i ? "the railing" : "the stairs", g->outT, g->assist ? " (assisted)" : "");
-            } else {
-                if (c->actiontype != ACT_GOPOS && c->actiontype != ACT_RUNPOS && g->outT % 40 < dt) runTo(c, sx, sz, SPEED_RUN);
-                if (g->outT > 5 * TPS) { if (!g->assist++) printf(P2 ": room-65 guard %d slow out of room 65 (%.1f off) - assist steps\n", i + 1, distTo(c, sx, sz)); glideStep(c, sx, sz, 2.0f); }
-            }
-        } else if (distTo(c, sx, sz) > 8.0f && (c->actiontype == ACT_GOPOS || c->actiontype == ACT_RUNPOS || c->actiontype == ACT_PATROL || c->actiontype == ACT_ATTACKWALK)) {
-            standStill(c); placeChr(c, sx, P2_BALC_FLOOR, sz);   /* he holds his spot (stairs / railing) */
-        }
-    }
+    tickGuards(dt);
     if (P.ambushT > 45 * TPS && anyLive() && !P.timeoutKill) {   /* nobody can reach them: never stall the finale */
         P.timeoutKill = 1;
         printf(P2 ": ambush timeout: room-65 guard(s) still up after 45 s - they go down\n");
@@ -1281,6 +1414,7 @@ void facend_p2_tick_ambush(s32 dt)
     case PS_FIRE: {
         s32 i2 = P.fireIdx;
         ChrRecord *c = gC(i2);
+        if (c && !gDying(c)) facend_alec_engaged();
         if (!c || gDying(c)) {
             s32 t = nextTarget();
             if (t >= 0) { P.fireIdx = t; P.fireT = 0; standFireAt(a, gC(t)); stage(PS_FIRE, "guard down: straight on to the next from the same spot"); }
@@ -1295,14 +1429,55 @@ void facend_p2_tick_ambush(s32 dt)
             else bothDown(a, "both room-65 guards down");
             break;
         }
-        if (P.g[i2].rounds == 0) standFireAt(a, c);
-        if (P.g[i2].rounds == 0 && P.fireT > FACEND_R65_ROUND_WAIT) { P.g[i2].forced++; countHit(i2, "no round fired in 2 s: forced"); }
+        if (P.g[i2].rounds == 0 || a->actiontype != ACT_ATTACK) standFireAt(a, c);   /* GM-28 #2: he keeps firing until the guard falls */
+        if ((P.g[i2].rounds == 0 && P.fireT > FACEND_R65_ROUND_WAIT) || (P.g[i2].rounds > 0 && P.fireT - P.g[i2].lastHitT > FACEND_R65_ROUND_WAIT2)) {
+            P.g[i2].forced++; P.g[i2].lastHitT = P.fireT; countHit(i2, "no round fired in 2 s: forced"); }
+        break; }
+    case PS_RUNFIRE: {   /* GM-28 #16 (Rudi t1003u): he runs the lane below the balcony and fires on the run - never a stop */
+        s32 t = nextTarget(), hand;
+        f32 ax, ay, az;
+        authOf(a, &ax, &ay, &az);
+        if (P.rfHave) {   /* how fast he is moving (auth per tick) */
+            P.rfSpeed = sqrtf((ax - P.rfX) * (ax - P.rfX) + (az - P.rfZ) * (az - P.rfZ)) / (f32)(dt > 0 ? dt : 1);
+            if (anyLive()) {
+                P.rfEngT += dt;
+                if (P.rfSpeed < FACEND_P2_RF_STILL) { P.rfStill += dt; P.rfStillRun += dt; if (P.rfStillRun > P.rfStillMax) P.rfStillMax = P.rfStillRun; }
+                else P.rfStillRun = 0;
+            }
+        } else P.rfSpeed = 9.0f;
+        P.rfHave = 1; P.rfX = ax; P.rfZ = az;
+        if (!anyLive() && (P.g[0].dead || !P.g[0].bound) && (P.g[1].dead || !P.g[1].bound)) {
+            printf(P2 ": GM-28 #16 run and gun: both down after %d engaged ticks, %d rounds fired on the run (%d standing), still ticks %d (longest %d), lane loops %d\n",
+                   P.rfEngT, P.rfShots, P.rfShotsStill, P.rfStill, P.rfStillMax, P.rfLoops);
+            bothDown(a, "both room-65 guards down (run and gun)"); break;
+        }
+        if (P.rfNext > 0 && P.ambushT >= P.rfNext - FACEND_P2_RF_GAP + 3) chrStopFiring(a);   /* the muzzle flash off after the round */
+        /* the lane: on to the next waypoint the moment he gets there (a fresh run order, no stand in between) */
+        if (distTo(a, kRfWp[P.rfWp][0], kRfWp[P.rfWp][1]) < 20.0f) {   /* the next order well before the run would brake */
+            P.rfWp = P.rfWp == 2 ? 1 : P.rfWp + 1; if (P.rfWp == 1 && P.stT > 30) P.rfLoops++;
+            runTo(a, kRfWp[P.rfWp][0], kRfWp[P.rfWp][1], SPEED_RUN);
+        } else if (a->actiontype != ACT_GOPOS && a->actiontype != ACT_RUNPOS) {
+            if (!runTo(a, kRfWp[P.rfWp][0], kRfWp[P.rfWp][1], SPEED_RUN)) glideStep(a, kRfWp[P.rfWp][0], kRfWp[P.rfWp][1], 1.6f);
+        }
+        if (t < 0) break;
+        if (P.fireIdx != t) { P.fireIdx = t; P.fireT = 0; printf(P2 ": GM-28 #16: Alec engages guard %d on the run\n", t + 1); }
+        P.fireT += dt;
+        facend_alec_engaged();
+        if (P.g[t].spare || gDying(gC(t))) break;
+        hand = chrGetEquippedWeaponProp(a, GUNRIGHT) ? GUNRIGHT : (chrGetEquippedWeaponProp(a, GUNLEFT) ? GUNLEFT : -1);
+        if (hand >= 0 && P.ambushT >= P.rfNext && P.rfSpeed >= FACEND_P2_RF_STILL && (a->actiontype == ACT_RUNPOS || a->actiontype == ACT_GOPOS)) {   /* only while he moves */
+            a->seen_bond_time = g_GlobalTimer;   /* the stock fire gate of a non-attack action */
+            a->hidden |= hand == GUNRIGHT ? CHRHIDDEN_FIRE_WEAPON_RIGHT : CHRHIDDEN_FIRE_WEAPON_LEFT;   /* chr.c fires it this frame (sound, flash, tracer) */
+            P.rfNext = P.ambushT + FACEND_P2_RF_GAP; P.rfShots++;
+        }
+        if ((P.g[t].rounds == 0 && P.fireT > FACEND_R65_ROUND_WAIT) || (P.g[t].rounds > 0 && P.fireT - P.g[t].lastHitT > FACEND_R65_ROUND_WAIT2)) {
+            P.g[t].forced++; P.g[t].lastHitT = P.fireT; countHit(t, "no round fired in 2 s: forced"); }
         break; }
     case PS_COVER_RUN:
         if (distTo(a, P2_COVER_X, P2_COVER_Z) < 8.0f) {
             standStill(a); turnTo(a, P2_GLASS_X, P2_GLASS_Z, FACEND_P2_TURN_STEP); P.cover = 1;
             if (!P.coverT) { P.coverT = P.ambushT; P.coverGT = g_GlobalTimer; }
-            { f32 ax, ay, az; authOf(a, &ax, &ay, &az); printf(P2 ": Alec in cover in the rear third of the tanks at %.1f %.1f %.1f, facing the glass room 62 (ready for package 3)\n", ax, ay, az); }
+            { f32 ax, ay, az; authOf(a, &ax, &ay, &az); printf(P2 ": Alec in cover at the front tank row at %.1f %.1f %.1f, facing the glass room 62 (ready for package 3)\n", ax, ay, az); }
             stage(PS_COVER, "in cover");
             break;
         }
@@ -1424,6 +1599,7 @@ void facend_p2_info(FacendP2Info *o)
     o->runStall = P.runStall; o->decYawSnaps = P.decYawSnaps; o->decYawMax = P.decYawMax; o->decActChg = P.decActChg;
     o->monYawSnaps = P.monYawSnaps; o->monYawMax = P.monYawMax; o->monKneel = P.monKneel; o->monActChg = P.monActChg; o->monRuns = P.monRuns;
     o->gunSeen = P.gunSeen; o->gunX = P.gunX; o->gunZ = P.gunZ; o->pickGunDist = P.pickGunDist; o->gunRetarget = P.gunRetarget;
+    o->earlyOut = P.earlyOut; o->rfOn = P.rfOn; o->rfEngT = P.rfEngT; o->rfShots = P.rfShots; o->rfShotsStill = P.rfShotsStill; o->rfStill = P.rfStill; o->rfStillMax = P.rfStillMax; o->rfLoops = P.rfLoops;
     o->coverT = P.coverT; o->prestaged = P.prestaged; o->kill2GT = P.kill2GT; o->coverGT = P.coverGT;
     o->fateTick = P.fateTick; o->plugTick = P.plugTick; o->settle = P.settle; o->talkWaitShut = P.doorShutT; o->spotErr = P.spotErr; o->faceErr = P.faceErr;
     if (a) { authOf(a, &o->alecX, &o->alecY, &o->alecZ); o->alecRoom = a->prop->stan ? (s32)a->prop->stan->room : -1; o->coverDist = distTo(a, P2_COVER_X, P2_COVER_Z); }

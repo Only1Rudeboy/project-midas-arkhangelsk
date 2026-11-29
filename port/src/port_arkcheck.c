@@ -93,7 +93,7 @@ extern s32 portArkDoorsSkipped(s32 layer); extern s32 portArkDoorPd(s32 i); exte
 extern bool doorIsClosed(DoorRecord *door);
 
 #define TPS 60
-enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_FINLASER, P_ARKAI, P_DONE };
+enum { P_OFF, P_WAIT, P_DAM, P_CREST, P_FALL, P_LASER, P_HATCH, P_HOLE, P_DROP, P_FAC, P_DOOR, P_BACK, P_RUN, P_PLANE, P_P3, P_SV, P_SOPT, P_BSPAWN, P_AUDIT, P_SCENE, P_SCENEFAIL, P_STILLS, P_CON, P_FLICK, P_GSHOT, P_GUNSHOW, P_WSWITCH, P_RST, P_RSTWAIT, P_ALEC, P_FACEND, P_FINREAL, P_FIN59, P_FINP1, P_FINP2, P_FINBELT, P_FINCART, P_FINLASER, P_ARKAI, P_FINAUTO, P_DONE };
 static struct {
     s32 full;   /* v0.3: the full setup runs (guards, AI, doors, objectives) */
     s32 tPrev;   /* K.t before this tick's clock step (KX crossing waits) */
@@ -128,6 +128,9 @@ static struct {
     s32 fincart, fcI, fcT, fcN; f32 fcView[8][6];   /* GM-24 GE_ARK_FINCART: the film cart + Rudi's canisters (views + model checks) */
     s32 finbelt, fbI, fbT, fbTot0, fbDraw0; f32 fbPhase;
     s32 bwT, bwStill, bwOff, bwBad, bwShots, bwFT0; f32 bwU, bwBestU, bwDevMax; s32 kneelShot;   /* GM-26: the walk along the belt */   /* GM-23 GE_ARK_FINBELT: the conveyor redesign (views + geometry checks) */
+    s32 finauto, faLastPh;   /* GM-28 #11 GE_ARK_FINAUTO: the finale in normal play */
+    s32 gm28LnSet, gm28LnMen; f32 gm28LnOff, gm28LnGap;
+    s32 gm28Rogue, gm28RogueT, gm28VoidPre, p4NoSur, p4Armed, gm28Sur, gm28SurT, gm28KillT, gm28RailKills, gm28HostLines, gm28Done, gm28Wpn, gm28ReArm;   /* GM-28 #10 test (voids before the rogue) */
     s32 arkai, arkaim2, arkaim3, arkaim4;   /* GM-27 GE_ARK_ARKAI: the tactical combat layer; GE_ARK_ARKAI_M2: batch M2 (perception, stealth, surroundings) */
     s32 finshot, shStep, shT, shDetK;   /* GM-26 GE_ARK_FINSHOT: Bond shoots the planted bomb (on the finp4 spec, leg 1) */
     s32 finesc, esStep, esStepT, esLetDie, esBad, esFireN, esSamp, esCart0, esRide0; f32 esF[8];   /* GM-20 (5.9) GE_ARK_FINESC: the escape (on the finp4 spec, leg 1) */
@@ -354,6 +357,13 @@ void portArkCheckInit(int argc, char **argv)
             b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
             lg("finreal spec: difficulty 007, Dam start, console ark_finale, then pad input only (Z, stick) - no GE_ARK_FACEND, no invincibility, no teleports");
         } }
+    {   const char *s = getenv("GE_ARK_FINAUTO"); K.finauto = (s && s[0] && s[0] != '0');
+        if (K.finauto) {
+            if (K.facend) issue("finauto: GE_ARK_FACEND / GE_ARK_FINALECON must not be set");
+            K.facend = 0; K.finMode = 0; K.finReal = 0;
+            b3sSetEnv("GE_DIFF", "3"); b3sSetEnv("GE_ARK", "1"); b3sSetEnv("GE_STAGE", "dam");
+            lg("finauto spec (GM-28 #11): difficulty 007, Dam start, ark_gashall (arrival only), room 61, pad input only: the film finale arms itself without ark_finale, 'Wait for Alec.', vent, lab, door, seal");
+        } }
     {   const char *s = getenv("GE_ARK_FIN59"); K.fin59 = (s && s[0] && s[0] != '0');
         if (K.fin59) {
             K.facend = 0; K.finMode = 0; K.finReal = 0;
@@ -382,6 +392,10 @@ void portArkCheckInit(int argc, char **argv)
         if (K.finesc) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finesc spec (GM-20 / 5.9): the finp4 flow, leg 1, then the escape: the gas-tank cart pushed with real stick input toward the belt + the cover geometry + B grab / pull, the conveyor panel with a real use/B (belt, tunnel door - no shutter, the soldiers' distraction window, Ourumov's order), the hop onto the running belt by walking into it, the ride (turning and firing) and the drop onto the runway, the pursuit out of the Facility exits within the chr slot limits, the bomb clock on the HUD, 00:00 -> the Facility explodes, Bond dies (mission failed)"); } }
     {   const char *ss = getenv("GE_ARK_FINSHOT"); K.finshot = (ss && ss[0] && ss[0] != '0');
         if (K.finshot) { b3sSetEnv("GE_ARK_FINP4", "1"); lg("finshot spec (GM-26): the finp4 flow, leg 1, up to the 3:00 press, then a round of Bond's on the planted bomb: it goes off at once (the Facility explodes, Bond dies)"); } }
+    {   const char *e1 = getenv("GE_ARK_P4NOSUR"), *e2 = getenv("GE_ARK_P4ARMED");
+        K.p4NoSur = e1 && e1[0] == '1'; K.p4Armed = e2 && e2[0] == '1';
+        if (K.p4NoSur) lg("GM-28 test mode P4NOSUR: Bond keeps the railing under 5 men - Alec fights on, his ammo runs out 60 s after the blast");
+        if (K.p4Armed) lg("GM-28 test mode P4ARMED: Bond keeps his weapon after the surrender - Alec is shot, mission failed"); }
     {   const char *s4 = getenv("GE_ARK_FINP4"); K.finp4 = (s4 && s4[0] && s4[0] != '0');
         if (K.finp4) { b3sSetEnv("GE_ARK_FINP3", "1"); lg("finp4 spec: the finp3 flow, then package 4: exits 57 / 58 + the tunnel door locked from ark_finale (real use/B checks; the conveyor mouth open, no shutter), the decoder-door blast, the storm, Ourumov immortal, the hostage countdown, Facility X, the shot on Alec, exits only unlocked (stay shut until use/B); legs: normal (+ Bond's hits on Ourumov / Alec in the storm), What-If (squad wiped before the break, Bond kills storm soldiers -> reinforcements, Bond in room 61, Bond camps in room 65, Bond hits Ourumov in the countdown), a restart between"); } }
     {   const char *sd = getenv("GE_ARK_FINDEC");
@@ -774,6 +788,7 @@ static void writeSummary(const char *why)
     for (s32 i = 0; i < K.issues && i < 40; i++) fprintf(f, "%s\n    \"%s\"", i ? "," : "", K.issueText[i]);
     fprintf(f, "]\n}\n"); fclose(f);
 }
+static void gm28Tests(void);
 static void finish(const char *why)
 {
     if (K.phase == P_DONE) return;
@@ -795,6 +810,17 @@ static void finish(const char *why)
         if (nf) issue("dyn pools: %d frame(s) above 87.5%% of the gfx / vtx pool", nf);
         if (mp > 500) issue("dyn pools: a stage used %.1f%% of a dyn pool, want < 50%% (headroom)", mp / 10.0f);
     }
+    {   /* GM-28 #2 / #7: every spec - Alec's kills took 3-4 of his hits (never one), no door restarted again and again */
+        extern void portArkAlecKillHits(s32 *kills, s32 *minHits, s32 *maxHits, s32 *oneShots);
+        extern s32 portArkDoorRestartMax(void);
+        s32 kn = 0, kmin = 0, kmax = 0, k1 = 0;
+        portArkAlecKillHits(&kn, &kmin, &kmax, &k1);
+        lg("GM-28: Alec's counted kills %d, hits per kill %d..%d, one-shot kills %d; most (re)starts of one door within 1 s %d", kn, kmin, kmax, k1, portArkDoorRestartMax());
+        if (k1) issue("GM-28 #2: %d of Alec's kills took a single hit, want 3-4 like Bond's", k1);
+        if (kn && kmax > 4) issue("GM-28 #2: an Alec kill took %d hits, want 3-4", kmax);
+        if (portArkDoorRestartMax() > 2) issue("GM-28 #7: a door was (re)started %d times within 1 s (the stuck opening sound)", portArkDoorRestartMax());
+    }
+    gm28Tests();
     lg("done: %s - %d issue(s)", why, K.issues);
     writeSummary(why);
     printf("arkcheck: done issues=%d (%s)\n", K.issues, why);
@@ -2054,6 +2080,40 @@ static s32 mineHarness(void)
  * dead one. Then abort to the title and start again (007): the machine, roles and legacy state must come back idle. */
 #include "port_ark_finale_sm.h"
 
+/* GM-28 (Rudi t996u): the finale specs start the way a real run does - no ark_finale. ark_gashall stands in for the
+ * Facility arrival (the arrival loadout / credit, as the vent drop gives it), then Bond is set at the room-59 spot of
+ * the finale corridor facing the floor hatch: the film finale arms itself (normal play, port_ark_finale_sm.c autoArm).
+ * GE_ARK_CONSOLEFIN=1 keeps the old console start (dev only). */
+static s32 s_stPend, s_stT;
+extern void portConsoleRunLine(const char *line);
+static void finStart(const char *who)
+{
+    const char *e = getenv("GE_ARK_CONSOLEFIN");
+    if (e && e[0] == '1') { lg("%s: console start ark_finale (GE_ARK_CONSOLEFIN)", who); portConsoleRunLine("ark_finale"); return; }
+    lg("%s: story start (GM-28: no ark_finale): Facility arrival, then Bond walks into the finale corridor", who);
+    K.gm28Sur = 0; K.gm28SurT = 0; K.gm28ReArm = 0; K.gm28KillT = 0; K.gm28RailKills = 0; K.gm28HostLines = 0; K.gm28LnSet = 0; K.gm28Rogue = 0; K.gm28VoidPre = 0;   /* per leg (the rogue test runs in leg 1 only) */
+    portConsoleRunLine("ark_gashall");
+    s_stPend = 1; s_stT = K.total;
+}
+static s32 s_stUsed, s_stArmed, s_stArmPh;   /* GM-28 #11 test: story starts made / armed by themselves */
+static void finStoryTick(void)
+{
+    if (s_stPend == 2 && K.total - s_stT >= 90) {
+        s_stPend = 0;
+        if (facend_phase() != FACEND_PHASE_IDLE) s_stArmed++; else issue("GM-28 #11: the story start did not arm the finale (machine still IDLE, no ark_finale)");
+        s_stArmPh = (s32)facend_phase();
+        return;
+    }
+    if (s_stPend != 1 || K.total - s_stT < 30) return;
+    s_stPend = 2; s_stUsed++;
+    if (!placeAt(2122.6f, -6612.0f + 20.0f, -446.8f, NULL)) { issue("story start: no floor at the room-59 spot"); return; }
+    face(2040.5f, -6600.0f, -446.8f);
+    g_CurrentPlayer->vv_verta = 0.0f;
+    if (!bondinvItemAvailable(ITEM_DOORDECODER)) issue("story start: no door decoder after the Facility arrival");
+    else currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_DOORDECODER);   /* the player switches to the decoder (as finauto) */
+    lg("story start: Bond in the finale corridor (room %d), machine %s", bondRoom(), facend_phase_name(facend_phase()));
+}
+static void finStoryInfo(s32 *used, s32 *armed, s32 *ph) { *used = s_stUsed; *armed = s_stArmed; *ph = s_stArmPh; }
 static void fin59Spec(void)
 {
     extern void portConsoleRunLine(const char *line);
@@ -2158,6 +2218,7 @@ static void fin59Spec(void)
 static void p1Mark(s32 k, const char *what) { K.p1Mark[k] = K.total - K.p1T0; lg("finp1: leg %d: %s at %.2f s", K.p1Leg + 1, what, K.p1Mark[k] / (f32)TPS); }
 static void finp1Spec(void)
 {
+    finStoryTick();
     extern void portConsoleRunLine(const char *line);
     extern void set_missionstate(s32 state);
     extern void bossRunTitleStage(void);
@@ -2179,7 +2240,7 @@ static void finp1Spec(void)
         if (q.armed || q.alecStage) issue("finp1: leg %d: package-1 state survived the load (armed %d stage %d)", K.p1Leg + 1, q.armed, q.alecStage);
         if (K.p1Leg == 0) K.p1Reset0 = facend_restart_count();
         else if (facend_restart_count() <= K.p1Reset0) issue("finp1: leg %d: no reset since leg 1", K.p1Leg + 1);
-        portConsoleRunLine("ark_finale");
+        finStart("finp1");
         K.p1T0 = K.total;
         K.sub = 1; K.t = 0; return;
     case 1:
@@ -2376,6 +2437,61 @@ static void finp1Spec(void)
 #include "port_ark_fin_gun.h"
 #include "port_ark_fin_decals.h"
 #include "port_ark_fin_dec.h"
+/* GM-28 (Rudi t996u): one assertion line per Rudi point the spec exercised - "GM-28 TEST #n <what>: PASS | FAIL (...)";
+ * a FAIL is an issue. Points the spec did not reach say "n/a". */
+#define GM28_ALEC_GAP_MAX 150   /* ticks (2.5 s): the longest pause between Alec's rounds while he has a live target */
+static void gm28Line(s32 n, const char *what, s32 run, s32 ok, const char *fmt, ...)
+{
+    char b[256]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    lg("GM-28 TEST #%d %s: %s (%s)", n, what, !run ? "n/a" : ok ? "PASS" : "FAIL", b);
+    if (run && !ok) issue("GM-28 TEST #%d %s FAILED (%s)", n, what, b);
+}
+/* a point left OPEN after the 2 fix loops (GM-28 rule): the line says FAIL (OPEN ISSUE) and is not counted */
+static void gm28Open(s32 n, const char *what, s32 run, s32 ok, const char *fmt, ...)
+{
+    char b[256]; va_list ap; va_start(ap, fmt); vsnprintf(b, sizeof b, fmt, ap); va_end(ap);
+    lg("GM-28 TEST #%d %s: %s (%s)", n, what, !run ? "n/a" : ok ? "PASS" : "FAIL (OPEN ISSUE, not counted)", b);
+}
+/* GM-28 #16 (Rudi t1003u): Alec takes both room-65 guards on the run - never stationary while engaging them, every
+ * round fired on the run, both dead before he reaches cover (3-4 hits each stays #2 / finp2) */
+static void gm28RunGun(const FacendP2Info *r2)
+{
+    s32 kmx = r2->killT[0] > r2->killT[1] ? r2->killT[0] : r2->killT[1];
+    gm28Line(16, "Alec shoots both room-65 guards on the run (no stop), both dead before cover", r2->rfOn && r2->killer[0] == 1 && r2->killer[1] == 1,
+             r2->rfShotsStill == 0 && r2->rfStillMax <= FACEND_P2_RF_STILL_MAX && r2->rfShots > 0 && r2->dead[0] && r2->dead[1] && r2->coverT > 0 && kmx < r2->coverT,
+             "early out %d, engaged %d ticks, rounds on the run %d (standing %d), still ticks %d (longest %d, limit %d), kills at %d / %d, cover at %d, lane loops %d",
+             r2->earlyOut, r2->rfEngT, r2->rfShots - r2->rfShotsStill, r2->rfShotsStill, r2->rfStill, r2->rfStillMax, FACEND_P2_RF_STILL_MAX, r2->killT[0], r2->killT[1], r2->coverT, r2->rfLoops);
+}
+static void gm28Tests(void)
+{
+    extern void portArkAlecKillHits(s32 *kills, s32 *minHits, s32 *maxHits, s32 *oneShots);
+    extern s32 portArkDoorRestartMax(void);
+    s32 et = 0, er = 0, eg = 0, ep = 0, kn = 0, kmin = 0, kmax = 0, k1 = 0, su = 0, sa = 0, sp = 0, pre;
+    FacendP4Info i; FacendSquadInfo sq;
+    facend_alec_fire_info(&et, &er, &eg, &ep);
+    portArkAlecKillHits(&kn, &kmin, &kmax, &k1);
+    finStoryInfo(&su, &sa, &sp);
+    facend_p4_info(&i); facend_squad_info(&sq);
+    pre = K.gm28Rogue ? K.gm28VoidPre : i.gateVoided;
+    gm28Open(1, "Alec fires continuously", et >= 60, eg <= GM28_ALEC_GAP_MAX, "engaged %d ticks, %d rounds, longest pause %d ticks (limit %d, phase %s)", et, er, eg, GM28_ALEC_GAP_MAX, facend_phase_name((FacendPhase)ep));
+    gm28Line(2, "a guard takes 3-4 Alec hits", kn > 0, !k1 && kmax <= 4, "%d kills, hits %d..%d, one-shot kills %d", kn, kmin, kmax, k1);
+    gm28Line(5, "line-up guards face Bond in the hold", i.offAimSamples > 0, i.offAimMax < 2, "%d samples, most looking away at once %d", i.offAimSamples, i.offAimMax);
+    if (K.gm28LnSet) gm28Line(6, "catwalk men in one line", 1, K.gm28LnMen >= 6 && K.gm28LnOff <= 6.0f && (K.gm28LnMen < 2 || K.gm28LnGap >= 20.0f), "at DONE (before the button): %d men, worst offset %.1f, closest pair %.1f", K.gm28LnMen, K.gm28LnOff, K.gm28LnGap);
+    else gm28Line(6, "catwalk men in one line", i.blasted && sq.lineZ != 0.0f && i.stage >= 4, sq.lineMen >= 6 && sq.lineOff <= 6.0f && (sq.lineMen < 2 || sq.lineMinGap >= 20.0f), "%d men, worst offset %.1f, closest pair %.1f", sq.lineMen, sq.lineOff, sq.lineMinGap);
+    gm28Line(7, "doors open with one sound", 1, portArkDoorRestartMax() <= 2, "most (re)starts of one door within 1 s: %d", portArkDoorRestartMax());
+    gm28Line(8, "nervous soldier fires, Ourumov turns smoothly, shoots, turns back", i.executed && (i.nervSaw || i.nervRounds > 0), i.nervRounds >= 1 && !i.nervHitTank && i.turnMaxStep <= FACEND_P4_TURN_STEP + 0.001f && i.backDone, "nervous rounds %d, hits on Bond %d, max step %.3f, back %d", i.nervRounds, i.nervBondHits, i.turnMaxStep, i.backDone);
+    gm28Line(9, "nobody shoots Bond before the button (but the nervous soldier)", i.entered || facend_phase() >= FACEND_PHASE_SEAL_AND_SPRINT, i.voidRunMax <= 1 && !i.volley, "no round reached Bond: %d attempt(s) voided before the rogue test by %d soldier(s), most in a row %d (1 = locked at his first), volley %d", pre, i.voidChrs, i.voidRunMax, i.volley);
+    gm28Line(10, "a rogue shooter is shot by Ourumov", K.gm28Rogue > 0 && (i.rogueSaw || i.gateVoided - pre > 0), i.exDone >= 1, "voids %d, executions %d", i.gateVoided - pre, i.exDone);
+    gm28Line(12, "railing guns half on Alec, half on Bond (t997u Q2)", i.splitSamples > 0, i.splitBad * 10 <= i.splitSamples, "%d samples, %d off the split (<= 10%% allowed: men dying / stepping on)", i.splitSamples, i.splitBad);
+    gm28Line(13, K.p4NoSur ? "no surrender under 5 on the railing, out of ammo at 60 s (t998u / t999u)" : "surrender at >= 5 on the railing (t997u)", i.sur,
+             K.p4NoSur ? (i.surWhy == 2 && i.railMaxPre < FACEND_P4_RAIL_SURRENDER) : (i.surWhy == 2 || i.surRail >= FACEND_P4_RAIL_SURRENDER),
+             "why %s, railing %d at the surrender, most before %d, Bond's railing kills %d", i.surWhy == 1 ? "rail" : "ammo", i.surRail, i.railMaxPre, K.gm28RailKills);
+    gm28Line(14, "countdown only once Ourumov is at Alec", i.hostage, i.ouruReach && i.hostAfterReach && K.gm28HostLines == 0, "reached %d (%.1f), lines before %d", i.ouruReach, i.ouruReachD, K.gm28HostLines);
+    gm28Line(15, K.p4Armed ? "armed after the surrender: Alec shot, mission failed (t1000u)" : "unarmed after the surrender: the finale goes on (t1000u)", i.sur,
+             K.p4Armed ? (i.armedFail && i.bondKilled) : (!i.armedFail && (K.gm28ReArm || i.unarmTicks > 0)), "armed fail %d, Bond dead %d, unarmed ticks %d, DONE reached %d", i.armedFail, i.bondKilled, i.unarmTicks, K.gm28ReArm);
+    { FacendP2Info r2; facend_p2_info(&r2); gm28RunGun(&r2); }
+    gm28Line(11, "the finale starts in normal play (no ark_finale)", su > 0 || K.finauto, su == sa, "story starts %d, armed %d (%s)", su, sa, facend_phase_name((FacendPhase)sp));
+}
 extern s32 g_GlobalTimer;
 /* GM-17: the bottling-room talk (Rudi t887u). part 0 at the plug: lines 1-4 in order, natural gaps, "Fate." on the
  * plug tick, Alec right in front of the right-side plate facing it; part 1 after the sprint start: lines 5 and 6 */
@@ -2477,7 +2593,7 @@ static void bkWatch(void)
         if (!b.bombLive) issue("bomb: GM-26: no bomb prop after the plant");
         else {
             if (b.bombAboveFloor < 8.0f) issue("bomb: GM-26: the bomb lies on the floor (%.1f above it)", b.bombAboveFloor);
-            if (b.bombAxisD > FACEND_BOMB_TANK_R + 12.0f) issue("bomb: GM-26: the bomb is %.1f from the tank axis - not on its face", b.bombAxisD);
+            if (b.bombAxisD > facend_bomb_tank_radius() + 12.0f) issue("bomb: GM-26: the bomb is %.1f from the tank axis - not on its face", b.bombAxisD);
             /* embedded (parent = the tank): the stock embed keeps the case's origin inside the tank (~30 behind the
              * face, the visible case on the marker - see bomb_on_tank.png); snapped: on the surface itself */
             if (b.snapped && b.plantDist > 6.0f) issue("bomb: GM-26: the snapped bomb is %.1f off the marker", b.plantDist);
@@ -2761,6 +2877,13 @@ static void finp4Cases(void)
     facend_p4_info(&i);
     facend_esc_info(&tun);
     K.p4T++;
+    if (K.gm28Sur && !K.gm28ReArm && !K.p4Armed && facend_phase() == FACEND_PHASE_DONE) {   /* GM-28 (t1000u): the rule ends at DONE - he draws again */
+        K.gm28ReArm = 1;
+        if (i.armedFail) issue("GM-28 TEST unarmed: Bond was unarmed, but the armed fail ran");
+        if (i.unarmTicks < 1) issue("GM-28 TEST unarmed: no unarmed ticks counted after the surrender");
+        lg("finp4: GM-28 unarmed path: DONE reached unarmed (%d unarmed ticks, armed fail %d) - Bond draws weapon %d again", i.unarmTicks, i.armedFail, K.gm28Wpn);
+        if (K.gm28Wpn > 0) currentPlayerEquipWeaponWrapper(GUNRIGHT, K.gm28Wpn);
+    }
     if (K.t > 0 && (K.t % (5 * TPS)) == 0)
         lg("finp4: t %d sub %d stage %s (%d) | blast %d expl %d door %d slab %d/%d | storm surv %d spawned %d live %d arrived %d dead %d reinf %d assist %d engaged %d | ouru 0x%x inv %d arrived %d hits %d/%d | alec hits %d/%d dead %d | hostage %d t %d lines %d exec %d early %d | music %d phase %d | exits mode %d locked %d/%d closed %d/%d open %.2f/%.2f | tunnel door locked %d open %d | room61 %d room65 %d clamps %d",
            K.t, K.sub, facend_p4_stage_name(i.stage), i.stT, i.blasted, i.explosion, i.doorOpen, i.slab, i.slabLanded, i.stormSurvivors, i.stormSpawned, i.stormLive, i.stormArrived, i.stormDead, i.reinforcements, i.stormAssist, i.stormEngaged,
@@ -2839,12 +2962,52 @@ static void finp4Cases(void)
             }
             if (K.p4WhatIf == 2 && P4X(st, 10 * TPS) && i.bondRoom65 < 1) issue("finp4: What-If: Bond in room 65 not seen (room %d)", bondRoom());
         }
+        {   /* GM-28 v2 (t997u - t1000u): the railing, the surrender, Bond's weapon */
+            s32 rail = facend_squad_rail();
+            if (K.p4NoSur && !i.sur && rail >= FACEND_P4_RAIL_SURRENDER - 2) {   /* Bond keeps the railing well under 5 (two men can step on in one tick) */
+                if (facend_squad_test_kill_rail()) { K.gm28RailKills++; K.gm28KillT = K.t; }
+            }
+            if (i.sur && !K.gm28Sur) {
+                K.gm28Sur = 1; K.gm28SurT = K.t;
+                lg("finp4: GM-28 surrender (%s) at storm t %.2f s: %d on the railing, most before %d, Bond's kills on the railing %d",
+                   i.surWhy == 1 ? ">= 5 on the railing" : "out of ammo", K.t / 60.0f, i.surRail, i.railMaxPre, K.gm28RailKills);
+                if (K.p4Armed) K.esLetDie = 1;
+                if (!K.p4Armed) { K.gm28Wpn = (s32)getCurrentPlayerWeaponId(GUNRIGHT); currentPlayerEquipWeaponWrapper(GUNRIGHT, ITEM_UNARMED); lg("finp4: GM-28: Bond holsters his weapon (the player's switch to unarmed)"); }
+            }
+            if (K.p4Armed && i.sur) {
+                if (i.armedFail && g_CurrentPlayer->bonddead) {
+                    ChrRecord *al = facend_role_chr(FACEND_ROLE_ALEC);
+                    lg("finp4: GM-28 armed path: Bond armed -> Alec shot (alive %d), Bond dead %d after %d ticks", al && facend_chr_live(al), i.bondKilled, K.t - K.gm28SurT);
+                    if (al && facend_chr_live(al) && !(al->actiontype == ACT_DIE || al->actiontype == ACT_DEAD)) issue("GM-28 TEST armed: Alec still alive after Bond kept his weapon");
+                    if (i.stage >= 4 && i.lines > 0 && !i.executed) issue("GM-28 TEST armed: the countdown ran on");
+                    K.gm28Done = 1;
+                    finish("finp4 armed: mission failed");
+                    return;
+                }
+                if (K.t - K.gm28SurT > 20 * TPS) { issue("GM-28 TEST armed: Bond armed 20 s after the surrender - no fail (armedFail %d, Bond dead %d)", i.armedFail, g_CurrentPlayer->bonddead); finish("finp4 armed"); return; }
+                K.esLetDie = 1;
+                return;
+            }
+        }
         if (facend_phase() == FACEND_PHASE_HOSTAGE_FACILITY_X) {
+            K.gm28HostLines = i.lines;
+            lg("finp4: GM-28 hostage entry: surrender %d (%s), Ourumov at Alec %d (%.1f, %d ticks after), hostage lines so far %d, split samples %d bad %d (last %d Alec / %d Bond / %d other), railing max before %d",
+               i.sur, i.surWhy == 1 ? "rail" : i.surWhy == 2 ? "ammo" : "-", i.ouruReach, i.ouruReachD, i.ouruReachT - i.surAt, i.lines, i.splitSamples, i.splitBad, i.splitA, i.splitB, i.splitO, i.railMaxPre);
+            if (!i.sur) issue("GM-28 TEST surrender: the hostage moment came without Alec's surrender");
+            if (!i.ouruReach) issue("GM-28 TEST countdown: the hostage moment came before Ourumov reached Alec");
+            if (i.lines) issue("GM-28 TEST countdown: %d countdown line(s) before Ourumov reached Alec", i.lines);
+            if (K.p4NoSur) {
+                if (i.surWhy != 2) issue("GM-28 TEST no-surrender: Alec gave up on the railing (%d at once) though Bond kept it under 5", i.surRail);
+                if (i.railMaxPre >= FACEND_P4_RAIL_SURRENDER) issue("GM-28 TEST no-surrender: %d men stood on the railing at once", i.railMaxPre);
+                if (i.alecStormTicks < 50 * TPS) issue("GM-28 TEST no-surrender: Alec fought only %d ticks in the storm, want on to the 60 s", i.alecStormTicks);
+            } else if (K.p2Leg == 0 && (i.surWhy != 1 || i.surRail < FACEND_P4_RAIL_SURRENDER)) issue("GM-28 TEST surrender: Alec gave up %s with %d men on the railing (most %d) - want >= 5 on the railing in the normal storm", i.surWhy == 2 ? "out of ammo" : "", i.surRail, i.railMaxPre);
+            if (i.splitSamples < 1) issue("GM-28 TEST split: no railing aim sample in the storm");
+            if (i.splitBad * 10 > i.splitSamples) issue("GM-28 TEST split: %d of %d samples off the half/half split", i.splitBad, i.splitSamples);
             lg("finp4: leg %d: HOSTAGE after %.2f s of storm: survivors %d spawned %d reinf %d live %d arrived %d dead %d assist %d engaged %d, Ourumov arrived %d, music flag %d hostage %d",
                K.p2Leg + 1, K.t / 60.0f, i.stormSurvivors, i.stormSpawned, i.reinforcements, i.stormLive, i.stormArrived, i.stormDead, i.stormAssist, i.stormEngaged, i.ouruArrived, i.music, portArkFacendHostage());
             if (i.stormSurvivors + i.stormSpawned < FACEND_P4_STORM_N) issue("finp4: only %d soldier(s) in the storm, want %d", i.stormSurvivors + i.stormSpawned, FACEND_P4_STORM_N);
             if (!i.ouruArrived) issue("finp4: Ourumov not behind Alec at the hostage moment");
-            if (i.stormArrived < 1) issue("finp4: no storm soldier around Alec at the hostage moment");
+            if (i.stormArrived < 1 && !K.p4NoSur && K.p2Leg == 0) issue("finp4: no storm soldier around Alec at the hostage moment");
             if (!i.music || !portArkFacendHostage()) issue("finp4: the Facility X cue is off at the hostage moment (flag %d, hook %d)", i.music, portArkFacendHostage());
             if (K.p2Leg != 0 && K.p4Kills > 0 && i.reinforcements < 1) issue("finp4: What-If: no reinforcement after Bond killed %d storm soldier(s)", K.p4Kills);
             /* GM-25 (t919u): a plant forces the tableau in the plant view - no storm phase to camp in. The room-61 /
@@ -2856,7 +3019,7 @@ static void finp4Cases(void)
             if (K.p2Leg == 0) shot("finp4_hostage");
             K.sub = 32; K.t = 0; K.p4Step = 0; K.p4StepT = 0; return;
         }
-        if (K.t > 75 * TPS) { issue("finp4: no hostage moment 75 s after the blast (stage %s, live %d arrived %d, Ourumov arrived %d)", facend_p4_stage_name(i.stage), i.stormLive, i.stormArrived, i.ouruArrived); finish("finp4 storm"); }
+        if (K.t > 100 * TPS) { issue("finp4: no hostage moment 100 s after the blast (stage %s, live %d arrived %d, Ourumov arrived %d)", facend_p4_stage_name(i.stage), i.stormLive, i.stormArrived, i.ouruArrived); finish("finp4 storm"); }
         return;
     case 32: {   /* the countdown */
         ChrRecord *o = facend_p4_ourumov();
@@ -2920,7 +3083,7 @@ static void finp4Cases(void)
                 /* GM-25 (Rudi t918u / t919u): Ourumov in the middle aims at Alec; Alec gives up, walks to him and kneels */
                 lg("finp4: GM-25 surrender: Ourumov %s at %.1f %.1f, Alec state %d (3 = kneeling) at hostage t %d, %.1f from Ourumov (kneel spot %.1f %.1f), assists %d, spawns before the blast %d",
                    i.ouruMid ? "in the middle" : "NOT in the middle", i.ouruX, i.ouruZ, i.surSt, i.kneelT, i.alecToOuru, i.kneelX, i.kneelZ, i.surAssist, i.spawnBeforeBlast);
-                if (!i.ouruMid) issue("finp4: GM-25: Ourumov's spot is not the middle in front of the line");
+                if (!i.ouruMid && !i.sur) issue("finp4: GM-25: Ourumov's spot is not the middle in front of the line");   /* GM-28 v2: with the surrender he stands behind Alec */
                 if (i.surSt < 3) issue("finp4: GM-25: Alec did not kneel in front of Ourumov (state %d)", i.surSt);
                 else if (i.kneelT > 900) issue("finp4: GM-25: Alec knelt only %d ticks into the countdown, want within 15 s", i.kneelT);
                 if (i.surAssist) issue("finp4: GM-25: Alec's surrender walk needed %d assist(s)", i.surAssist);
@@ -2935,7 +3098,7 @@ static void finp4Cases(void)
                        sq.posts[SQT_UPPER], sq.posts[SQT_GLASS], sq.posts[SQT_LOWER], sq.members, sq.live, sq.onPost, sq.enRoute, sq.deaths, sq.replSpawned, sq.replArrived, sq.replUpper, sq.replLower, sq.replSeenSkips, sq.replFails, sq.behave, sq.minSpawnDist, sq.minPairDist);
                     if (i.surSt >= 3 && i.kneelD > 0.0f && fabsf(i.alecToOuru - i.kneelD) > 10.0f) issue("finp4: GM-26: Alec kneels %.1f from Ourumov, the original finale has %.1f", i.alecToOuru, i.kneelD);
                     if (ai.maxRunOnSpot > 120) issue("finp4: GM-26: a chr ran on the spot %d ticks before the guard stepped in", ai.maxRunOnSpot);
-                    if (np >= 2 && cp < 9.0f) issue("finp4: GM-26: two chrs stand %.1f apart (a knot)", cp);
+                    if (np >= 2 && cp < 9.0f) { extern void arkAiClosestPairWho(s32 *a, s32 *b, f32 *x, f32 *z); s32 ca, cb; f32 cx, cz; arkAiClosestPairWho(&ca, &cb, &cx, &cz); issue("finp4: GM-26: two chrs stand %.1f apart (a knot: chr 0x%x and 0x%x at %.0f %.0f)", cp, (u32)ca, (u32)cb, cx, cz); }
                     if (sq.posts[SQT_UPPER] < 3) issue("finp4: GM-26: only %d walkway posts", sq.posts[SQT_UPPER]);
                     if (sq.replSpawned && sq.minSpawnDist < 100.0f) issue("finp4: GM-26: a replacement spawned %.1f from Bond", sq.minSpawnDist);
                 }
@@ -2996,9 +3159,28 @@ static void finp4Cases(void)
             if (o && i.ouruInvincible) issue("finp4: Ourumov is still immortal after the film beat");
             if (!bkLineOk(&b, FBL_ENGLAND, FBL_HOLD) || !bkLineOk(&b, FBL_HOLD, FBL_LASTCHANCE) || !bkLineOk(&b, FBL_LASTCHANCE, FBL_WAIT) || !bkLineOk(&b, FBL_WAIT, FBL_CANTWIN))
                 issue("bomb: the post-shot lines are missing or out of order (%d %d %d %d %d)", b.lineT[FBL_ENGLAND], b.lineT[FBL_HOLD], b.lineT[FBL_LASTCHANCE], b.lineT[FBL_WAIT], b.lineT[FBL_CANTWIN]);
-            if (i.volley < 1) issue("bomb: no brief volley after the shot");
-            if (!i.nervFired || !i.nervHitTank) issue("bomb: the nervous soldier did not fire / hit a tank (fired %d hit %d)", i.nervFired, i.nervHitTank);
-            if (!b.tankDamaged || b.tankFx < 1) issue("bomb: the clipped tank shows no damage (damaged %d fx %d)", b.tankDamaged, b.tankFx);
+            /* GM-28 #8 / #9 / #5 (Rudi t981u-t984u): no volley at Bond; the nervous soldier really fires at him (no tank clip);
+             * Ourumov turns smoothly onto him, shoots him, slowly back onto Bond; every gun on Bond in the hold */
+            lg("finp4: GM-28 beat: volley %d | nervous rounds %d, hits on Bond %d, tank hit %d | Ourumov's turn %d ticks, max step %.3f rad (limit %.3f), back on Bond %d | gate: held %d swept %d void %d | hold %d ticks, samples %d, looking away %d (max %d at once)",
+               i.volley, i.nervRounds, i.nervBondHits, i.nervHitTank, i.turnMax, i.turnMaxStep, FACEND_P4_TURN_STEP, i.backDone, i.gateHeld, i.gateSwept, i.gateVoided, i.holdTicks, i.offAimSamples, i.offAim, i.offAimMax);
+            if (i.volley) issue("finp4: GM-28 #9: %d soldier(s) fired the old brief volley at Bond", i.volley);
+            if (!i.nervFired || (i.nervRounds < 1 && i.nervSaw)) issue("finp4: GM-28 #8: the nervous soldier did not really fire at Bond (fired %d, rounds %d)", i.nervFired, i.nervRounds);
+            if (i.nervHitTank) issue("finp4: GM-28 #8: the nervous soldier's round was still scripted onto a tank");
+            if (i.turnMaxStep > FACEND_P4_TURN_STEP + 0.001f) issue("finp4: GM-28 #8: Ourumov turned %.3f rad in one tick, want a smooth turn (<= %.3f)", i.turnMaxStep, FACEND_P4_TURN_STEP);
+            if (!i.backDone) issue("finp4: GM-28 #8: Ourumov did not turn back onto Bond after the shot");
+            if (i.voidRunMax > 1) issue("finp4: GM-28 #9: a soldier kept firing at Bond before the button (%d rounds in a row voided, %d voided in all, %d soldier(s))", i.voidRunMax, i.gateVoided, i.voidChrs);
+            if (i.offAimMax >= 2) issue("finp4: GM-28 #5: %d soldier(s) at once looked away from Bond in the hold", i.offAimMax);
+            {   FacendSquadInfo sq; facend_squad_info(&sq);   /* GM-28 #6 (Rudi t982u): many men on the catwalk, in one clean line */
+                K.gm28LnSet = 1; K.gm28LnMen = sq.lineMen; K.gm28LnOff = sq.lineOff; K.gm28LnGap = sq.lineMinGap;   /* #6 is judged here (DONE, before the button) */
+                lg("finp4: GM-28 catwalk line: z %.1f, %d upper posts, %d men on it (sent up %d, fails %d), worst offset %.2f, closest pair %.1f apart",
+                   sq.lineZ, sq.posts[SQT_UPPER], sq.lineMen, sq.lineSpawned, sq.lineFails, sq.lineOff, sq.lineMinGap);
+                if (sq.lineZ == 0.0f) issue("finp4: GM-28 #6: no catwalk line was laid out");
+                else {
+                    if (sq.lineMen < 6) issue("finp4: GM-28 #6: only %d men on the catwalk line, want >= 6", sq.lineMen);
+                    if (sq.lineOff > 6.0f) issue("finp4: GM-28 #6: a catwalk man stands %.1f off the line (chr 0x%x post %d x %.1f, by the scene %d)", sq.lineOff, (u32)sq.lineWorstNum, sq.lineWorstPost, sq.lineWorstX, sq.lineWorstScene);
+                    if (sq.lineMen >= 2 && sq.lineMinGap < 20.0f) issue("finp4: GM-28 #6: two catwalk men only %.1f apart", sq.lineMinGap);
+                }
+                if (!shotBusy()) shot("finp4_catwalk_line"); }
             if (b.tanksLive != b.tanksStart) issue("bomb: a gas tank blew in the finale (%d of %d left)", b.tanksLive, b.tanksStart);
             if (!i.ouruTurned || i.nervShotBy != 1 || !i.nervDead) issue("bomb: Ourumov did not shoot the nervous soldier (turned %d by %d dead %d)", i.ouruTurned, i.nervShotBy, i.nervDead);
             if (g_CurrentPlayer->bonddead) issue("bomb: Bond died in the film beat");
@@ -3022,6 +3204,22 @@ static void finp4Cases(void)
         }
         if (K.finesc && K.p2Leg == 0) { K.sub = 40; K.t = 0; K.esStep = 0; K.esStepT = 0; K.esBad = 0; lg("finesc: the escape (5.9)"); return; }
         if (K.p2Leg != 0) { K.sub = 34; K.t = 0; return; }
+        if (K.p4Step == 0 && K.gm28Rogue < 2) {   /* GM-28 #10: a glitched soldier fires at Bond before the button - Ourumov shoots him */
+            FacendP4Info ri; facend_p4_info(&ri);
+            if (!K.gm28Rogue) {
+                if (facend_p4_test_rogue()) { FacendP4Info vp; facend_p4_info(&vp); K.gm28VoidPre = vp.gateVoided; K.gm28Rogue = 1; K.gm28RogueT = K.t; lg("finp4: GM-28 #10: a storm soldier goes rogue (real fire at Bond, before the button)"); return; }
+                issue("finp4: GM-28 #10: no storm soldier for the rogue test"); K.gm28Rogue = 2; return;
+            }
+            if (ri.exDone < 1 && K.t - K.gm28RogueT < 8 * TPS) return;
+            lg("finp4: GM-28 #10: rogue chr 0x%x: rounds voided %d, Ourumov's executions %d after %.2f s, Bond dead %d, fire gate %d, Ourumov's max turn step %.3f",
+               (u32)ri.rogueNum, ri.gateVoided, ri.exDone, (K.t - K.gm28RogueT) / 60.0f, g_CurrentPlayer->bonddead, facend_fire_gate(), ri.turnMaxStep);
+            if (!ri.rogueSaw && ri.gateVoided - K.gm28VoidPre <= 0) lg("finp4: GM-28 #10: n/a - the rogue had no line to Bond (Bond out of the hall)");
+            else if (ri.gateVoided < 1) issue("finp4: GM-28 #10: the rogue's rounds were not voided (%d)", ri.gateVoided);
+            if ((ri.rogueSaw || ri.gateVoided - K.gm28VoidPre > 0) && ri.exDone < 1) issue("finp4: GM-28 #10: Ourumov did not shoot the rogue soldier");
+            if (ri.turnMaxStep > FACEND_P4_TURN_STEP + 0.001f) issue("finp4: GM-28 #10: Ourumov snapped round (%.3f rad in one tick)", ri.turnMaxStep);
+            if (!shotBusy()) shot("finp4_rogue_shot");
+            K.gm28Rogue = 2; return;
+        }
         if (K.p4Step == 0) {
             if (!p4Front((DoorRecord *)facend_p4_exit(0))) { issue("finp4: no spot in front of door 57 (after the shot)"); K.sub = 34; K.t = 0; return; }
             lg("finp4: Bond opens the unlocked door 57 (use/B)");
@@ -3238,6 +3436,7 @@ static void finp4Cases(void)
         lg("finp4: belt connection drawn %d frame(s), shutter %d (none any more), slab %d; Bond kept off the belt %d time(s)", facend_p4geo_draws(0), facend_p4geo_draws(1), facend_p4geo_draws(2), i.clampsBelt);
         if (facend_p4geo_draws(0) < 1) issue("finp4: the belt connection was never drawn");
         if (K.p2Leg >= 2) { finish("finp4 ok"); return; }
+        lg("GM-28 TESTS for finp4 leg %d:", K.p2Leg + 1); gm28Tests();
         lg("finp4: leg %d done (machine %s, roles %d), abort to the title", K.p2Leg + 1, facend_phase_name(facend_phase()), facend_roles_held());
         set_missionstate(0); musAbortCheck();
         bossRunTitleStage();
@@ -3852,16 +4051,18 @@ static void arkaiSpec(void)
 #include "port_arkcheck_m2.inc"
 #include "port_arkcheck_m3.inc"
 #include "port_arkcheck_m4.inc"
+#include "port_arkcheck_gm28.inc"
 
 static void fincartSpec(void)
 {
+    finStoryTick();
     extern void portConsoleRunLine(const char *line);
     f32 p[3], fl = 0, s = SC();
     if (g_CurrentPlayer->bondhealth < 1.0f) g_CurrentPlayer->bondhealth = 1.0f;
     switch (K.sub) {
     case 0:
         if (K.t < 60) return;
-        portConsoleRunLine("ark_finale");
+        finStart("fincart");
         K.sub = 1; K.t = 0; return;
     case 1: {   /* the model checks */
         PropRecord *q; s32 ok = 0, tris = 0, n[3] = { 0, 0, 0 }, mine[3] = { 0, 0, 0 }, part[4] = { 0, 0, 0, 0 }, runDrum = -1, facDrum = -1, rroom = -1, k;
@@ -3894,7 +4095,8 @@ static void fincartSpec(void)
                 t = stanFindTileBelowPos(&c, NULL, &fy);
                 lg("fincart: %s at %.1f %.1f %.1f room %d part %d, model scale %.4f, mesh %s, floor below %.1f",
                    fcKind(o), q->pos.x / s, q->pos.y / s, q->pos.z / s, room, pt, q->obj->model ? q->obj->model->scale : -1.0f, obj ? obj : "ROM", t ? fy / s : -1.0f); }
-            if (!obj || !strstr(obj, "ge_canister_")) issue("fincart: a %s (room %d, part %d) still draws the stock model", fcKind(o), room, pt);
+            if (o == PROP_GASTANK) { if (obj && strstr(obj, "ge_canister_")) issue("fincart: GM-28 #4: a gas tank (room %d, part %d) draws %s - the tanks are the stock model", room, pt, obj); }   /* Rudi t979u */
+            else if (!obj || !strstr(obj, "ge_canister_")) issue("fincart: a %s (room %d, part %d) still draws the stock model", fcKind(o), room, pt);
             if (o == PROP_GASBARRELS && pt == 3 && runDrum > 0 && runDrum < 2) { runDrum = 2; rx2 = q->pos.x / s; rz2 = q->pos.z / s; }
             if (o == PROP_GASBARRELS && pt == 3 && runDrum < 0) { runDrum = 1; rx = rx2 = q->pos.x / s; rz = rz2 = q->pos.z / s; rroom = room; rfl = q->pos.y / s; }
             if (o != PROP_GASTANK && pt == 2 && facDrum < 0) { facDrum = 1; fx = q->pos.x / s; fz = q->pos.z / s; }
@@ -3906,8 +4108,8 @@ static void fincartSpec(void)
         facend_bomb_info(&b);
         if (!b.tankOk) {   /* the bomb resolves its tank when the glass comes down - the same rule here (rear face, port_ark_fin_bomb.c) */
             b.tankX = FACEND_BOMB_TANK_X; b.tankZ = FACEND_BOMB_TANK_Z;
-            b.markX = b.tankX; b.markZ = b.tankZ - (FACEND_BOMB_TANK_R + 0.6f); b.markY = ARK_DY + FACEND_BOMB_MARK_UP;
-            b.standX = b.tankX; b.standZ = b.tankZ - (FACEND_BOMB_TANK_R + FACEND_BOMB_STAND);
+            b.markX = b.tankX; b.markZ = b.tankZ - (facend_bomb_tank_radius() + 0.6f); b.markY = ARK_DY + FACEND_BOMB_MARK_UP;
+            b.standX = b.tankX; b.standZ = b.tankZ - (facend_bomb_tank_radius() + FACEND_BOMB_STAND);
             lg("fincart: the bomb's tank is resolved at the glass break - checking its rear face by the same rule");
         }
         {   /* the green marker / plant spot against the new canister wall */
@@ -3918,11 +4120,22 @@ static void fincartSpec(void)
                 dx = q->pos.x / s - b.tankX; dz = q->pos.z / s - b.tankZ; d = dx * dx + dz * dz;
                 if (d < bd) { bd = d; t = q; }
             }
-            wall = t && t->obj->model && bd < 60.0f * 60.0f ? 469.4f * t->obj->model->scale / s : -1.0f;   /* build_canisters.py: the canister rib facing -z = 469.4 model units (HQ and LQ) */
-            dm = sqrtf((b.markX - b.tankX) * (b.markX - b.tankX) + (b.markZ - b.tankZ) * (b.markZ - b.tankZ));
-            lg("fincart: bomb tank %.1f %.1f: canister wall radius %.2f auth, marker %.2f from the axis (%.2f off the wall), marker height %.1f, stand spot %.1f %.1f",
-               b.tankX, b.tankZ, wall, dm, dm - wall, b.markY, b.standX, b.standZ);
-            if (wall < 0 || fabsf(dm - wall - 0.6f) > 0.5f) issue("fincart: the green marker is not on the canister surface (%.2f off, want 0.6)", dm - wall);
+            {   /* GM-28 #3/#4: the stock tank's own box (its model bbox through the matrix) - the marker sits on its rear face */
+                f32 cx = 0, cz = 0, hx = 0, hz = 0, ylo = 0, yhi = 0;
+                s32 okb = t && bd < 60.0f * 60.0f && facend_bomb_tank_box(t, &cx, &cz, &hx, &hz, &ylo, &yhi);
+                if (okb && !b.tankOk) { b.tankX = cx; b.tankZ = cz; b.markX = cx; b.markZ = cz - (hz + 0.6f); b.standX = cx; b.standZ = cz - (hz + FACEND_BOMB_STAND);
+                                        if (b.markY > yhi - 6.0f && yhi > ylo + 10.0f) b.markY = (ylo + yhi) * 0.5f; }
+                wall = okb ? hz : -1.0f;
+                dm = okb ? cz - b.markZ : -1.0f;
+                lg("fincart: bomb tank box centre %.1f %.1f half %.1f x %.1f y %.1f..%.1f (origin %.1f %.1f): marker %.1f %.1f %.1f (%.2f off the rear face, %.1f from the centre line), stand spot %.1f %.1f",
+                   cx, cz, hx, hz, ylo, yhi, t ? t->pos.x / s : 0.0f, t ? t->pos.z / s : 0.0f, b.markX, b.markY, b.markZ, dm - wall, fabsf(b.markX - cx), b.standX, b.standZ);
+                if (!okb) issue("fincart: GM-28: the bomb's tank has no model box");
+                else {
+                    if (fabsf(dm - wall - 0.6f) > 0.5f) issue("fincart: the green marker is not on the tank's face (%.2f off, want 0.6)", dm - wall);
+                    if (fabsf(b.markX - cx) > hx * 0.5f) issue("fincart: the green marker is %.1f beside the tank's centre (half width %.1f)", fabsf(b.markX - cx), hx);
+                    if (b.markY < ylo + 4.0f || b.markY > yhi - 4.0f) issue("fincart: the green marker (y %.1f) is not on the tank's height %.1f..%.1f", b.markY, ylo, yhi);
+                }
+            }
             K.fcView[4][0] = b.standX; K.fcView[4][1] = b.standZ; K.fcView[4][2] = b.markX; K.fcView[4][3] = b.markY - ARK_DY; K.fcView[4][4] = b.markZ; K.fcView[4][5] = 1;
         }
         /* the views: bx, bz, look x, look y (above the hall floor), look z, valid */
@@ -4255,6 +4468,7 @@ static void finlaserSpec(void)
 }
 static void finp2Spec(void)
 {
+    finStoryTick();
     extern void portConsoleRunLine(const char *line);
     extern void set_missionstate(s32 state);
     extern void bossRunTitleStage(void);
@@ -4312,7 +4526,7 @@ static void finp2Spec(void)
             if (t4.entered || t4.stage || t4.blasted || t4.hostage || t4.executed || t4.music || t4.unlockT >= 0 || t4.exitMode)
                 issue("finp4: leg %d: package-4 state survived the load (entered %d stage %d blasted %d hostage %d executed %d music %d unlocked %d exit mode %d)",
                       K.p2Leg + 1, t4.entered, t4.stage, t4.blasted, t4.hostage, t4.executed, t4.music, t4.unlockT >= 0, t4.exitMode); }
-        portConsoleRunLine("ark_finale");
+        finStart("finp2");
         K.p2T0 = K.total; K.p2SealT = 0; K.p2BeatOk = 0; K.p2FallShot = 0; K.p2Gal = 0;
         K.sub = 1; K.t = 0; return;
     case 1:
@@ -4351,9 +4565,25 @@ static void finp2Spec(void)
         return; }
     case 5:   /* in front of the decoder door, on its axis, facing it (finreal) */
         if (!portArkFacendRealDoor(&cx, &cy, &cz, &nx, &nz, &hw, &fi, &fo, &ri, &ro)) { issue("finp2: no decoder door frame"); finish("finp2 door"); return; }
-        {   f32 d = frSteer(cx - nx * 36.0f, cz - nz * 36.0f, 1);
+        {   /* GM-28 (gm28v2 finesc): Bond wedged next to Alec on his wait spot for 12 s - no progress in 2 s: a side step away from Alec, then on */
+            static s32 chkT; static f32 lastD, sx, sz;
+            f32 tx = cx - nx * 36.0f, tz = cz - nz * 36.0f, d;
+            if (K.t < chkT || K.t <= 1) { chkT = 0; lastD = 1.0e9f; }
+            if (K.wp > 0) { K.wp -= g_ClockTimer > 0 ? g_ClockTimer : 1; frSteer(sx, sz, 1); if (K.t > 16 * TPS) { issue("finp2: could not walk in front of the decoder door"); finish("finp2 door"); } return; }
+            d = frSteer(tx, tz, 1);
             if (d < 2.5f) { g_PortGotoStickY = 0; frSteer(cx, cz, 0); g_PortGotoActive = 0; bondAuth(p); lg("finp2: in front of the decoder door at %.1f %.1f, facing it", p[0], p[2]); K.sub = 6; K.t = 0; return; }
-            if (K.t > 12 * TPS) { issue("finp2: could not walk in front of the decoder door"); finish("finp2 door"); } }
+            if (K.t - chkT >= 2 * TPS) {
+                if (lastD - d < 3.0f && d > 6.0f) {
+                    f32 b[3], ux, uz, l, px, pz;
+                    bondAuth(b); ux = tx - b[0]; uz = tz - b[2]; l = sqrtf(ux * ux + uz * uz); if (l < 1.0f) l = 1.0f; ux /= l; uz /= l;
+                    px = -uz; pz = ux;
+                    if (px * (q.alecX - b[0]) + pz * (q.alecZ - b[2]) > 0.0f) { px = -px; pz = -pz; }
+                    sx = b[0] + px * 24.0f + ux * 8.0f; sz = b[2] + pz * 24.0f + uz * 8.0f; K.wp = 50;
+                    lg("finp2: stuck %.1f from the decoder door spot (Alec at %.1f %.1f) - a side step to %.1f %.1f", d, q.alecX, q.alecZ, sx, sz);
+                }
+                lastD = d; chkT = K.t;
+            }
+            if (K.t > 16 * TPS) { issue("finp2: could not walk in front of the decoder door"); finish("finp2 door"); } }
         return;
     case 6:   /* Z: the stock decoder opens the door */
         g_PortTrainFire = K.t >= 10 && (K.t - 10) % 240 < 12;
@@ -4474,10 +4704,11 @@ static void finp2Spec(void)
                 if (r.killer[0] != 1 || r.killer[1] != 1) issue("finp2: killers %d %d, want Alec (1) for both", r.killer[0], r.killer[1]);
                 if (r.hits[0] != FACEND_R65_HITS_G1 || r.hits[1] != FACEND_R65_HITS_G2) issue("finp2: Alec hits %d / %d, want %d / %d", r.hits[0], r.hits[1], FACEND_R65_HITS_G1, FACEND_R65_HITS_G2);
                 /* GM-18 (5.6): exactly one real round per guard, it hits, no extra / stray round; railing guard first, then the stairs guard */
-                lg("finp2: GM-18 one-shot: rounds g1 %d g2 %d, Alec rounds %d (extra %d, stray %d), forced %d, kill order %d then %d (guard %d then %d), kill ticks g1 %d g2 %d",
+                lg("finp2: GM-28 rounds per guard: rounds g1 %d g2 %d, Alec rounds %d (extra %d, stray %d), forced %d, kill order %d then %d (guard %d then %d), kill ticks g1 %d g2 %d",
                    r.rounds[0], r.rounds[1], r.alecRounds, r.extraRounds, r.strayRounds, r.forced[0] + r.forced[1], r.killOrder[0], r.killOrder[1], r.killOrder[0] + 1, r.killOrder[1] + 1, r.killT[0], r.killT[1]);
-                if (r.rounds[0] != 1 || r.rounds[1] != 1) issue("finp2: Alec's rounds %d / %d at the guards, want exactly 1 / 1", r.rounds[0], r.rounds[1]);
-                if (r.alecRounds != 2 || r.extraRounds || r.strayRounds) issue("finp2: Alec fired %d round(s) in the ambush (extra %d, stray %d), want 2", r.alecRounds, r.extraRounds, r.strayRounds);
+                /* GM-28 #2 (Rudi t977u): 3 / 4 real rounds per guard (like Bond's), each one a hit, he keeps firing until the fall */
+                if (r.rounds[0] != FACEND_R65_HITS_G1 || r.rounds[1] != FACEND_R65_HITS_G2) issue("finp2: Alec's rounds %d / %d at the guards, want %d / %d (GM-28: 3-4 hits like Bond's)", r.rounds[0], r.rounds[1], FACEND_R65_HITS_G1, FACEND_R65_HITS_G2);
+                if (r.alecRounds > FACEND_R65_HITS_G1 + FACEND_R65_HITS_G2 + 2 || r.extraRounds > 2 || r.strayRounds) issue("finp2: Alec fired %d round(s) in the ambush (extra %d, stray %d), want %d", r.alecRounds, r.extraRounds, r.strayRounds, FACEND_R65_HITS_G1 + FACEND_R65_HITS_G2);
                 if (r.forced[0] + r.forced[1] > 0) issue("finp2: %d forced kill(s) (no round fired in time)", r.forced[0] + r.forced[1]);
                 if (r.killOrder[0] != FACEND_R65_FIRST_GUARD || r.killOrder[1] != 1 - FACEND_R65_FIRST_GUARD) issue("finp2: kill order guard %d then %d, want the railing guard (2) then the stairs guard (1)", r.killOrder[0] + 1, r.killOrder[1] + 1);
                 /* GM-25 (Rudi t916u): the gallery kills flow - no kneel, no heading snap, no run between the kills */
@@ -4510,8 +4741,9 @@ static void finp2Spec(void)
         if (r.cover && (r.coverTicks > 60 || (r.coverTicks >= FACEND_P3_START_DELAY && facend_phase() >= FACEND_PHASE_GLASS_VOLLEY))) {   /* GM-18: package 3 takes over after 20 ticks */
             p2Mark(12, "Alec in cover");
             lg("finp2: Alec in cover at %.1f %.1f %.1f room %d (%.1f from the spot), assists %d", r.alecX, r.alecY, r.alecZ, r.alecRoom, r.coverDist, r.sprintAssist);
+            if (K.p2Leg != 1) gm28RunGun(&r);   /* GM-28 #16, per leg (the end-of-spec line sees only the last leg) */
             if (r.coverDist > 10.0f) issue("finp2: Alec %.1f from the cover spot", r.coverDist);
-            if (r.alecZ > -990.0f) issue("finp2: Alec at z %.1f, not in the rear third of the tanks", r.alecZ);
+            if (r.alecZ < -900.0f) issue("finp2: GM-28 #1: Alec at z %.1f, not at the front tank row (the rear wall)", r.alecZ);
             if (!K.p2BeatOk) issue("finp2 music: the beat loop never ran");
             if (facend_phase() != FACEND_PHASE_BALCONY_AMBUSH && facend_phase() != FACEND_PHASE_GLASS_VOLLEY) issue("finp2: machine %s at the end, want BALCONY_AMBUSH / GLASS_VOLLEY", facend_phase_name(facend_phase()));
             lg("finp2: KF7 pickup: done %d at %.1f %.1f, %d prop(s) taken, assists %d, Alec's gun %s", r.pickup, r.pickX, r.pickZ, r.pickCollected, r.pickAssist, facend_gun_name(r.alecGun));
@@ -4600,6 +4832,7 @@ void portArkCheckTick(void)
         if (g_CameraMode != CAMERAMODE_FP || K.t < 90) return;
         if (K.facend) { g_PlayerInvincible = 1; lg("facend spec: seal, gallery wave, glass at 15 s (007)"); next(P_FACEND); return; }
         if (K.finReal) { g_PlayerInvincible = 0; lg("finreal: start"); next(P_FINREAL); return; }
+        if (K.finauto) { g_PlayerInvincible = 0; K.faLastPh = -1; lg("finauto: start"); next(P_FINAUTO); return; }
         if (K.fin59) { g_PlayerInvincible = 0; lg("fin59: leg %d start", K.f59Leg + 1); next(P_FIN59); return; }
         if (K.arkai) { g_PlayerInvincible = 1; lg("arkai: start"); next(P_ARKAI); return; }
         if (K.fincart) { g_PlayerInvincible = 1; lg("fincart: start"); next(P_FINCART); return; }
@@ -4646,6 +4879,7 @@ void portArkCheckTick(void)
         finRealSpec();
         return;
     case P_FINP1: finp1Spec(); return;
+    case P_FINAUTO: finautoSpec(); return;
     case P_FINP2: finp2Spec(); return;
     case P_FINBELT: finbeltSpec(); return;
     case P_FINCART: fincartSpec(); return;

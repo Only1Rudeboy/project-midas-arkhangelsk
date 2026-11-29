@@ -5125,6 +5125,12 @@ void gunTickHandState(enum GUNHAND hand, s32 triggerOn)
             {
                 temp_v0_8 = propFindForInteract();
 
+#ifndef TARGET_N64
+                { /* GM-28 #11: the finale's decoder door waits for Alec (port_ark_fin_p2.c) */
+                    extern s32 portArkFinDecoderAllowed(ObjectRecord *obj, s32 item);
+                    if (temp_v0_8 != NULL && !portArkFinDecoderAllowed(temp_v0_8->obj, var_s1)) temp_v0_8 = NULL;
+                }
+#endif
                 if (temp_v0_8 != NULL)
                 {
                     temp_v0_8->obj->state |= 0x40;

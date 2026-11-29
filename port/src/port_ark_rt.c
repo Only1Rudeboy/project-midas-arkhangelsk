@@ -1715,6 +1715,7 @@ static void conTeleport(s32 kind)
     if (kind == 5) {   /* v0.3.3: Doak met, the decoder handed over and drawn, the earlier objectives done; facing the decoder door */
         extern s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor);
         portArkFacendFinaleStateEx("console ark_finale_door", 1);
+        facend_no_auto("console ark_finale_door");   /* GM-28 #11: the legacy v0.3.3 test start stays legacy */
     }
     if (kind == 4) {   /* phase 0.4: the same state, but Bond in room 59 facing room 60 (the floor hatch); package 1 armed */
         extern s32 portArkFacendFinaleStateEx(const char *why, s32 faceDoor);

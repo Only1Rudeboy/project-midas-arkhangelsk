@@ -274,6 +274,7 @@ static struct {
     f32 farBest[PORT_ARK_FE_N_GLASS]; s32 farStuck[PORT_ARK_FE_N_GLASS], farRescue[PORT_ARK_FE_N_GLASS];
     s32 p2own, p2alarm;   /* finale package 2 (port_ark_fin_p2.c) owns the seal, the alarm and the beat cue; no gallery */
     s32 p3own, alecShots, alecHits;
+    s32 keepOpenActs;   /* GM-28 #7: doorActivate calls of the keep-open hold */
     s32 fireHold, prestaged, hurry;   /* GM-18 (5.7): the glass squad pre-staged at the plug - marches in, "Fire!" held until package 3 lets go */   /* finale package 3 (port_ark_fin_p3.c) owns Alec in the glass phase; his KF7 rounds on the panes */
 } S;
 
@@ -1214,7 +1215,7 @@ static void openGalleryDoor(void)
         s->flags2 &= ~PROPFLAG2_20000000;
         s = s->linkedDoor;
     } while (s && s != d);
-    if (d->openstate != DOORSTATE_OPENING && d->openPosition < 0.85f)
+    if (d->openstate != DOORSTATE_OPENING && d->openPosition < 0.85f && d->openPosition < d->maxFrac - 0.01f)   /* GM-28 #7 */
         doorActivate(d, DOORSTATE_OPENING);
     if (!S.galDoor) {
         PadRecord *g = padAt(PORT_ARK_FE_PAD_GALLERY);
@@ -3318,8 +3319,11 @@ s32 portArkFacendP2KeepOpen(void)
     extern s32 g_GlobalTimer;
     DoorRecord *d = decoderDoor();
     if (!d || S.phase >= PORT_ARK_FE_SEALED) return 0;
-    if (d->openPosition >= 0.99f) d->openedTime = (u32)g_GlobalTimer;
-    else if (d->openstate != DOORSTATE_OPENING) doorActivate(d, DOORSTATE_OPENING);
+    /* GM-28 #7 (Rudi t980u: the door sound "100x pro Sekunde"): a door stops at its maxFrac, which can be below 0.99 -
+     * then it was STATIONARY there and doorActivate(OPENING) ran again every tick, restarting the opening sound.
+     * Open = at maxFrac; only a door that is shut / closing / stopped short is started again (once). */
+    if (d->openPosition >= d->maxFrac - 0.01f || d->openPosition >= 0.99f) d->openedTime = (u32)g_GlobalTimer;
+    else if (d->openstate != DOORSTATE_OPENING) { doorActivate(d, DOORSTATE_OPENING); S.keepOpenActs++; if (S.keepOpenActs <= 8) printf(FE ": keep-open: decoder door (re)started at %.2f of %.2f (#%d)\n", d->openPosition, d->maxFrac, S.keepOpenActs); }
     return 1;
 }
 /* GM-17: is o the decoder door (or a door linked to it)? The decoder hook in gunfire.c asks before it seats it */
@@ -3332,6 +3336,7 @@ s32 portArkFacendIsDecoderDoor(ObjectRecord *o)
     do { if ((ObjectRecord *)s == o) return 1; s = s->linkedDoor; } while (s && s != d && ++n < 8);
     return 0;
 }
+static s32 s_holdShutT = -100, s_holdBlocked;   /* GM-28 #7 */
 /* GM-17: the dialogue before the seal runs with the door shut but not yet locked: Bond reopening it is undone
  * (stock speed, no lock bit). Returns 1 while the door is fully shut. */
 s32 portArkFacendP2HoldShut(void)
@@ -3339,6 +3344,7 @@ s32 portArkFacendP2HoldShut(void)
     DoorRecord *d = decoderDoor();
     static f32 lastPos = -1.0f; static s32 stall, said, lastT;
     if (!d || S.phase >= PORT_ARK_FE_SEALED) return 0;
+    s_holdShutT = S.absT;   /* GM-28 #7: open requests are refused while this runs (portArkDoorActivated) */
     /* GM-25 diagnostic: the close stalls (something in the door's way) - who stands near it (rare, ~1 in 60 legs) */
     if (S.absT != lastT) {
         if (S.absT - lastT > 30) { stall = 0; said = 0; }
@@ -3812,6 +3818,37 @@ s32 portArkFacendSuppressSpawn(u8 body, u16 ailistid)
     return 1;
 }
 s32 portArkFacendFireTicks(void) { return S.fireTicks; }
+s32 portArkFacendKeepOpenActs(void) { return S.keepOpenActs; }   /* GM-28 #7 test */
+/* GM-28 #7: propobj.c doorActivate - every OPENING start of a door in Arkhangelsk; the most starts of one door within
+ * one second (60 ticks) are kept for the test (a stuck-sounding door restarts every tick) */
+static struct { DoorRecord *d; s32 t0, n; } s_dact[8];
+static s32 s_dactMax, s_dactWarn;
+s32 portArkDoorActivated(DoorRecord *door, s32 state)
+{
+    extern s32 g_GlobalTimer;
+    s32 i, k = -1;
+    if (!door || state != DOORSTATE_OPENING || !portArkLive()) return 0;
+    /* GM-28 #7: while the dialogue holds the decoder door shut (portArkFacendP2HoldShut ran this tick or the last),
+     * an open request (Alec / a guard / Bond's use) is refused here - it used to start the door and its sound,
+     * and the hold closed it again on the next tick, over and over */
+    if (S.absT >= s_holdShutT && S.absT - s_holdShutT <= 2 && S.phase < PORT_ARK_FE_SEALED) {
+        DoorRecord *d = decoderDoor(), *l = d; s32 n = 0, mine = 0;
+        while (l && n++ < 8) { if (l == door) { mine = 1; break; } l = l->linkedDoor; if (l == d) break; }
+        if (mine) { if (s_holdBlocked++ < 4) printf(FE ": tick %d GM-28: an open request on the held-shut decoder door refused (#%d)\n", S.absT, s_holdBlocked); return 1; }
+    }
+    if (door->openstate != DOORSTATE_STATIONARY && door->openstate != DOORSTATE_WAITING) return 0;   /* opening / closing: doorSetOpenState plays no new start sound (only a start from rest does) */
+    for (i = 0; i < 8; i++) if (s_dact[i].d == door) { k = i; break; }
+    if (k < 0) { k = (s32)((u32)g_GlobalTimer % 8u); s_dact[k].d = door; s_dact[k].t0 = g_GlobalTimer; s_dact[k].n = 0; }
+    if (g_GlobalTimer - s_dact[k].t0 > 60 || g_GlobalTimer < s_dact[k].t0) { s_dact[k].t0 = g_GlobalTimer; s_dact[k].n = 0; }
+    s_dact[k].n++;
+    if (door == decoderDoor()) { static s32 said; if (said++ < 3) printf(FE ": decoder door start #%d: at %.2f, maxFrac %.2f, state %d\n", said, door->openPosition, door->maxFrac, (s32)door->openstate); }
+    if (s_dact[k].n > s_dactMax) s_dactMax = s_dact[k].n;
+    if (s_dact[k].n == 4 && s_dactWarn++ < 6) printf(FE ": WARNING: door %p restarted %d times within 1 s (%s) at raw %.0f %.0f %.0f, phase %d\n", (void *)door, s_dact[k].n, door == decoderDoor() ? "the decoder door" : "a door", door->prop ? door->prop->pos.x : 0.0f, door->prop ? door->prop->pos.y : 0.0f, door->prop ? door->prop->pos.z : 0.0f, (s32)S.phase);
+    return 0;
+}
+s32 portArkDoorHoldBlocked(void) { return s_holdBlocked; }
+s32 portArkDoorRestartMax(void) { return s_dactMax; }
+void portArkDoorRestartReset(void) { s_dactMax = 0; s_dactWarn = 0; s_holdBlocked = 0; s_holdShutT = -100; memset(s_dact, 0, sizeof s_dact); }
 s32 portArkFacendBreakTicks(void) { return S.broken ? S.breakTicks : -1; }
 
 s32 portArkFacendTestOpenDoor(void)

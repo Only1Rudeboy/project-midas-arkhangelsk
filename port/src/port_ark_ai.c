@@ -246,7 +246,11 @@ void arkAiDirAim(ChrRecord *c, s32 targetType, s32 targetId, s32 fire)
     if (!r) return;
     r->aimType = targetType; r->aimId = targetId; r->aimFire = fire; r->aimOn = 1;
     if (r->dir == ARK_DIR_MOVING) return;   /* aims once he is there */
-    if (c->actiontype != ACT_ATTACK || (!fire) != !!(c->act_attack.attacktype & TARGET_AIM_ONLY)) {
+    /* GM-28 #5: a new target re-aims too - an aim-only attack on Alec (dead after the shot) used to stay on him when
+     * the scene asked for Bond, so the soldiers looked away at the body during Ourumov's last warning */
+    if (c->actiontype != ACT_ATTACK || (!fire) != !!(c->act_attack.attacktype & TARGET_AIM_ONLY)
+        || ((targetType & TARGET_BOND) && !(c->act_attack.attacktype & TARGET_BOND))
+        || ((targetType & TARGET_CHR) && (!(c->act_attack.attacktype & TARGET_CHR) || (s32)(u16)c->act_attack.entityid != (s32)(u16)targetId))) {
         chrStopFiring(c);
         actor_aim_at_actor(c, targetType | (fire ? 0 : TARGET_AIM_ONLY), targetId);
     }
@@ -459,6 +463,8 @@ static void separation(s32 dt)
     }
     if (pairs > A.st.sepPairsMax) A.st.sepPairsMax = pairs;
 }
+static s32 s_cpA = -1, s_cpB = -1; static f32 s_cpX, s_cpZ;
+void arkAiClosestPairWho(s32 *a, s32 *b, f32 *x, f32 *z) { if (a) *a = s_cpA; if (b) *b = s_cpB; if (x) *x = s_cpX; if (z) *z = s_cpZ; }
 f32 arkAiClosestPair(f32 x0, f32 z0, f32 x1, f32 z1, s32 *n)
 {
     s32 i, j, k = 0; f32 best = 1e9f, s = sc();
@@ -477,7 +483,7 @@ f32 arkAiClosestPair(f32 x0, f32 z0, f32 x1, f32 z1, s32 *n)
             if (bx < x0 || bx > x1 || bz < z0 || bz > z1) continue;
             if (fabsf((a->prop->pos.y - b->prop->pos.y) / s) > 20.0f) continue;
             d = sqrtf((ax - bx) * (ax - bx) + (az - bz) * (az - bz));
-            if (d < best) best = d;
+            if (d < best) { best = d; s_cpA = (s32)(u16)a->chrnum; s_cpB = (s32)(u16)b->chrnum; s_cpX = ax; s_cpZ = az; }
         }
     }
     if (n) *n = k;

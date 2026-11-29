@@ -26,6 +26,10 @@ extern char *getenv(const char *);
 extern s32 portArkLive(void);
 extern s32 portArkFull(void);
 extern s32 getPlayerCount(void);
+extern s32 portArkArrived(void);
+extern f32 get_room_data_float2(void);
+extern s32 portArkFacendPhase(void);
+extern f32 portArkFacendDoorOpenPos(void);
 
 #define FSM "ark: facend"
 
@@ -89,6 +93,9 @@ static struct {
     s32 absT;             /* ticks since reset */
     s32 hatchZone;        /* Bond stood in room 60 during HATCH_APPROACH */
     s32 lastRoom;
+    s32 autoTried;        /* GM-28 #11: normal play armed the finale once this level load (or decided not to) */
+    s32 autoArmed;        /* GM-28 #11: armed by normal play (no console), not by ark_finale */
+    s32 noAuto;           /* GM-28 #11: ark_finale_door (the legacy v0.3.3 test start) - no auto-arm */
     FacendRoleSlot role[FACEND_ROLE_COUNT];
 } F;
 static s32 s_resets;      /* diagnostics only: survives on purpose */
@@ -134,6 +141,18 @@ static s32 bondRoom(void)
 }
 /* package 1 hooks in here: the floor hatch opens when Bond reaches room 60. Until
  * the package is built the trigger is logged once and the phase holds. */
+/* GM-28 #11: in normal play Bond arrives in room 61 (the Dam shaft, pad 100) right by the decoder door and may never
+ * walk through room 60: the vent also opens when he comes up to the decoder door or tries the decoder on it */
+static void hatchNow(const char *why)
+{
+    if (F.phase != FACEND_PHASE_HATCH_APPROACH || F.hatchZone) return;
+    F.hatchZone = 1;
+    printf(FSM ": HATCH_APPROACH: %s (room %d, tick %d) - the vent opens\n", why, bondRoom(), F.phaseT);
+    facend_p1_hatch_trigger();
+}
+void facend_hatch_trigger_now(const char *why) { if (F.autoArmed) hatchNow(why); }
+s32 facend_auto_armed(void) { return F.autoArmed; }
+void facend_no_auto(const char *why) { F.noAuto = 1; printf(FSM ": %s: no normal-play auto-arm in this level load (legacy start)\n", why ? why : ""); }
 static void tickHatch(s32 dt)
 {
     s32 r = bondRoom();
@@ -145,6 +164,14 @@ static void tickHatch(s32 dt)
         F.hatchZone = 1;
         printf(FSM ": HATCH_APPROACH: hatch trigger zone reached (room %d, tick %d) - the vent opens\n", r, F.phaseT);
         facend_p1_hatch_trigger();
+    }
+    if (F.autoArmed && !F.hatchZone && g_CurrentPlayer && g_CurrentPlayer->prop) {   /* GM-28 #11: the normal-play door approach */
+        extern s32 portArkFacendDoorAuth(f32 *x, f32 *y, f32 *z, f32 *lx, f32 *lz);
+        f32 dx, dy, dz, s = get_room_data_float2();
+        if (portArkFacendDoorAuth(&dx, &dy, &dz, NULL, NULL) && s > 0.0f) {
+            f32 ex = g_CurrentPlayer->prop->pos.x / s - dx, ez = g_CurrentPlayer->prop->pos.z / s - dz;
+            if (ex * ex + ez * ez < FACEND_AUTO_DOOR_R * FACEND_AUTO_DOOR_R && r == FACEND_ROOM(61)) hatchNow("Bond comes up to the decoder door (normal play)");
+        }
     }
     facend_p1_tick_hatch(dt);   /* the swing, Alec's climb; it moves on to ALEC_LAB_SCIENTIST once he is out */
 }
@@ -181,12 +208,36 @@ void facend_reset_all(const char *why)
     facend_p3_reset();      /* package 3 (+ the persistent glass holes; the legacy p3 ownership went with portArkFacendReset) */
     facend_p4_reset();      /* package 4 (+ the exits' lock, the blown door slab) */
     facend_gun_reset();     /* Alec's weapon progression */
+    { extern void portArkAlecKillHitsReset(void); portArkAlecKillHitsReset(); }   /* GM-28 #2: the per-guard hit count of Alec's rounds (chrnums repeat after a level load) */
     facend_bomb_reset();    /* GM-19: the bomb event (marker, gate, plant, timer, lines) */
     facend_esc_reset();     /* GM-20: the cart, the conveyor panel, the belt ride, the runway pursuit, the clock */
     facend_squad_reset();   /* GM-26: the bottling-room squad's posts and replacements */
     s_resets++;
     printf(FSM ": reset all (%s): phase %s -> IDLE, %d role(s) released, reset #%d\n",
            why ? why : "", facend_phase_name(was), held, s_resets);
+}
+
+/* GM-28 #11 (Rudi t984u: "erst mit ark_finale geschieht ueberhaupt das Event"): the film finale is the normal story
+ * ending. Once per level load, as soon as Bond is in the Facility's finale corridor (rooms 59 / 60 / 61 - he lands in
+ * room 61 from the Dam shaft) the machine arms itself exactly like ark_finale does, minus the teleport and the
+ * objective shortcut. Not after ark_finale_door (the legacy test start) or while the legacy flow already sealed. */
+static void autoArm(void)
+{
+    s32 r;
+    const char *e;
+    if (F.phase != FACEND_PHASE_IDLE || F.autoTried || F.noAuto) return;
+    if (!(portArkArrived() & (1 << 2))) return;   /* the Facility arrival is credited */
+    r = bondRoom();
+    if (r != FACEND_ROOM(59) && r != FACEND_ROOM(60) && r != FACEND_ROOM(61)) return;
+    F.autoTried = 1;
+    e = getenv("GE_ARK_NOAUTOFIN");
+    if (e && e[0] && e[0] != '0') { printf(FSM ": normal-play auto-arm off (GE_ARK_NOAUTOFIN, test only)\n"); return; }
+    if (portArkFacendPhase() != PORT_ARK_FE_IDLE) { printf(FSM ": normal play: the legacy flow already runs (phase %d) - no auto-arm\n", portArkFacendPhase()); return; }
+    if (portArkFacendDoorOpenPos() > 0.05f) { printf(FSM ": normal play: the decoder door is already open (%.2f) - no auto-arm\n", portArkFacendDoorOpenPos()); return; }
+    printf(FSM ": normal play: Bond in room %d of the finale corridor - the film finale arms itself (no console)\n", r);
+    facend_arm_finale("normal play: Bond reached the finale corridor");
+    F.autoArmed = 1;
+    if (r == FACEND_ROOM(60)) hatchNow("Bond already stands in room 60");
 }
 
 void facend_tick(s32 dt)
@@ -196,6 +247,7 @@ void facend_tick(s32 dt)
     if (dt <= 0) return;
     F.absT += dt;
     F.phaseT += dt;
+    autoArm();
     row = &kPhase[F.phase];
     if (F.phase != FACEND_PHASE_IDLE) facend_p2_tick_any(dt);   /* the nearsighted room-65 guards, kills, falls */
     facend_p4_tick_any(dt);   /* exits, the slab, the belt clamps (no-op in IDLE) */
@@ -203,6 +255,7 @@ void facend_tick(s32 dt)
     if (F.phase != FACEND_PHASE_IDLE) facend_esc_tick(dt);    /* GM-20: the cart, the panel, the belt, the runway, the clock */
     if (F.phase != FACEND_PHASE_IDLE) facend_squad_tick(dt);  /* GM-26: the squad's posts, deaths and replacements from the back rooms */
     if (row->tick) row->tick(dt);
+    if (F.phase != FACEND_PHASE_IDLE) facend_alec_fire_track(dt);   /* GM-28 #1 test */
     else if (facend_hatch_armed()) facend_hatch_tick(dt);   /* the open lid stays drawn in later phases */
     row = &kPhase[F.phase];
     if (row->timeout > 0 && F.phaseT >= row->timeout) {

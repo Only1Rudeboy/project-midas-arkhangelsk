@@ -36,7 +36,8 @@ struct ChrRecord;
 #define FACEND_P3_FIRE_BEAT        40      /* GM-18 (5.7): package 3 start -> Ourumov's "Fire!" (the pre-staged squad is in place) */
 #define FACEND_P3_JUMPERS          8       /* GM-25 (Rudi t918u): ALL the glass-room soldiers jump through the openings (PORT_ARK_FE_N_GLASS - 1) */
 #define FACEND_P3_ALEC_KILLS       3       /* of them Alec drops (some, not all) - GM-25: the others line up below and hold */
-#define FACEND_P3_HITS             2       /* counted hits per kill (2-3, never a one-shot) */
+#define FACEND_P3_HITS             3       /* GM-28 #2: counted hits per kill - 3 or 4 like Bond's (FACEND_P3_NEED) */
+#define FACEND_P3_NEED(i)          (FACEND_P3_HITS + ((i) & 1))
 #define FACEND_P3_BURST_TICKS      150     /* Alec's KF7 burst at the glass (kneeling) ... */
 #define FACEND_P3_PAUSE_TICKS      40      /* ... and the pause between bursts (he stays down) */
 #define FACEND_P3_SQUAD_TIMEOUT    (60 * 60)   /* no "Fire!" after this long: the break happens anyway */
@@ -77,4 +78,6 @@ s32  facend_p3_is_jumper(struct ChrRecord *c);
 /* GM-26: the formation posts (port_ark_fin_squad.c): lane k's window spot (upper 1) or its landing below (upper 0) */
 s32 facend_p3_post(s32 k, s32 upper, f32 *x, f32 *z);
 s32 facend_p3_lanes(void);
+s32 facend_p3_fight_on(struct ChrRecord *a, s32 dt);   /* GM-28 #1: 1 = Alec fights the landed jumpers still up */
+s32 facend_p3_fight_on_ticks(void);
 #endif

@@ -14792,6 +14792,10 @@ void doorActivate(DoorRecord *door, DOORSTATE State) //#MATCH
         extern void portB3vDoorActivated(DoorRecord *door, s32 state);
         portB3vDoorActivated(door, State);
     }
+    {   /* GM-28 #7: the finale counts door (re)starts - a door restarted many times a second sounds stuck */
+        extern s32 portArkDoorActivated(DoorRecord *door, s32 state);
+        if (portArkDoorActivated(door, State)) return;   /* 1 = the finale holds this door shut (no start, no sound) */
+    }
     {   /* Arkhangelsk v0.2.4: use/B on the lasered plate starts a sideways slide, not the stock fall */
         extern s32 portArkHatchActivate(DoorRecord *door, s32 state);
         if (portArkHatchActivate(door, State)) return;

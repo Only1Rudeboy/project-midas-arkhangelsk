@@ -36,6 +36,8 @@
 #include "game/bondview.h"
 #include "game/bg.h"
 #include "port_ark_setup3.h"
+#include "port_ark_finale_sm.h"
+#include "game/gun.h"
 extern char *getenv(const char *);
 extern float sqrtf(float);
 extern float fabsf(float);
@@ -431,8 +433,62 @@ s32 portArkAlecHitPart(ChrRecord *self, ChrRecord *victim, s32 part)
     if (boostWanted() && enemyOk(self, victim) && (s32)(rnd() % 100u) < ALEC_HEAD_PCT) { A.head++; return HIT_HEAD; }
     return part;
 }
+/* GM-28 #2 (Rudi t977u): Alec's rounds hurt like Bond's - every guard takes 3 or 4 of his hits (3 + chrnum & 1),
+ * never one (the head share, his item's raw damage at 007). The hit is a chest hit whose damage is set to
+ * maxdamage / N; Bond's own hits on the same guard add as usual. Guards a finale package counts itself (boosted
+ * maxdamage, the room-65 guards / jumpers) and Ourumov are left alone. Kills are logged with their hit count. */
+#define ALEC_GM28_SLOTS 48
+static struct { s16 num; s16 hits; } s_gh[ALEC_GM28_SLOTS];
+static s32 s_ghKills, s_ghMin = 99, s_ghMax, s_ghOne, s_ghN;
+static s32 ghSlot(ChrRecord *v, s32 make)
+{
+    s32 i;
+    for (i = 0; i < s_ghN; i++) if (s_gh[i].num == v->chrnum) return i;
+    if (!make) return -1;
+    if (s_ghN < ALEC_GM28_SLOTS) { s_gh[s_ghN].num = v->chrnum; s_gh[s_ghN].hits = 0; return s_ghN++; }
+    return -1;
+}
+static s32 isFinAlec(ChrRecord *self)
+{
+    return self && (self->chrnum == ALEC_CHR || self == facend_role_chr(FACEND_ROLE_ALEC));
+}
+s32 portArkAlecPreHit(ChrRecord *self, ChrRecord *victim, s32 part, s32 item)
+{
+    f32 mx, want, have;
+    s32 n, k;
+    if (!portArkLive() || !isFinAlec(self) || !victim || !victim->prop || victim->prop->type == PROP_TYPE_VIEWER) return part;
+    if (victim->chrnum == OURU_CHR || victim == facend_role_chr(FACEND_ROLE_OURUMOV) || chrIsDead(victim) || victim->actiontype == ACT_DIE || victim->actiontype == ACT_DEAD) return part;
+    if ((victim->chrflags & CHRFLAG_INVINCIBLE) || victim->maxdamage >= 999.0f) return part;
+    if (part == HIT_GUN || part == HIT_HAT) return part;   /* the stock no-damage parts stay */
+    mx = victim->maxdamage > 0.5f ? victim->maxdamage : 4.0f;
+    n = 3 + (victim->chrnum & 1);
+    want = mx / (f32)n * 1.001f;
+    have = gunItemGetDestructionAmount((ITEM_IDS)item) * 2.0f;   /* HIT_CHEST below */
+    victim->damage += want - have;
+    k = ghSlot(victim, 1);
+    if (k >= 0) s_gh[k].hits++;
+    return HIT_CHEST;
+}
+void portArkAlecKillHits(s32 *kills, s32 *minHits, s32 *maxHits, s32 *oneShots)
+{
+    if (kills) *kills = s_ghKills;
+    if (minHits) *minHits = s_ghKills ? s_ghMin : 0;
+    if (maxHits) *maxHits = s_ghMax;
+    if (oneShots) *oneShots = s_ghOne;
+}
+void portArkAlecKillHitsReset(void) { s_ghKills = 0; s_ghMin = 99; s_ghMax = 0; s_ghOne = 0; s_ghN = 0; }
 void portArkAlecAfterHit(ChrRecord *self, ChrRecord *victim, s32 wasDead)
 {
+    if (isFinAlec(self) && victim && !wasDead && chrIsDead(victim)) {
+        s32 k = ghSlot(victim, 0);
+        if (k >= 0) {
+            s32 h = s_gh[k].hits;
+            s_ghKills++; if (h < s_ghMin) s_ghMin = h; if (h > s_ghMax) s_ghMax = h; if (h <= 1) s_ghOne++;
+            printf("ge: alec: GM-28 kill: chr 0x%x down after %d of Alec's hits (maxdamage %.2f)\n", (u32)(u16)victim->chrnum, h, victim->maxdamage);
+            s_gh[k] = s_gh[--s_ghN];
+        }
+    }
+
     if (!self || self->chrnum != ALEC_CHR || !victim || !inFight(self)) return;
     if (!wasDead && chrIsDead(victim)) { A.kills++; s_killPending = A.t;
         if (isEscort(victim)) A.squadKills++;

@@ -80,6 +80,8 @@ static struct {
     s32 armed, gaveBomb, absT;
     /* the target */
     PropRecord *tank; s32 tankOk, tankRoom, tankTry; f32 tx, tz, mx, my, mz, nx, nz, sx, sz;
+    f32 bhx, bhz, bylo, byhi;   /* GM-28 #3: the tank's world box (auth) */
+    f32 tr;   /* GM-28 #3: the tank's measured half-extent along the chosen face normal (auth); 0 = not measured */
     s32 markerOn, markerOnT, markerDraws, markerBeforeGlass, glassDown, glassT;
     /* the gate */
     s32 blockEarly, blockSpot, allowed, lastHintT;
@@ -123,6 +125,33 @@ static s32 propListed(PropRecord *p)
     return 0;
 }
 static s32 isTank(PropRecord *p) { return p && p->type == PROP_TYPE_OBJ && p->obj && p->obj->obj == PROP_GASTANK; }
+static f32 TR(void) { return B.tr > 1.0f ? B.tr : FACEND_BOMB_TANK_R; }
+f32 facend_bomb_tank_radius(void) { return TR(); }
+/* GM-28 #3 (Rudi t978u: the marker floated next to a pillar): the tank's world box from its own model bbox (the 8
+ * corners through the object matrix, auth units) - the marker / stand spot / plant point sit on that box's face,
+ * not at a constant radius around the prop origin (the stock tank's origin is not its centre). 1 = measured. */
+s32 facend_bomb_tank_box(PropRecord *q, f32 *cx, f32 *cz, f32 *hx, f32 *hz, f32 *ylo, f32 *yhi)
+{
+    extern struct ModelRoData_BoundingBoxRecord *chrobjGetBboxFromObjectRecord(ObjectRecord *obj);
+    struct ModelRoData_BoundingBoxRecord *bb;
+    ObjectRecord *o = q ? q->obj : NULL;
+    f32 lo[3] = { 1e30f, 1e30f, 1e30f }, hi[3] = { -1e30f, -1e30f, -1e30f }, l[3], s = sc();
+    s32 i, r;
+    if (!o || !o->model || !(bb = chrobjGetBboxFromObjectRecord(o))) return 0;
+    for (i = 0; i < 8; i++) {
+        l[0] = (i & 1) ? bb->Bounds.xmax : bb->Bounds.xmin; l[1] = (i & 2) ? bb->Bounds.ymax : bb->Bounds.ymin; l[2] = (i & 4) ? bb->Bounds.zmax : bb->Bounds.zmin;
+        for (r = 0; r < 3; r++) {
+            f32 w = o->mtx.m[0][r] * l[0] + o->mtx.m[1][r] * l[1] + o->mtx.m[2][r] * l[2] + q->pos.f[r];   /* the object matrix is rotation / scale only */
+            if (w < lo[r]) lo[r] = w;
+            if (w > hi[r]) hi[r] = w;
+        }
+    }
+    for (r = 0; r < 3; r++) { lo[r] /= s; hi[r] /= s; }
+    if (!(hi[0] - lo[0] > 4.0f && hi[0] - lo[0] < 200.0f && hi[2] - lo[2] > 4.0f && hi[2] - lo[2] < 200.0f)) return 0;
+    *cx = (lo[0] + hi[0]) * 0.5f; *cz = (lo[2] + hi[2]) * 0.5f; *hx = (hi[0] - lo[0]) * 0.5f; *hz = (hi[2] - lo[2]) * 0.5f;
+    *ylo = lo[1]; *yhi = hi[1];
+    return 1;
+}
 static s32 countTanks(void)
 {
     PropRecord *q; s32 n = 0;
@@ -176,12 +205,21 @@ static void resolveTank(void)
     if (!best || bd > 60.0f * 60.0f) { printf(FB ": no gas tank near the rear-right spot %.1f %.1f (best %.1f off) - try %d\n", FACEND_BOMB_TANK_X, FACEND_BOMB_TANK_Z, best ? sqrtf(bd) : -1.0f, B.tankTry); return; }
     B.tank = best; B.tx = best->pos.x / s; B.tz = best->pos.z / s;
     B.tankRoom = best->stan ? (s32)best->stan->room : (s32)best->rooms[0];
+    {   f32 cx, cz, hx, hz, ylo, yhi;
+        if (facend_bomb_tank_box(best, &cx, &cz, &hx, &hz, &ylo, &yhi)) {
+            printf(FB ": GM-28 tank box: centre %.1f %.1f (origin %.1f %.1f), half %.1f x %.1f, y %.1f..%.1f\n", cx, cz, B.tx, B.tz, hx, hz, ylo, yhi);
+            B.tx = cx; B.tz = cz; B.bhx = hx; B.bhz = hz; B.bylo = ylo; B.byhi = yhi;
+        } else printf(FB ": GM-28 tank box: no bbox - radius %.1f around the origin\n", FACEND_BOMB_TANK_R);
+    }
     for (k = 0; k < 4; k++) {   /* the first face with open floor for Bond in front of it */
-        f32 nx = kN[k][0], nz = kN[k][1], fx = B.tx + nx * (FACEND_BOMB_TANK_R + FACEND_BOMB_STAND), fz = B.tz + nz * (FACEND_BOMB_TANK_R + FACEND_BOMB_STAND), fy = 0;
+        f32 nx = kN[k][0], nz = kN[k][1], fx, fz, fy = 0;
+        if (B.bhx > 1.0f) B.tr = nx != 0.0f ? B.bhx : B.bhz;
+        fx = B.tx + nx * (TR() + FACEND_BOMB_STAND); fz = B.tz + nz * (TR() + FACEND_BOMB_STAND);
         StandTile *t = tileAt(fx, FB_HALL, fz, &fy);
         if (!t || fabsf(fy / s - FB_HALL) > 6.0f) continue;
         B.nx = nx; B.nz = nz; B.sx = fx; B.sz = fz;
-        B.mx = B.tx + nx * (FACEND_BOMB_TANK_R + 0.6f); B.mz = B.tz + nz * (FACEND_BOMB_TANK_R + 0.6f); B.my = fy / s + FACEND_BOMB_MARK_UP;
+        B.mx = B.tx + nx * (TR() + 0.6f); B.mz = B.tz + nz * (TR() + 0.6f); B.my = fy / s + FACEND_BOMB_MARK_UP;
+        if (B.byhi > B.bylo + 10.0f && B.my > B.byhi - 6.0f) B.my = (B.bylo + B.byhi) * 0.5f;   /* GM-28: on the tank, not above a short one */
         B.tankOk = 1;
         printf(FB ": target = the rear-right gas tank at %.1f %.1f (room %d, %.1f from the search point), face %s: marker %.1f %.1f %.1f, stand %.1f %.1f\n",
                B.tx, B.tz, B.tankRoom, sqrtf(bd), k == 0 ? "rear (south)" : k == 1 ? "east" : k == 2 ? "west" : "north", B.mx, B.my, B.mz, B.sx, B.sz);
@@ -478,6 +516,8 @@ void facend_bomb_shield(s32 on, const char *why)
 s32 facend_bomb_bond_shield(void)
 {
     if (!B.armed || !B.shield || !live() || facend_phase() == FACEND_PHASE_IDLE) return 0;
+    {   extern s32 facend_p4_bond_hit_through(void);   /* GM-28 #8: the nervous soldier's burst is real */
+        if (facend_p4_bond_hit_through()) return 0; }
     if (B.shieldHits++ < 6) printf(FB ": a hit on Bond during the film beat - no damage (%d)\n", B.shieldHits);
     return 1;
 }
@@ -499,10 +539,10 @@ static s32 atMarker(f32 *dOut, f32 *cosOut)
     yaw = g_CurrentPlayer->vv_theta * (M_TAU_F / 360.0f);
     lx = -sinf(yaw); lz = cosf(yaw);
     c = md > 0.01f ? (mx * lx + mz * lz) / md : 1.0f;
-    if (dOut) *dOut = d - FACEND_BOMB_TANK_R;
+    if (dOut) *dOut = d - TR();
     if (cosOut) *cosOut = c;
     if (fabsf(by - (B.my - FACEND_BOMB_MARK_UP + 22.0f)) > 50.0f) return 0;   /* the hall floor */
-    return d - FACEND_BOMB_TANK_R <= FACEND_BOMB_REACH && along >= 0.6f && c >= FACEND_BOMB_FACE_COS;
+    return d - TR() <= FACEND_BOMB_REACH && along >= 0.6f && c >= FACEND_BOMB_FACE_COS;
 }
 static void hint(const char *txt)
 {
@@ -643,7 +683,7 @@ void facend_bomb_tank_hit(const struct ChrRecord *from, f32 tx, f32 tz, const ch
     dx = fx - best->pos.x / s; dz = fz - best->pos.z / s; l = sqrtf(dx * dx + dz * dz);
     if (l < 0.01f) { dx = 0; dz = 1; l = 1; }
     B.hnx = dx / l; B.hnz = dz / l;
-    B.hx = best->pos.x / s + B.hnx * (FACEND_BOMB_TANK_R + 0.3f); B.hz = best->pos.z / s + B.hnz * (FACEND_BOMB_TANK_R + 0.3f);
+    B.hx = best->pos.x / s + B.hnx * (TR() + 0.3f); B.hz = best->pos.z / s + B.hnz * (TR() + 0.3f);
     B.hy = FB_HALL + 30.0f;
     B.tankFx = 1; B.tankFxT = 0;
     printf(FB ": the nervous soldier's round clips the gas tank at %.1f %.1f (%.1f off his line, %s) - damaged, it does NOT blow\n",

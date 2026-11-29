@@ -265,7 +265,8 @@ static s32 finaleOwnsZone(s32 zone)
 {
     FacendPhase p = facend_phase();
     if (p >= FACEND_PHASE_SEAL_AND_SPRINT && p < FACEND_PHASE_DONE) return 1;   /* bottling room .. hostage: Phase-1 scenes */
-    if (p != FACEND_PHASE_IDLE && zone == 2) return 1;   /* the film finale owns the Facility from ark_finale on (package 1 .. the escape) */
+    if (p != FACEND_PHASE_IDLE && zone == 2 && !facend_auto_armed()) return 1;   /* the film finale owns the Facility from ark_finale on (package 1 .. the escape) */
+    if (p >= FACEND_PHASE_SEAL_AND_SPRINT && zone == 2) return 1;   /* GM-28 #11: normal play keeps the Facility AI until the seal */
     return 0;
 }
 s32 arkTacActive(void) { return arkAiOn() && arkTacCombatOn() && !(facend_phase() >= FACEND_PHASE_SEAL_AND_SPRINT && facend_phase() < FACEND_PHASE_DONE); }

@@ -70,7 +70,16 @@ s32         facend_phase_built(FacendPhase p);   /* 1 if that phase's package is
 s32         facend_set_phase(FacendPhase to, const char *why);
 /* ark_finale: arm package 1 (IDLE -> HATCH_APPROACH). */
 void        facend_arm_finale(const char *why);
-s32         facend_hatch_zone_reached(void);     /* 1 once Bond stood in room 60 during HATCH_APPROACH */
+s32         facend_hatch_zone_reached(void);
+/* GM-28 #11: the finale arms itself in normal play (rooms 59-61 after the Facility arrival) */
+/* GM-28 #1 (Rudi t976u): Alec's cover in the bottling hall is at the FRONT tank row (beside the gap between the two
+ * front tanks, facing the glass / the landing line below it, a clear line) - was the rear third against the wall */
+#define FACEND_ALEC_COVER_X         2003.0f
+#define FACEND_ALEC_COVER_Z         (-835.0f)
+#define FACEND_AUTO_DOOR_R    50.0f              /* auth round the decoder door: the vent opens (normal play) */
+s32         facend_auto_armed(void);
+void        facend_hatch_trigger_now(const char *why);   /* normal play only: open the vent now */
+void        facend_no_auto(const char *why);             /* ark_finale_door: no auto-arm this load */     /* 1 once Bond stood in room 60 during HATCH_APPROACH */
 s32         facend_restart_count(void);          /* resets seen since program start (diagnostics) */
 s32         facend_state_text(char *buf, s32 cap);   /* read-only, safe from the console thread */
 s32         facend_roles_held(void);              /* role bindings currently held */

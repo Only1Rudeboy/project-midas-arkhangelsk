@@ -284,7 +284,11 @@ static s32 cartFits(f32 x, f32 z)
             authOf(ch, &ax, &ay, &az);
             if (ay < HALL - 20.0f || ay > HALL + 60.0f) continue;
             ex = fabsf(ax - x) - FACEND_ESC_CART_HX; ez = fabsf(az - z) - FACEND_ESC_CART_HZ;
-            if (ex < 7.0f && ez < 7.0f) return 0;
+            if (ex < 7.0f && ez < 7.0f) {   /* GM-28 diag (gm28v4 finesc: the cart stuck at its start) - who stands in the way */
+                static s32 s_blockN; static s16 s_blockLast = -1;
+                if (E.rollOn && ch->chrnum != s_blockLast && s_blockN++ < 6) { s_blockLast = ch->chrnum; printf(FE ": ROLL: chr 0x%x (body %d, act %d) at %.1f %.1f %.1f is in the cart's way\n", (u32)(u16)ch->chrnum, (s32)ch->bodynum, ch->actiontype, ax, ay, az); }
+                return 0;
+            }
         }
     }
     { PropRecord *q; f32 s = sc();   /* the tanks (their stan holes are a little smaller than the drawn tank) */
@@ -567,10 +571,11 @@ static void panelPress(void)
     f32 sx, sy, sz;
     /* GM-26 (Rudi t936u): the button works whenever the finale runs from the glass room on (was: only after the shot on
      * Alec - "The conveyor controls are dead." in every earlier try); the soldiers' distraction stays the film beat's */
-    if (facend_phase() < FACEND_PHASE_GLASS_VOLLEY) {
+    /* GM-28 (Rudi t997u Q3): the button stays dead until the event is DONE (R1 / R5 of the storyboard) */
+    if (facend_phase() != FACEND_PHASE_DONE) {
         E.btnLocked++;
         if (E.absT - E.lastLockMsgT > 40) { HUDMESSAGEBOTTOM("The conveyor controls are dead."); E.lastLockMsgT = E.absT; }
-        printf(FE ": B on the conveyor panel: dead (the finale is not that far yet)\n");
+        printf(FE ": B on the conveyor panel: dead (GM-28 Q3: only once the finale event is DONE)\n");
         return;
     }
     if (E.btnPressed) { HUDMESSAGEBOTTOM("The conveyor is running."); return; }
@@ -1369,3 +1374,6 @@ Gfx *facend_esc_draw(Gfx *gdl, s32 room)
 /* GM-26: the squad's hooks */
 s32 facend_esc_riding(void) { return E.onBelt || E.drop || E.dropped || E.runway; }
 s32 facend_esc_distracting(void) { return E.distractOn; }
+/* GM-28 #9: Bond pressed the conveyor button and the soldiers' look round at the noise is over */
+s32 facend_esc_fire_free(void) { return E.btnPressed && !E.distractOn; }
+s32 facend_esc_btn_pressed(void) { return E.btnPressed; }

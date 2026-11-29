@@ -34,10 +34,19 @@ struct ChrRecord;
  * the death / fall at once, no second round. Order: the railing guard (guard 2) first, over the railing; then the
  * stairs guard (guard 1), down the stairs. The round is aimed straight at the guard (port_ark_alec.c hook), the
  * kill lands on it, the stock bullet ends on him (spark) and is spared so the dying guard is not hit twice. */
-#define FACEND_R65_HITS_G1          1
-#define FACEND_R65_HITS_G2          1
+/* GM-28 #2 (Rudi t977u): Alec's rounds hurt like Bond's - a guard takes 3-4 hits, not one. He keeps firing until
+ * the guard falls; the fall clip comes on the lethal hit. */
+#define FACEND_R65_HITS_G1          3
+#define FACEND_R65_HITS_G2          4
+#define FACEND_R65_ROUND_WAIT2      200        /* GM-28: between two of his rounds at the same guard (the PP7 cycle is ~140 ticks) */
 #define FACEND_R65_FIRST_GUARD      1          /* guard index Alec shoots first: guard 2, the railing fall */
 #define FACEND_R65_ROUND_WAIT       120        /* no round in this long at the target: a forced (logged) kill */
+/* GM-28 #16 (Rudi t1003u): Alec takes both room-65 guards on the run - he never stops below the balcony. The guards
+ * leave the gallery while he is still on the stairs (early release), he runs a lane on the hall floor and fires a
+ * real PP7 round every FACEND_P2_RF_GAP ticks while running; still = under FACEND_P2_RF_STILL auth per tick */
+#define FACEND_P2_RF_GAP            24
+#define FACEND_P2_RF_STILL          0.5f
+#define FACEND_P2_RF_STILL_MAX      4          /* the test: longest run of still ticks while engaging (a run-order hand-off) */
 
 /* The green trigger circle, stock plan coordinates (FINALE_SPEC 2.5). auth = ARK_AX + ARK_FA * (x - ARK_FSX),
  * ARK_AZ + ARK_FA * (z - ARK_FSZ) -> x 1881.1, z -865.7 (bottling floor, room 68, the main corridor). */
@@ -96,6 +105,10 @@ struct PropRecord;
 struct PropRecord *facend_p2_alec_round(struct ChrRecord *self, f32 *from, f32 *dir);   /* GM-18: each real round (portArkAlecShot) */
 s32  facend_p2_alec_spare(struct ChrRecord *self, struct ChrRecord *victim);          /* GM-18: 1 = the stock hit is skipped (killed by the round already) */
 
+void facend_alec_engaged(void);                        /* GM-28 #1: Alec has a live target this tick */
+void facend_alec_round_seen(struct ChrRecord *self);   /* GM-28 #1: a round left a gun (chraction.c, via the P4 void hook) */
+void facend_alec_fire_track(s32 dt);
+void facend_alec_fire_info(s32 *ticks, s32 *rounds, s32 *maxGap, s32 *maxAt);
 /* read-only state for the smoke spec / console */
 typedef struct FacendP2Info {
     s32 armed, doorSeen, alecIn, bondIn, calls, waitTicks, doorAssist, chrDoorBlocked;
@@ -122,6 +135,7 @@ typedef struct FacendP2Info {
     s32 runStall, decYawSnaps, decActChg; f32 decYawMax;   /* sprint order -> off the plate (ticks), heading snaps / action changes plug -> flight 2 */
     s32 monYawSnaps, monKneel, monActChg, monRuns; f32 monYawMax;   /* the gallery fight: heading snaps, kneel ticks, action changes, runs */
     s32 gunSeen, gunRetarget; f32 gunX, gunZ, pickGunDist;   /* the dropped KF7, his feet to it at the pickup */
+    s32 earlyOut, rfOn, rfEngT, rfShots, rfShotsStill, rfStill, rfStillMax, rfLoops;   /* GM-28 #16: run and gun */
 } FacendP2Info;
 void facend_p2_info(FacendP2Info *o);
 void facend_p2_guard_fired(struct ChrRecord *c);      /* GM-21: a room-65 guard's round (chrlvFireWeaponRelated) */

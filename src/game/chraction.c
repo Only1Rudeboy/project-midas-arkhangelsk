@@ -7010,6 +7010,10 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                 extern s32 portCav15GunLine(ChrRecord *self, coord3d *muzzle, s32 stock);
                 s32 port_gunstock = stanTestLineUnobstructed(&self_stan, self_prop->pos.x, self_prop->pos.f[2], sp240.f[0], sp240.f[2], CDTYPE_DOORS, sp240.f[1] - self->ground, sp240.f[1] - self->ground, 0.0f, 1.0f) != 0;
                 s32 port_gunok = portCav15GunLine(self, &sp240, port_gunstock);
+                {   /* GM-28 #1 Facility finale: Alec kneels at the railing - a muzzle past the rail's line fires from his own tile (port_ark_fin_p2.c) */
+                    extern s32 portArkFinAlecGunLine(ChrRecord *self, s32 ok);
+                    port_gunok = portArkFinAlecGunLine(self, port_gunok);
+                }
                 if (portArkTacFireDbg(self)) printf("ark: firedbg chr 0x%x: gun line stock %d ok %d stan %p\n", (u32)(u16)self->chrnum, port_gunstock, port_gunok, (void *)self_stan);
                 if (port_gunok && !port_gunstock)
                 {
@@ -7026,6 +7030,16 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                     sp27C = 0;
                 }
 
+#ifndef TARGET_N64
+                {   /* GM-28 #9 / #10 Facility finale: before the conveyor button a round at Bond is void (port_ark_fin_p4.c) */
+                    extern s32 portArkFinRoundVoid(ChrRecord *self);
+                    if (sp27C != 0 && portArkFinRoundVoid(self))
+                    {
+                        self->firecount[hand]--;
+                        sp27C = 0;
+                    }
+                }
+#endif
                 if (sp27C != 0)
                 {
 #ifndef TARGET_N64
@@ -7305,7 +7319,9 @@ void chrlvFireWeaponRelated(ChrRecord *self, s32 hand)
                                             extern s32 portArkAlecSpare(ChrRecord *self, ChrRecord *victim);
                                             if (!portArkAlecSpare(self, port_victim))   /* boosted Alec leaves Ourumov's arrest squad alone */
                                             {
-                                                handles_shot_actors(port_victim, portArkAlecHitPart(self, port_victim, ffpart), &sp220, prop_selfchr->act_attack.attack_item, 0);
+                                                extern s32 portArkAlecPreHit(ChrRecord *self, ChrRecord *victim, s32 part, s32 item);   /* GM-28 #2: 3-4 hits per guard */
+                                                const s32 port_part = portArkAlecHitPart(self, port_victim, ffpart);
+                                                handles_shot_actors(port_victim, portArkAlecPreHit(self, port_victim, port_part, prop_selfchr->act_attack.attack_item), &sp220, prop_selfchr->act_attack.attack_item, 0);
                                                 portArkAlecAfterHit(self, port_victim, port_wasdead);
                                             }
                                         }

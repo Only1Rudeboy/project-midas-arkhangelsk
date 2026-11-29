@@ -525,7 +525,7 @@ void facend_p1_tick_lab(s32 dt)
     if (!a) { facend_set_phase(FACEND_PHASE_WAIT_DECODER, "alec lost"); return; }
     if ((Q.stage == AL_STEP_IN || Q.stage == AL_SHOOT) && Q.door6162) {   /* the lab door stays open while he is in it */
         extern s32 g_GlobalTimer;
-        if (Q.door6162->openPosition >= 0.99f) Q.door6162->openedTime = (u32)g_GlobalTimer;
+        if (Q.door6162->openPosition >= 0.99f || Q.door6162->openPosition >= Q.door6162->maxFrac - 0.01f) Q.door6162->openedTime = (u32)g_GlobalTimer;
         else if (Q.door6162->openstate != DOORSTATE_OPENING) doorActivate(Q.door6162, DOORSTATE_OPENING);
     }
     if (Q.stage == AL_SHOOT && Q.stT % 60 == 0)
@@ -650,10 +650,8 @@ PropRecord *facend_p1_buddy_round(ChrRecord *self, f32 *from, f32 *dir)
     if (!(l > 1.0f)) return NULL;
     dir[0] = d[0] / l; dir[1] = d[1] / l; dir[2] = d[2] / l;
     Q.bHits++;
-    if (++Q.bTgtHits >= 2 && Q.bT->damage < Q.bT->maxdamage - 0.05f) {   /* his 2nd straight round on this guard is the kill (the stock 007 chr-on-chr damage would take ages) */
-        Q.bT->chrflags &= ~CHRFLAG_INVINCIBLE;
-        Q.bT->damage = Q.bT->maxdamage - 0.05f;
-    }
+    ++Q.bTgtHits;   /* GM-28 #2: no scripted 2nd-round kill - his hits count like Bond's (3-4, port_ark_alec.c portArkAlecPreHit) */
+    Q.bT->chrflags &= ~CHRFLAG_INVINCIBLE;
     return Q.bT->prop;
 }
 /* GM-25: the England exchange (and the What-If line after it) is not cut by a companion line - that one waits */

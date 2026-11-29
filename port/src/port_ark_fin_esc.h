@@ -73,6 +73,8 @@ typedef struct FacendEscInfo {
 } FacendEscInfo;
 void facend_esc_info(FacendEscInfo *o);
 s32  facend_esc_riding(void);        /* GM-26: Bond on the belt / dropped / on the runway */
+s32  facend_esc_fire_free(void);    /* GM-28 #9: the button is pressed and the distraction over */
+s32  facend_esc_btn_pressed(void);
 s32  facend_esc_distracting(void);   /* GM-26: the conveyor's distraction runs */
 void facend_esc_cart_model(s32 *ok, s32 *tris, f32 lo[3], f32 hi[3]);   /* GM-24: the film cart model (Data/Models/facend_cart.obj): loaded?, tris, extent (auth) */
 #endif

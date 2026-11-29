@@ -61,13 +61,14 @@ static const u8 kSqFight[] = {
 
 enum { MS_NONE, MS_ROUTE, MS_POST, MS_DEAD };
 typedef struct {
-    ChrRecord *c; s16 num; s32 st, tier, post, byScene, repl, leg, nLeg, t, applied, src;
+    ChrRecord *c; s16 num; s32 st, tier, post, byScene, repl, leg, nLeg, t, applied, src, splitAlec, drifts;
     f32 lx[ARK_AI_MAX_LEGS + 4], lz[ARK_AI_MAX_LEGS + 4];
 } SqMember;
 typedef struct { f32 x, z; s32 ok, member; } SqPost;
 
 static struct {
     s32 absT, built, srcDone, replaceOn, behave, lastBehave, nextNum;
+    f32 lineZ; s32 lineSpawned, lineT, lineFails, slides;   /* GM-28 #6 */
     SqPost post[SQT_N][SQ_NPOST]; s32 nPost[SQT_N];
     SqMember m[SQ_MAXM]; s32 nM;
     s32 pending[SQ_MAXM]; s32 pendTier[SQ_MAXM], pendPost[SQ_MAXM], nPend;   /* replacements waiting (tick due, tier, post) */
@@ -171,6 +172,38 @@ static s32 catwalkPosts(void)
         for (i = 0; i < 300; i++) if (cnt[i]) printf(SQL ": DUMP upper tiles room %d: %d points x %.0f..%.0f z %.0f..%.0f\n", i, cnt[i], mnx[i], mxx[i], mnz[i], mxz[i]);
     }
     if (n < 2) { printf(SQL ": WARNING: no catwalk floor found (room %d, %d tiles) - no upper line, the squad uses the floor / room 62\n", room, n); return 0; }
+    {   /* GM-28 #6 (Rudi t982u): ONE clean line along the room-68 catwalk over the glass wall - the row (constant z) in the
+         * middle of the walkway, the men evenly spaced along it (FACEND_SQUAD_LINE_GAP), all of them on it */
+        static s32 rowN[200]; f32 zlo = 1e30f, zhi = -1e30f, zl; s32 rmax = 0, r, nl = 0;
+        memset(rowN, 0, sizeof rowN);
+        for (i = 0; i < n; i++) { StandTile *t = tileAt(cx[i], SQ_UPPER_FLOOR, cz[i], &fy); r = (s32)((cz[i] + 1350.0f) / 10.0f + 0.5f);
+            if (t && (s32)t->room == room && r >= 0 && r < 200) rowN[r]++; }
+        for (r = 0; r < 200; r++) if (rowN[r] > rmax) rmax = rowN[r];
+        for (r = 0; r < 200; r++) if (rmax > 0 && rowN[r] * 10 >= rmax * 8) { f32 zz = -1350.0f + r * 10.0f; if (zz < zlo) zlo = zz; if (zz > zhi) zhi = zz; }
+        if (rmax >= 6) {
+            f32 runA = 0, prevX = -1e30f, xs[100]; s32 nx = 0, j;
+            r = (s32)(((zlo + zhi) * 0.5f + 1350.0f) / 10.0f + 0.5f); zl = -1350.0f + r * 10.0f;
+            for (i = 0; i < n; i++) if (fabsf(cz[i] - zl) < 1.0f && nx < 100) { StandTile *t = tileAt(cx[i], SQ_UPPER_FLOOR, cz[i], &fy); if (t && (s32)t->room == room) xs[nx++] = cx[i]; }
+            for (i = 1; i < nx; i++) for (j = i; j > 0 && xs[j - 1] > xs[j]; j--) { f32 t0 = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t0; }
+            /* contiguous runs (gap <= 10): posts every FACEND_SQUAD_LINE_GAP, 12 auth in from each end */
+            for (i = 0; i <= nx && S.nPost[SQT_UPPER] < SQ_NPOST; i++) {
+                if (i < nx && (i == 0 || xs[i] - prevX <= 10.5f)) { if (i == 0 || xs[i] - prevX > 10.5f) runA = xs[i]; prevX = xs[i]; continue; }
+                if (i > 0) {
+                    f32 a0 = runA + 12.0f, a1 = prevX - 12.0f, xp;
+                    for (xp = a0; xp <= a1 + 0.1f && S.nPost[SQT_UPPER] < SQ_NPOST; xp += FACEND_SQUAD_LINE_GAP) { addPost(SQT_UPPER, xp, zl); nl++; }
+                }
+                if (i < nx) { runA = xs[i]; prevX = xs[i]; }
+            }
+            if (nl >= 3) {
+                S.lineZ = zl;
+                printf(SQL ": catwalk: %d floor points; the line at z %.1f (walkway z %.0f..%.0f): %d posts, %.0f apart, x %.1f .. %.1f\n", n, zl, zlo, zhi, nl,
+                       FACEND_SQUAD_LINE_GAP, S.post[SQT_UPPER][0].x, S.post[SQT_UPPER][S.nPost[SQT_UPPER] - 1].x);
+                return S.nPost[SQT_UPPER];
+            }
+            S.nPost[SQT_UPPER] = 0;
+            printf(SQL ": catwalk: the line row z %.1f has only %d post(s) - the old spread\n", zl, nl);
+        }
+    }
     {   /* farthest-point spread, starting next to the door (the first men stop close to where they came in) */
         s32 used[900]; f32 bd = 1e30f; s32 b = 0;
         memset(used, 0, sizeof used);
@@ -241,6 +274,15 @@ static s32 newMember(void)
     return S.nM < SQ_MAXM ? S.nM++ : -1;
 }
 s32 facend_squad_member(const ChrRecord *c) { return c && findMember(c) >= 0; }
+/* GM-28: the p4 scene takes one member over (a stand-in for the storm): 1 = taken; onPostOnly - only a man on his post */
+s32 facend_squad_scene_take(ChrRecord *c, s32 onPostOnly)
+{
+    s32 i = c ? findMember(c) : -1;
+    if (i < 0 || S.m[i].st == MS_DEAD || S.m[i].st == MS_NONE) return 0;
+    if (onPostOnly && S.m[i].st != MS_POST) return 0;
+    S.m[i].byScene = 1;
+    return 1;
+}
 s32 facend_squad_tier(const ChrRecord *c) { s32 i = c ? findMember(c) : -1; return i >= 0 ? S.m[i].tier : -1; }
 s32 facend_squad_join(ChrRecord *c, s32 tier, f32 x, f32 z, f32 *px, f32 *pz, s32 byScene, const char *why)
 {
@@ -328,6 +370,22 @@ static void spawnRepl(s32 tier, s32 post)
     printf(SQL ": REPLACEMENT %d: chr 0x%x starts in %s (%.0f from Bond, out of his view) -> %s post %d (%.1f %.1f), %d legs\n",
            S.replSpawned, (u32)(u16)c->chrnum, q->name, d, tierName(tier), post, S.post[tier][post].x, S.post[tier][post].z, m->nLeg);
 }
+static s32 onRail(SqMember *m);
+/* GM-28 (t997u Q2): the men on the railing, by post along the line, alternate Bond / Alec - the split stays half / half
+ * however many stand there; the rest (floor, room 62, on the way) by post parity */
+static void splitAssign(void)
+{
+    s32 i, p, k = 0;
+    for (i = 0; i < S.nM; i++) if (S.m[i].st != MS_DEAD && S.m[i].st != MS_NONE && !onRail(&S.m[i])) S.m[i].splitAlec = S.m[i].post & 1;
+    for (p = 0; p < SQ_NPOST; p++)
+        for (i = 0; i < S.nM; i++) {
+            SqMember *m = &S.m[i];
+            s32 want;
+            if (m->post != p || !onRail(m)) continue;
+            want = k++ & 1;
+            if (want != m->splitAlec) { m->splitAlec = want; if (S.behave == SQB_SPLIT && !m->byScene && m->st == MS_POST) m->applied = -1; }
+        }
+}
 static void applyBehave(SqMember *m)
 {
     ChrRecord *c = m->c;
@@ -343,6 +401,10 @@ static void applyBehave(SqMember *m)
     case SQB_AIM_ALEC: {
         ChrRecord *a = facend_role_chr(FACEND_ROLE_ALEC);
         if (a) arkAiDirAim(c, TARGET_CHR, a->chrnum, 0); else arkAiDirAim(c, TARGET_BOND, 0, 0);
+        break; }
+    case SQB_SPLIT: {   /* GM-28 (t997u Q2): half the guns on Alec, half on Bond - by post, so the line alternates */
+        ChrRecord *a = facend_role_chr(FACEND_ROLE_ALEC);
+        if (a && liveChr(a) && m->splitAlec) arkAiDirAim(c, TARGET_CHR, a->chrnum, 0); else arkAiDirAim(c, TARGET_BOND, 0, 0);
         break; }
     case SQB_LOOK: {
         f32 x = 0, y = 0, z = 0; facend_p4_mouth_centre(&x, &y, &z);
@@ -397,7 +459,33 @@ static void tickMember(SqMember *m, s32 i, s32 dt)
         if (arkAiDirState(c) != ARK_DIR_MOVING) arkAiDirGoto(c, m->lx[m->leg], m->lz[m->leg], SPEED_SPRINT, last ? 4.0f : 8.0f);
         return;
     }
+    if (m->tier == SQT_UPPER) {   /* GM-28 #6: the catwalk men keep their place in the line (no shove, back onto the post) */
+        f32 pd = distTo(c, S.post[SQT_UPPER][m->post].x, S.post[SQT_UPPER][m->post].z);
+        arkAiAnchor(c, 1);
+        if (pd > 2.5f && pd <= 16.0f) {   /* a small creep (the aim anim / a shove): slid back, his aim goes on (a walk back broke the line for seconds) */
+            f32 ax, ay, az, st = 0.5f * (f32)dt;
+            authOf(c, &ax, &ay, &az);
+            if (st > pd - 1.0f) st = pd - 1.0f;
+            arkAiPlace(c, ax + (S.post[SQT_UPPER][m->post].x - ax) / pd * st, ay - 22.0f, az + (S.post[SQT_UPPER][m->post].z - az) / pd * st);
+            S.slides++;
+        } else if (pd > 16.0f) {
+            if (m->drifts++ < 3) printf(SQL ": chr 0x%x %.1f off his catwalk post %d - walks back onto it\n", (u32)(u16)c->chrnum, pd, m->post);
+            m->st = MS_ROUTE; m->leg = m->nLeg - 1;
+            arkAiDirGoto(c, m->lx[m->leg], m->lz[m->leg], SPEED_WALK, 4.0f);
+            return;
+        }
+    }
+    if (S.behave == SQB_SPLIT && m->applied == S.behave && c->actiontype != ACT_ATTACK && (m->t % 30) < dt) {   /* GM-28 Q2: the aim did not take - again */
+        if (arkAiDirState(c) == ARK_DIR_MOVING) arkAiDirHold(c);
+        m->applied = -1;
+    }
     if (m->applied != S.behave) applyBehave(m);
+}
+static s32 upperLive(void)
+{
+    s32 i, n = 0;
+    for (i = 0; i < S.nM; i++) { SqMember *m = &S.m[i]; if (m->st != MS_DEAD && m->st != MS_NONE && m->tier == SQT_UPPER && liveChr(m->c) && m->c->chrnum == m->num) n++; }
+    return n;
 }
 void facend_squad_tick(s32 dt)
 {
@@ -411,8 +499,24 @@ void facend_squad_tick(s32 dt)
         s32 want = portArkFacendGlassBroken() && inHall && facend_phase() != FACEND_PHASE_IDLE && !facend_esc_riding();
         if (want != S.replaceOn) facend_squad_replace(want, want ? "the glass is down, Bond in the bottling hall" : "Bond left the bottling hall");
     }
+    {   /* GM-28 #6: after the blast the catwalk line fills up - one man per free post, out of Bond's view (spawnRepl) */
+        FacendPhase ph = facend_phase();
+        if (S.built && S.lineZ != 0.0f && facend_p4_blasted() && (ph == FACEND_PHASE_DOOR_BLAST_STORM || ph == FACEND_PHASE_HOSTAGE_FACILITY_X)
+            && upperLive() < FACEND_SQUAD_LINE && S.lineSpawned < FACEND_SQUAD_LINE_MAX && S.absT - S.lineT >= 30) {   /* GM-28 #6: kept full (the fallen too) */
+            s32 k2, fr = -1;
+            S.lineT = S.absT;
+            for (k2 = 0; k2 < S.nPost[SQT_UPPER]; k2++) if (postFree(SQT_UPPER, k2)) { fr = k2; break; }
+            if (fr >= 0) {
+                s32 before = S.replSpawned;
+                spawnRepl(SQT_UPPER, fr);
+                if (S.replSpawned > before) { S.lineSpawned++; printf(SQL ": GM-28 catwalk line: man %d to post %d\n", S.lineSpawned, fr); }
+                else S.lineFails++;
+            }
+        }
+    }
     S.behave = facend_p4_squad_behave();
-    if (S.behave != S.lastBehave) { printf(SQL ": behaviour -> %s\n", S.behave == SQB_FIGHT ? "fight Bond" : S.behave == SQB_AIM_ALEC ? "guns on Alec (aim only)" : S.behave == SQB_LOOK ? "look at the conveyor" : "guns on Bond (aim only)"); S.lastBehave = S.behave; }
+    if (S.behave != S.lastBehave) { printf(SQL ": behaviour -> %s\n", S.behave == SQB_FIGHT ? "fight Bond" : S.behave == SQB_AIM_ALEC ? "guns on Alec (aim only)" : S.behave == SQB_LOOK ? "look at the conveyor" : S.behave == SQB_SPLIT ? "half the guns on Alec, half on Bond (aim only)" : "guns on Bond (aim only)"); S.lastBehave = S.behave; }
+    splitAssign();
     for (i = 0; i < S.nM; i++) tickMember(&S.m[i], i, dt);
     for (k = 0; k < S.nPend; ) {
         if (!S.replaceOn) { S.nPend = 0; break; }
@@ -445,5 +549,89 @@ void facend_squad_info(FacendSquadInfo *o)
     o->deaths = S.deaths; o->replSpawned = S.replSpawned; o->replArrived = S.replArrived; o->replUpper = S.replUpper; o->replLower = S.replLower;
     o->replWait = S.nPend; o->replSeenSkips = S.replSeenSkips; o->replFails = S.replFails; o->behave = S.behave; o->replaceOn = S.replaceOn;
     o->minSpawnDist = S.minSpawnDist; o->stuckHolds = S.stuckHolds;
+    {   /* GM-28 #6: the catwalk line - men on an upper post, their worst offset from the line, the spacing */
+        f32 xs[SQ_NPOST]; s32 nn = 0, a, b;
+        o->lineZ = S.lineZ; o->lineSpawned = S.lineSpawned; o->lineFails = S.lineFails; o->lineOff = 0.0f; o->lineMinGap = 1e9f;
+        for (i = 0; i < S.nM; i++) {
+            SqMember *m = &S.m[i]; f32 ax, ay, az;
+            if (m->st != MS_POST || m->tier != SQT_UPPER || !liveChr(m->c) || m->c->chrnum != m->num) continue;
+            authOf(m->c, &ax, &ay, &az);
+            if (S.lineZ != 0.0f && fabsf(az - S.lineZ) > o->lineOff) { o->lineOff = fabsf(az - S.lineZ); o->lineWorstNum = (s32)(u16)m->num; o->lineWorstScene = m->byScene; o->lineWorstPost = m->post; o->lineWorstX = ax; }
+            if (nn < SQ_NPOST) xs[nn++] = ax;
+        }
+        o->lineMen = nn;
+        for (a = 0; a < nn; a++) for (b = a + 1; b < nn; b++) if (fabsf(xs[a] - xs[b]) < o->lineMinGap) o->lineMinGap = fabsf(xs[a] - xs[b]);
+        if (nn < 2) o->lineMinGap = 0.0f;
+    }
     o->minPairDist = arkAiClosestPair(1500.0f, -1400.0f, 2250.0f, -380.0f, &n);
+}
+
+/* ------------------------------------------------------------------ GM-28 (Rudi t997u / t998u): the railing */
+static SqMember *memberOf(const ChrRecord *c)
+{
+    s32 i;
+    if (!c) return NULL;
+    for (i = 0; i < S.nM; i++) if (S.m[i].c == c && S.m[i].st != MS_DEAD && S.m[i].st != MS_NONE && c->chrnum == S.m[i].num) return &S.m[i];
+    return NULL;
+}
+s32 facend_squad_post_of(const ChrRecord *c) { SqMember *m = memberOf(c); return m ? m->post : -1; }
+s32 facend_squad_split_alec(const ChrRecord *c, s32 fallback) { SqMember *m = memberOf(c); return m ? m->splitAlec : (fallback & 1); }
+static s32 onRail(SqMember *m)
+{
+    if (m->st == MS_DEAD || m->st == MS_NONE || m->tier != SQT_UPPER || !liveChr(m->c) || m->c->chrnum != m->num) return 0;
+    if (m->byScene && (m->c->actiontype == ACT_GOPOS || m->c->actiontype == ACT_RUNPOS)) return 0;   /* GM-28 #12: a scene man the finale still walks (stand-in / walk-back) is not on it yet, even on a post */
+    if (m->st == MS_POST) return 1;
+    return m->byScene && m->c->actiontype != ACT_GOPOS && m->c->actiontype != ACT_RUNPOS   /* (a scene man still walking onto it: not yet) */
+        && distTo(m->c, S.post[SQT_UPPER][m->post].x, S.post[SQT_UPPER][m->post].z) <= 10.0f;
+}
+s32 facend_squad_rail(void)
+{
+    s32 i, n = 0;
+    for (i = 0; i < S.nM; i++) if (onRail(&S.m[i])) n++;
+    return n;
+}
+void facend_squad_rail_aims(s32 *onAlec, s32 *onBond, s32 *other)
+{
+    s32 i, na = 0, nb = 0, no = 0;
+    ChrRecord *a = facend_role_chr(FACEND_ROLE_ALEC);
+    for (i = 0; i < S.nM; i++) {
+        ChrRecord *c;
+        if (!onRail(&S.m[i])) continue;
+        c = S.m[i].c;
+        if (c->actiontype != ACT_ATTACK && c->actiontype != ACT_ATTACKWALK) { no++; continue; }
+        if ((c->act_attack.attacktype & TARGET_BOND)) nb++;
+        else if ((c->act_attack.attacktype & TARGET_CHR) && a && (s32)(u16)c->act_attack.entityid == (s32)(u16)a->chrnum) na++;
+        else no++;
+    }
+    if (onAlec) *onAlec = na; if (onBond) *onBond = nb; if (other) *other = no;
+}
+/* GM-28 #12 diag: who on the railing aims at nobody (chr, action, member state, scene man, behaviour applied) */
+void facend_squad_rail_other_diag(void)
+{
+    s32 i;
+    for (i = 0; i < S.nM; i++) {
+        ChrRecord *c;
+        if (!onRail(&S.m[i])) continue;
+        c = S.m[i].c;
+        if (c->actiontype == ACT_ATTACK || c->actiontype == ACT_ATTACKWALK) continue;
+        printf(SQL ": GM-28 #12 diag: chr 0x%x on the railing aims at nobody: act %d, st %d, byScene %d, applied %d (behave %d), dir %d, mode %d\n",
+               (u32)(u16)c->chrnum, c->actiontype, S.m[i].st, S.m[i].byScene, S.m[i].applied, S.behave, arkAiDirState(c), arkAiMode(c));
+    }
+}
+/* GM-28 test (t998u): Bond shoots one man off the railing (a real stock hit by the player) */
+s32 facend_squad_test_kill_rail(void)
+{
+    s32 i;
+    for (i = 0; i < S.nM; i++) {
+        SqMember *m = &S.m[i]; coord3d dir;
+        if (!onRail(m)) continue;
+        m->c->chrflags &= ~CHRFLAG_INVINCIBLE;
+        m->c->damage = m->c->maxdamage > 0.5f ? m->c->maxdamage : 4.0f;
+        dir.x = 0.0f; dir.y = 0.0f; dir.z = 1.0f;
+        if (g_CurrentPlayer && g_CurrentPlayer->prop) { dir.x = m->c->prop->pos.x - g_CurrentPlayer->prop->pos.x; dir.z = m->c->prop->pos.z - g_CurrentPlayer->prop->pos.z; }
+        handles_shot_actors(m->c, HIT_CHEST, &dir, ITEM_WPPK, 1);
+        printf(SQL ": TEST: Bond shoots chr 0x%x off the railing (post %d)\n", (u32)(u16)m->num, m->post);
+        return 1;
+    }
+    return 0;
 }
