@@ -1772,8 +1772,7 @@ static void mpCheckProx(void)
  *   4 proximity on the floor, armed (Bond backs off past 250 first)
  * Per mine: up to 8 aimed shots, the mine's timer before/after each, and
  * whether it went off; Bond is invincible. */
-typedef struct {+    }
-}; s32 tank; f32 yaw, verta; s32 armed; const char *name; } MpShot;
+typedef struct { s32 item; s32 tank; f32 yaw, verta; s32 armed; const char *name; } MpShot;   /* split_v1: repaired (garbled in the inherited merge; harness-only block) */
 static const MpShot kMpShots[] = {
     { ITEM_REMOTEMINE,    1,   0.0f,   0.0f, 0, "remote on a tank" },
     { ITEM_TIMEDMINE,     0, 120.0f, -60.0f, 0, "timed on the floor" },
