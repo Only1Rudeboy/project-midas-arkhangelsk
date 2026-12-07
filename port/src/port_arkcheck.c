@@ -4060,7 +4060,7 @@ static void fincartSpec(void)
         facend_esc_info(&e);
         lg("fincart: cart model %d (%d tris), extent x %.2f .. %.2f y %.2f .. %.2f z %.2f .. %.2f, hitbox +-%.1f x +-%.1f, height %.1f; cart at %.1f %.1f drawn %d",
            ok, tris, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], FACEND_ESC_CART_HX, FACEND_ESC_CART_HZ, FACEND_ESC_CART_H, e.cartX, e.cartZ, e.cartDraws);
-        if (!ok) { lg("fincart: no cart OBJ (nogescan: none shipped) - the procedural cart, drawn %d", e.cartDraws); if (e.cartDraws < 1) issue("fincart: the procedural cart is not drawn"); }
+        if (!ok) { lg("fincart: no cart OBJ (nogescan: none shipped) - the procedural cart (drawn %d so far; finesc checks it in the hall)", e.cartDraws); }
         else {
             if (fabsf(hi[0] - FACEND_ESC_CART_HX) > 0.3f || fabsf(-lo[0] - FACEND_ESC_CART_HX) > 0.3f || fabsf(hi[2] - FACEND_ESC_CART_HZ) > 0.3f || fabsf(-lo[2] - FACEND_ESC_CART_HZ) > 0.3f)
                 issue("fincart: the cart model's extent (x %.2f .. %.2f, z %.2f .. %.2f) is not the hitbox (+-%.1f, +-%.1f)", lo[0], hi[0], lo[2], hi[2], FACEND_ESC_CART_HX, FACEND_ESC_CART_HZ);
