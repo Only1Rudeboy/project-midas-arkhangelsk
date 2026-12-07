@@ -37,7 +37,7 @@ decompiled PC port. No loading screens between the levels, no cuts. Just you, a 
 
 **Requirements**
 - Your own legally dumped **GoldenEye 007 (USA)** ROM – nothing from the ROM is in this repo.
-- **No third-party assets:** this branch (`facility_end/finale_v032_nogescan`) contains no GoldenEye: Source (GE:S) assets, not even in its history. The gas tanks, drums and drum clusters use the stock game models, and the finale cart is built in code.
+- **No third-party assets:** this repository contains no GoldenEye: Source (GE:S) assets, not even in its history. The gas tanks, drums and drum clusters use the stock game models, and the finale cart is built in code.
 - **Single-player story mode only.**
 
 ## 🧩 Bonus for modders

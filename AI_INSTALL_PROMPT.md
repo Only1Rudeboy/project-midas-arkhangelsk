@@ -16,13 +16,13 @@ SAFETY RULES
 - Show me each step before running commands that install system packages.
 
 GOAL
-Build Project Midas from GitHub branch facility_end/finale_v032_nogescan of https://github.com/Only1Rudeboy/project-midas.git
+Build Project Midas from GitHub branch main of https://github.com/Only1Rudeboy/project-midas-arkhangelsk.git
 and install it into a game folder I choose (default on Windows: D:\Games\Project Midas; on Linux: ~/Games/ProjectMidas).
 
 STEPS
 1. Ask me: (a) my operating system if you cannot detect it, (b) the full path to my ROM, (c) the install folder.
    Check that the ROM exists and is 12,582,912 bytes; its first 4 bytes are 80 37 12 40 (.z64), 37 80 40 12 (.v64) or 40 12 37 80 (.n64).
-2. Clone: git clone -b facility_end/finale_v032_nogescan https://github.com/Only1Rudeboy/project-midas.git
+2. Clone: git clone https://github.com/Only1Rudeboy/project-midas-arkhangelsk.git
 3. Build environment: use the repository's Dockerfile (Ubuntu 24.04, gcc multilib, mingw-w64 i686, SDL2 2.30.11).
    - Windows: use Docker Desktop (or WSL2 Ubuntu and install the packages from the Dockerfile there). The Windows exe is
      cross-compiled with MinGW i686; there is no native MSVC build.

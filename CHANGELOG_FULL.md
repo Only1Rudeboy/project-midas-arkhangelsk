@@ -1,7 +1,7 @@
 # 🎮 Project Midas – Rudeboy's mod: upstream 1.0.2b merge + complete changelog
 
 > 📦 **Arkhangelsk v0.3.1.3 → v0.3.2**: upstream Project Midas **1.0.2b** merged in, with every mod feature kept.
-> 📄 The full changelog is also in the branch as [`CHANGELOG_FULL.md`](https://github.com/Only1Rudeboy/project-midas/blob/upstream_1_0_2b/CHANGELOG_FULL.md).
+> 📄 The full changelog is also in the branch as [`CHANGELOG_FULL.md`](https://github.com/Only1Rudeboy/project-midas-arkhangelsk/blob/main/CHANGELOG_FULL.md).
 > 🛡️ Runtime hooks only. No ROM file was modified, and there is no ROM-derived data or executable in this branch. Single player only.
 > 🔒 PR #1 (`facility_end/bottling`) is not touched and not included.
 
