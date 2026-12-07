@@ -60,11 +60,12 @@ The game only reads the ROM, it never changes it.
 
 ## 4. Options (midas.ini)
 
-Open `midas.ini` with Notepad. Mine-related keys in `[display]`:
+Open `midas.ini` with Notepad. The most important keys in `[display]`:
 
 ```
 hd_models=1   ; 1 = use the models in Data\Models (default), 0 = original N64 models. Restart after a change.
 hq_mode=1     ; 1 = high detail (*_hq) models (default), 0 = low detail. Can also be switched in the game.
+language=en   ; en = English. A fresh midas.ini of this build starts in German (de), so set en for English.
 ```
 
 All other keys are explained in `midas_ini_help.txt`.
@@ -94,6 +95,7 @@ All other keys are explained in `midas_ini_help.txt`.
 | Mines look like the original N64 ones | `.obj` files not in `Data\Models` (no extra sub-folder!), `hd_models=0`, or an exe that is not from this branch. |
 | Mines are white / untextured | The `mine_*.bmp` files are missing in `Data\Models`. |
 | Remote mine has a plain electronic tick | `Data\Sounds\remote_mine_beep.wav` is missing; the built-in fallback tick plays (by design). |
+| Menus and texts are in German | Set `language=en` under `[display]` in `midas.ini` (or switch Language in the Port Options). |
 | No sound at all | Check the SFX volume in the game options and your Windows output device. |
 | Black screen / crash at start | Update your graphics driver. Send `Data\Logs` to the maintainer. |
 
