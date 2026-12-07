@@ -18,3 +18,9 @@ The generators that produced these files live in `port/tools/custom_props/` (`bu
 - The models need `hd_models=1` in `midas.ini` `[display]` (default). `hq_mode=1` uses the `*_hq` meshes.
 - `port/tools/minebeep/cut_beep.py` re-creates the wav from the original recording (first beep cut 1:1, 2 ms fades, resampled to 22050 Hz).
 - Uninstall: delete `Data/Sounds/remote_mine_beep.wav` (synth tick again) and the mine files in `Data/Models` (original N64 mines).
+
+## Mine models and textures – free to use
+
+The Remote Mine, Timed Mine and Proximity Mine models (`*remotemine*.obj`, `*timedmine*.obj`, `*proximitymine*.obj`)
+and their textures (`mine_*.bmp`) were made for Project Midas by Rudeboy. Anyone may use, modify and share them in their
+own mods – no permission or credit required.
