@@ -54,6 +54,9 @@
 
 /* include/ shadows the hosted <string.h> for C files: declare what is used */
 extern void *memset(void *, int, size_t);
+extern void *memcpy(void *, const void *, size_t);
+extern int   memcmp(const void *, const void *, size_t);
+extern const char *portRootPath(const char *name);   /* main.c: <exe dir>/name */
 extern int   strcmp(const char *, const char *);
 extern char *strrchr(const char *, int);
 extern char *strstr(const char *, const char *);
@@ -563,7 +566,11 @@ extern f32 powf(f32, f32);
 #define MT_HIGH_S   2.0f       /* timed mine: the pitch climbs over the last 2 s ... */
 #define MT_HIGH_P   1.8f       /* ... from 1.0 to this at zero */
 
-typedef struct { f32 fa, fb, gl, gr; s32 pos, len; } MtVoice;
+#define MT_SMAX     4410       /* real beep sample: at most 0.2 s at 22050 Hz */
+#define MT_SFILE    "Data/Sounds/remote_mine_beep.wav"
+#define MT_SRMS     0.30f      /* the sample is levelled to the synth tick's rms (peak ~0.56 -> same loudness) */
+/* sampled voice (d != 0 in use): d[] is the beep already pitched / band-limited at 22050 Hz, played as is */
+typedef struct { f32 fa, fb, gl, gr; s32 pos, len; s32 sampled; s16 d[MT_SMAX]; } MtVoice;
 static MtVoice sMtVoice[MT_VOICES];
 static MtVoice sMtQueue[16];
 static volatile u32 sMtHead, sMtTail;
@@ -597,6 +604,17 @@ void portMinePropsMix(s16 *buf, u32 samples)
         f32 dur;
         if (m->pos >= m->len) continue;
         dur = (f32) m->len / MT_RATE;
+        if (m->sampled)
+        {
+            for (i = 0; i < samples && m->pos < m->len; i++, m->pos++)
+            {
+                f32 s = (f32) m->d[m->pos];
+                s32 l = buf[i * 2] + (s32) (s * m->gl), r = buf[i * 2 + 1] + (s32) (s * m->gr);
+                buf[i * 2] = (s16) (l > 32767 ? 32767 : l < -32768 ? -32768 : l);
+                buf[i * 2 + 1] = (s16) (r > 32767 ? 32767 : r < -32768 ? -32768 : r);
+            }
+            continue;
+        }
         for (i = 0; i < samples && m->pos < m->len; i++, m->pos++)
         {
             f32 t = (f32) m->pos / MT_RATE, e = t < dur - t ? t : dur - t, s;
@@ -610,10 +628,153 @@ void portMinePropsMix(s16 *buf, u32 samples)
     }
 }
 
-/* queue one tick at a world position; returns the distance gain (0 = out of range) */
-static f32 mtEmit(coord3d *pos, f32 pitch, f32 dur, f32 gain)
+/* ---- real remote-mine beep (Rudi 07.12.2026, t1181u): one clean beep of the
+ * film-quality recording, Data/Sounds/remote_mine_beep.wav next to the exe (not in git).
+ * 16-bit PCM, mono or stereo, any rate; resampled to 22050 Hz mono (windowed sinc),
+ * levelled to MT_SRMS rms (peak capped at 0.80). Missing / unreadable: the synthesised tick as before. */
+static f32 sMtSrc[MT_SMAX];
+static s32 sMtSrcN;
+static s32 sMtSrcState;   /* 0 not tried, 1 loaded, -1 missing / bad */
+
+static u32 mtRd32(const unsigned char *b) { return (u32) b[0] | ((u32) b[1] << 8) | ((u32) b[2] << 16) | ((u32) b[3] << 24); }
+
+static s32 mtLoadBeep(void)
 {
-    MtVoice q;
+    FILE *f;
+    unsigned char hdr[12], ck[8];
+    s32 ch = 0, bits = 0, tag = 0, have = 0;
+    u32 rate = 0, dlen = 0;
+    long dpos = 0;
+    s32 nin, i, nout;
+    f32 *in, ratio, fc, peak = 0.0f, sq = 0.0f, gn;
+    if (sMtSrcState != 0) return sMtSrcState > 0;
+    sMtSrcState = -1;
+    f = fopen(portRootPath(MT_SFILE), "rb");
+    if (f == NULL) { portConLogf("ge: mineprops: %s not found - synth tick fallback\n", MT_SFILE); return 0; }
+    if (fread(hdr, 1, 12, f) != 12 || memcmp(hdr, "RIFF", 4) != 0 || memcmp(hdr + 8, "WAVE", 4) != 0) goto bad;
+    while (fread(ck, 1, 8, f) == 8)
+    {
+        u32 n = mtRd32(ck + 4);
+        if (memcmp(ck, "fmt ", 4) == 0 && n >= 16)
+        {
+            unsigned char fm[16];
+            if (fread(fm, 1, 16, f) != 16) goto bad;
+            tag = fm[0] | (fm[1] << 8); ch = fm[2] | (fm[3] << 8); rate = mtRd32(fm + 4); bits = fm[14] | (fm[15] << 8);
+            have |= 1;
+            fseek(f, (long) (n - 16 + (n & 1)), SEEK_CUR);
+        }
+        else if (memcmp(ck, "data", 4) == 0) { dpos = ftell(f); dlen = n; have |= 2; break; }
+        else fseek(f, (long) (n + (n & 1)), SEEK_CUR);
+    }
+    if (have != 3 || (tag != 1 && tag != 0xFFFE) || bits != 16 || (ch != 1 && ch != 2) || rate < 8000 || rate > 192000) goto bad;
+    nin = (s32) (dlen / (u32) (2 * ch));
+    if (nin > (s32) (rate / 2)) nin = (s32) (rate / 2);   /* the first 0.5 s at most */
+    if (nin < 16) goto bad;
+    in = (f32 *) malloc((size_t) nin * sizeof(f32));
+    if (in == NULL) goto bad;
+    fseek(f, dpos, SEEK_SET);
+    for (i = 0; i < nin; i++)
+    {
+        unsigned char b[4];
+        s32 a, c;
+        if (fread(b, 1, (size_t) (2 * ch), f) != (size_t) (2 * ch)) { nin = i; break; }
+        a = (s16) (b[0] | (b[1] << 8));
+        c = ch == 2 ? (s16) (b[2] | (b[3] << 8)) : a;
+        in[i] = (f32) (a + c) * (0.5f / 32768.0f);
+    }
+    fclose(f); f = NULL;
+    ratio = (f32) rate / MT_RATE;
+    nout = (s32) ((f32) nin / ratio);
+    if (nout > MT_SMAX) nout = MT_SMAX;
+    fc = ratio > 1.0f ? 0.46f / ratio : 0.46f;   /* cycles per input sample */
+    if (rate == 22050) for (i = 0; i < nout; i++) sMtSrc[i] = in[i];   /* already at the mix rate: taken 1:1, no filter */
+    else for (i = 0; i < nout; i++)
+    {
+        f32 x = (f32) i * ratio, acc = 0.0f;
+        s32 k, c = (s32) x, hw = (s32) (12.0f * (ratio > 1.0f ? ratio : 1.0f));
+        for (k = c - hw; k <= c + hw; k++)
+        {
+            f32 d = (f32) k - x, a = 6.2831853f * fc * d, h, w;
+            if (k < 0 || k >= nin) continue;
+            h = d > -0.0001f && d < 0.0001f ? 2.0f * fc : sinf(a) / (3.14159265f * d);
+            w = 0.5f + 0.5f * cosf(3.14159265f * d / ((f32) hw + 1.0f));
+            acc += in[k] * h * w;
+        }
+        sMtSrc[i] = acc;
+    }
+    free(in);
+    /* trim trailing silence (keep the tail), level to rms */
+    sMtSrcN = nout;
+    for (i = 0; i < nout; i++) { f32 a = sMtSrc[i] < 0 ? -sMtSrc[i] : sMtSrc[i]; sq += sMtSrc[i] * sMtSrc[i]; if (a > peak) peak = a; }
+    if (peak < 0.001f) goto bad2;
+    gn = MT_SRMS / sqrtf(sq / (f32) nout);
+    if (peak * gn > 0.80f) gn = 0.80f / peak;
+    for (i = 0; i < nout; i++) sMtSrc[i] *= gn;
+    sMtSrcState = 1;
+    portConLogf("ge: mineprops: %s loaded: %u Hz %dch -> %d samples at 22050 Hz (%.3f s), peak %.2f rms %.2f\n", MT_SFILE, (unsigned) rate, (int) ch,
+                (int) nout, (f32) nout / MT_RATE, peak * gn, sqrtf(sq / (f32) nout) * gn);
+    return 1;
+bad2:
+    portConLogf("ge: mineprops: %s is silent - synth tick fallback\n", MT_SFILE);
+    return 0;
+bad:
+    if (f != NULL) fclose(f);
+    portConLogf("ge: mineprops: %s is not a usable 16-bit PCM wav - synth tick fallback\n", MT_SFILE);
+    return 0;
+}
+
+/* render the beep at a pitch (resampling, 4th-order low-pass below the new Nyquist
+ * when it climbs) into a voice; maxDur caps the length (fade out at the cut) */
+static void mtRenderBeep(MtVoice *q, f32 pitch, f32 maxDur)
+{
+    static f32 tmp[MT_SMAX];
+    s32 i, n, cut;
+    f32 *src = sMtSrc;
+    if (pitch < 0.25f) pitch = 0.25f;
+    if (pitch > 4.0f) pitch = 4.0f;
+    if (pitch > 1.01f)
+    {   /* RBJ low-pass, two stages, cutoff = 0.92 x the Nyquist of the source domain after the shift */
+        f32 fc = 0.92f * (MT_RATE * 0.5f) / pitch, w0 = 6.2831853f * fc / MT_RATE, al = sinf(w0) / (2.0f * 0.7071f), c = cosf(w0);
+        f32 b0 = (1.0f - c) * 0.5f / (1.0f + al), b1 = (1.0f - c) / (1.0f + al), b2 = b0, a1 = -2.0f * c / (1.0f + al), a2 = (1.0f - al) / (1.0f + al);
+        s32 st;
+        for (i = 0; i < sMtSrcN; i++) tmp[i] = sMtSrc[i];
+        for (st = 0; st < 2; st++)
+        {
+            f32 x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+            for (i = 0; i < sMtSrcN; i++)
+            {
+                f32 x0 = tmp[i], y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+                x2 = x1; x1 = x0; y2 = y1; y1 = y0; tmp[i] = y0;
+            }
+        }
+        src = tmp;
+    }
+    n = (s32) ((f32) sMtSrcN / pitch);
+    cut = (s32) (maxDur * MT_RATE);
+    if (cut < 1) cut = 1;
+    if (n > cut) n = cut; else cut = n;
+    if (n > MT_SMAX) n = MT_SMAX;
+    for (i = 0; i < n; i++)
+    {
+        f32 x = (f32) i * pitch, fr, y0, y1, y2, y3, v;
+        s32 k = (s32) x;
+        fr = x - (f32) k;
+        y0 = k > 0 ? src[k - 1] : 0.0f; y1 = k < sMtSrcN ? src[k] : 0.0f;
+        y2 = k + 1 < sMtSrcN ? src[k + 1] : 0.0f; y3 = k + 2 < sMtSrcN ? src[k + 2] : 0.0f;
+        v = y1 + 0.5f * fr * (y2 - y0 + fr * (2.0f * y0 - 5.0f * y1 + 4.0f * y2 - y3 + fr * (3.0f * (y1 - y2) + y3 - y0)));
+        if (i > n - 1 - (s32) (MT_EDGE * MT_RATE) && n == cut)   /* truncated: fade out like the synth edge */
+            v *= (f32) (n - 1 - i) / (MT_EDGE * MT_RATE);
+        v *= 32767.0f;
+        q->d[i] = (s16) (v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : (s32) v);
+    }
+    q->len = n;
+}
+
+/* queue one tick at a world position; returns the distance gain (0 = out of range).
+ * useBeep: the real beep sample (when loaded) instead of the synthesised tick */
+static f32 mtEmitEx(coord3d *pos, f32 pitch, f32 dur, f32 gain, s32 useBeep)
+{
+    static MtVoice q;   /* the queue is single-writer (the game thread) */
     f32 att, g, lat = 0.0f, a;
     u32 h = sMtHead;
     Mtxf *vw = currentPlayerGetViewToWorldMtxf();
@@ -631,14 +792,42 @@ static f32 mtEmit(coord3d *pos, f32 pitch, f32 dur, f32 gain)
     q.gr = g * sinf(a) * 1.4142136f;
     q.fa = MT_FA * pitch; if (q.fa > MT_FMAX) q.fa = MT_FMAX;
     q.fb = MT_FB * pitch;
-    if (dur > MT_DUR) dur = MT_DUR;
-    if (dur < 0.02f) dur = 0.02f;
-    q.pos = 0; q.len = (s32) (dur * MT_RATE);
+    q.pos = 0;
+    if (useBeep == 2 && mtLoadBeep())
+    {   /* remote mine: the sample 1:1 - no pitch, no filter, no envelope; only gain / pan (and the load-time level) */
+        s32 i, n = sMtSrcN < MT_SMAX ? sMtSrcN : MT_SMAX;
+        q.sampled = 1;
+        for (i = 0; i < n; i++)
+        {
+            f32 v = sMtSrc[i] * 32767.0f;
+            q.d[i] = (s16) (v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : (s32) v);
+        }
+        q.len = n;
+    }
+    else if (useBeep && mtLoadBeep())
+    {
+        q.sampled = 1;
+        if (dur > MT_DUR) dur = MT_DUR;   /* same tick length as the synth (0.1 s) */
+        if (dur < 0.02f) dur = 0.02f;
+        mtRenderBeep(&q, pitch, dur);
+    }
+    else
+    {
+        q.sampled = 0;
+        if (dur > MT_DUR) dur = MT_DUR;
+        if (dur < 0.02f) dur = 0.02f;
+        q.len = (s32) (dur * MT_RATE);
+    }
     if (h - sMtTail >= 16) return att;
-    sMtQueue[h & 15] = q;
+    memcpy(&sMtQueue[h & 15], &q, sizeof(MtVoice) - (q.sampled ? 0 : sizeof(q.d)));
     __sync_synchronize();
     sMtHead = h + 1;
     return att;
+}
+
+static f32 mtEmit(coord3d *pos, f32 pitch, f32 dur, f32 gain)
+{
+    return mtEmitEx(pos, pitch, dur, gain, 0);
 }
 
 /* the new mesh of this kind (1 remote, 2 timed, 3 proximity) is on the prop right now */
@@ -676,7 +865,7 @@ s32 portMinePropsTimedTick(WeaponObjRecord *w, s32 remain, f32 gap, s32 k)
     f32 secs = (f32) remain / MP_TICKS, pitch, att;
     if (w == NULL || (p = w->prop) == NULL || mpActiveKind(w, NULL) != 2) return 0;
     pitch = mpTimedPitch(secs);
-    att = mtEmit(&p->pos, pitch, gap * 0.7f, 1.0f);
+    att = mtEmitEx(&p->pos, pitch, gap * 0.7f, 1.0f, 1);
     sMtTicks[1]++;
     if (mpLogOn())
         printf("mineprops: tick timed %d/%d ring %d/%d remain %.2f s gap %.3f s pitch %.2f gain %.2f\n", (int) k, TIMEDMINE_TICKS,
@@ -700,7 +889,7 @@ static void mtStockTimed(WeaponObjRecord *w, PropRecord *p, s32 dt)
     k = ++s->k;
     {
         f32 secs = (f32) w->timer / MP_TICKS, gap = portTimedMineTickGap(s->fuse, k), pitch = mpTimedPitch(secs);
-        f32 att = mtEmit(&p->pos, pitch, gap * 0.7f, 1.0f);
+        f32 att = mtEmitEx(&p->pos, pitch, gap * 0.7f, 1.0f, 1);
         sMtTicks[1]++;
         if (mpLogOn())
             printf("mineprops: tick timed (stock fuse) %d/%d ring %d/%d remain %.2f s gap %.3f s pitch %.2f gain %.2f\n", (int) k,
@@ -759,8 +948,8 @@ static void mtWalk(PropRecord *p, s32 depth, s32 step, s32 newStep, s32 dt, s32 
         {
             WeaponObjRecord *w = p->weapon;
             if (w->weaponnum == ITEM_REMOTEMINE && w->timer >= 1 && newStep && mpActiveKind(w, NULL) == 1)
-            {
-                f32 a = mtEmit(&p->pos, 1.0f, MT_DUR, 1.0f);
+            {   /* one tick per LED chase step (0.19 s); the real beep sample when loaded, else the synth tick */
+                f32 a = mtEmitEx(&p->pos, 1.0f, MT_DUR, 1.0f, 2);
                 (*nRemote)++;
                 if (a > *loud) *loud = a;
             }
@@ -914,7 +1103,10 @@ static void mpCheckDam(void)
         if (t < 240) return;
         e = getenv("GE_ARK_MINE");
         rw = mpSpawn(PROP_CHRREMOTEMINE, ITEM_REMOTEMINE, 40.0f, -11.0f, 2, 0);
-        tw = mpSpawn(PROP_CHRTIMEDMINE, ITEM_TIMEDMINE, 40.0f, 11.0f, 32000, !(e && e[0] && e[0] != '0'));
+        {   /* GE_MINEPROPS_TIMEDTIMER=<ticks>: short stock fuse so the 30 beep ticks (and the pitch climb) play within the check */
+            const char *tt = getenv("GE_MINEPROPS_TIMEDTIMER");
+            tw = mpSpawn(PROP_CHRTIMEDMINE, ITEM_TIMEDMINE, 40.0f, 11.0f, tt != NULL && atoi(tt) > 0 ? atoi(tt) : 32000, !(e && e[0] && e[0] != '0'));
+        }
         printf("mineprops: check: planted remote %s, timed %s (timed fuse: %s)\n", rw ? "ok" : "FAILED", tw ? "ok" : "FAILED",
                tw && portTimedMineInfo(tw, NULL, NULL, NULL) ? "port 6:00 module" : "stock timer");
         phase = 3; t = 0; tt = 0; logT = 0; return;
