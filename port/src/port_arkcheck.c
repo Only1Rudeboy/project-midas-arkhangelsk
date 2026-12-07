@@ -4060,7 +4060,7 @@ static void fincartSpec(void)
         facend_esc_info(&e);
         lg("fincart: cart model %d (%d tris), extent x %.2f .. %.2f y %.2f .. %.2f z %.2f .. %.2f, hitbox +-%.1f x +-%.1f, height %.1f; cart at %.1f %.1f drawn %d",
            ok, tris, lo[0], hi[0], lo[1], hi[1], lo[2], hi[2], FACEND_ESC_CART_HX, FACEND_ESC_CART_HZ, FACEND_ESC_CART_H, e.cartX, e.cartZ, e.cartDraws);
-        if (!ok) issue("fincart: the film cart model is not loaded (Data/Models/facend_cart.obj)");
+        if (!ok) { lg("fincart: no cart OBJ (nogescan: none shipped) - the procedural cart, drawn %d", e.cartDraws); if (e.cartDraws < 1) issue("fincart: the procedural cart is not drawn"); }
         else {
             if (fabsf(hi[0] - FACEND_ESC_CART_HX) > 0.3f || fabsf(-lo[0] - FACEND_ESC_CART_HX) > 0.3f || fabsf(hi[2] - FACEND_ESC_CART_HZ) > 0.3f || fabsf(-lo[2] - FACEND_ESC_CART_HZ) > 0.3f)
                 issue("fincart: the cart model's extent (x %.2f .. %.2f, z %.2f .. %.2f) is not the hitbox (+-%.1f, +-%.1f)", lo[0], hi[0], lo[2], hi[2], FACEND_ESC_CART_HX, FACEND_ESC_CART_HZ);
@@ -4082,8 +4082,8 @@ static void fincartSpec(void)
                 t = stanFindTileBelowPos(&c, NULL, &fy);
                 lg("fincart: %s at %.1f %.1f %.1f room %d part %d, model scale %.4f, mesh %s, floor below %.1f",
                    fcKind(o), q->pos.x / s, q->pos.y / s, q->pos.z / s, room, pt, q->obj->model ? q->obj->model->scale : -1.0f, obj ? obj : "ROM", t ? fy / s : -1.0f); }
-            if (o == PROP_GASTANK) { if (obj && strstr(obj, "ge_canister_")) issue("fincart: GM-28 #4: a gas tank (room %d, part %d) draws %s - the tanks are the stock model", room, pt, obj); }   /* Rudi t979u */
-            else if (!obj || !strstr(obj, "ge_canister_")) issue("fincart: a %s (room %d, part %d) still draws the stock model", fcKind(o), room, pt);
+            /* nogescan: every tank / White Bin / drum cluster is the stock model (no GE:S canister OBJs in this branch) */
+            if (obj && strstr(obj, "ge_canister_")) issue("fincart: nogescan: a %s (room %d, part %d) draws %s - want the stock model", fcKind(o), room, pt, obj);
             if (o == PROP_GASBARRELS && pt == 3 && runDrum > 0 && runDrum < 2) { runDrum = 2; rx2 = q->pos.x / s; rz2 = q->pos.z / s; }
             if (o == PROP_GASBARRELS && pt == 3 && runDrum < 0) { runDrum = 1; rx = rx2 = q->pos.x / s; rz = rz2 = q->pos.z / s; rroom = room; rfl = q->pos.y / s; }
             if (o != PROP_GASTANK && pt == 2 && facDrum < 0) { facDrum = 1; fx = q->pos.x / s; fz = q->pos.z / s; }

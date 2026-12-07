@@ -20,7 +20,7 @@ decompiled PC port. No loading screens between the levels, no cuts. Just you, a 
 
 ### A film-style finale in the Bottling Room
 - 🎬 Alec taken hostage, Ourumov's countdown and warnings ("Cease fire! One stray round and the tanks go up!", "Wait!"), the bomb planted with its 6:00 clock.
-- 🛒 **The gas-tank cart as cover,** the conveyor panel, the belt ride out of the hall – and a pursuit across the runway to the plane while the Facility timer runs down.
+- 🛒 **A gas-cylinder cart as cover** (a built-in cart model), the conveyor panel, the belt ride out of the hall – and a pursuit across the runway to the plane while the Facility timer runs down.
 
 ### Music
 - 🎵 **Dynamic original GoldenEye music.** A beat loop while the alarm runs, **Facility X** at the hostage moment, and smooth 8-bar bridges from Dam to Facility to Runway with the original instruments.
@@ -37,6 +37,7 @@ decompiled PC port. No loading screens between the levels, no cuts. Just you, a 
 
 **Requirements**
 - Your own legally dumped **GoldenEye 007 (USA)** ROM – nothing from the ROM is in this repo.
+- **No third-party assets:** this branch (`facility_end/finale_v032_nogescan`) contains no GoldenEye: Source (GE:S) assets, not even in its history. The gas tanks, drums and drum clusters use the stock game models, and the finale cart is built in code.
 - **Single-player story mode only.**
 
 ## 🧩 Bonus for modders

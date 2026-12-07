@@ -1112,8 +1112,10 @@ static Gfx *emit(Gfx *gdl, const f32 o[3], f32 k, s32 mat)
     return gdl;
 }
 /* ------------------------------------------------------------------ GM-24: the film roll-cage cart model */
-/* Data/Models/facend_cart.obj (port/tools/custom_props/build_canisters.py: Rudi's platform cart - deck, castors, push
- * handles - a welded bar cage up to FACEND_ESC_CART_H and ten of his canisters lying 3-2-3-2). AUTH units around the
+/* Optional Data/Models/facend_cart.obj (deck, castors, push handles, a bar cage up to FACEND_ESC_CART_H and the
+ * cargo; materials cart_base / canister_side / canister_caps). nogescan: this branch ships NO such model (the old
+ * one was built from a GoldenEye: Source prop), so the procedural cart (buildCart: own geometry, six banded gas
+ * cylinders, stock texture 915) is the cart; an own OBJ dropped in later is picked up here. AUTH units around the
  * footprint centre on the floor, +x = the push end. Built ONCE into static display lists in host memory (one per
  * material, 16-vertex batches); a frame costs one matrix plus the state and four gSPDisplayList calls of the dyn pool,
  * however dense the mesh. Textures: own BMPs (port_modeltex.c, CI4/CI8 inside TMEM), loaded into the model pool.
@@ -1143,7 +1145,7 @@ static void cmLoad(void)
     s32 nv = 0, nt = 0, nf = 0, capv = 16384, capt = 16384, capf = 16384, mat = 3, m, i;
     CM.tried = 1;
     f = fopen(portRootPath("Data/Models/facend_cart.obj"), "r");
-    if (!f) { printf(FE ": cart model: Data/Models/facend_cart.obj missing - the procedural cart\n"); return; }
+    if (!f) { printf(FE ": cart model: no Data/Models/facend_cart.obj - the procedural cart (built in)\n"); return; }
     v = (f32 *)malloc(sizeof(f32) * 6 * capv); vt = (f32 *)malloc(sizeof(f32) * 2 * capt); fc = (s32 *)malloc(sizeof(s32) * 7 * capf);
     for (i = 0; i < 3; i++) { CM.lo[i] = 1e9f; CM.hi[i] = -1e9f; }
     while (v && vt && fc && fgets(line, sizeof line, f)) {

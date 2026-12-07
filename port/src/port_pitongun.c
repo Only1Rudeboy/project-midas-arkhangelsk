@@ -96,19 +96,17 @@ s32 portPitonGlove(void)
  * A row may draw OBJs named after something else (column 1/2 instead of the
  * model's base name) and only on one level (ark = Arkhangelsk only): the bomb
  * case is the 6-minute bomb there (port_bomb6m.c), the stock case elsewhere.
- * GM-24: ark 2 = single player in Facility / Runway / Arkhangelsk only - the white gas canisters
- * (bottling tanks, single drums, drum clusters) become Rudi's canister (build_canisters.py); elsewhere
- * (multiplayer, other levels) they stay the stock models. */
-#define PORT_HQ_OBJS 12
+ * ark 2 = single player in Facility / Runway / Arkhangelsk only (canisterLevel). nogescan: no ark-2 rows are
+ * left - the white gas canisters (tanks, White Bin drums, drum clusters) are always the stock models. */
+#define PORT_HQ_OBJS 10
 static const struct { const char *base, *lq, *hq; s32 ark; } kHqObj[PORT_HQ_OBJS] = {
     { "chrremotemine", "chrremotemine", "chrremotemine_hq", 0 }, { "remotemine", "remotemine", "remotemine_hq", 0 },
     { "chrtimedmine",  "chrtimedmine",  "chrtimedmine_hq", 0 },  { "timedmine",  "timedmine",  "timedmine_hq", 0 },
     { "chrproximitymine", "chrproximitymine", "chrproximitymine_hq", 0 }, { "proximitymine", "proximitymine", "proximitymine_hq", 0 },
     { "chrdoordecoder", "chrdoordecoder", "chrdoordecoder_hq", 0 }, { "doordecoder", "doordecoder", "doordecoder_hq", 0 },
     { "chrbombcase", "chrbomb6m", "chrbomb6m_hq", 1 }, { "bombcase", "bomb6m", "bomb6m_hq", 1 },
-    /* GM-28 #4 (Rudi t979u): the bottling tanks are the stock tank model again - only drums / drum clusters swap */
-    { "gasbarrel", "ge_canister_barrel", "ge_canister_barrel_hq", 2 },
-    { "gasbarrels", "ge_canister_barrels", "ge_canister_barrels_hq", 2 },
+    /* nogescan: no canister rows - the bottling tanks, drums (White Bin) and drum clusters (White Bins x4) are the
+     * stock ROM models on every level (this branch ships no GoldenEye: Source derived canister OBJs) */
 };
 /* GM-24: the canister rows (ark 2) - single player in Facility, Runway or Arkhangelsk */
 static s32 canisterLevel(void)

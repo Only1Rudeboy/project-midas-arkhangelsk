@@ -1,7 +1,7 @@
 # Project Midas – Installation guide (players)
 
 Project Midas is a PC port of GoldenEye 007 (N64), rebuilt from decompiled C code. This branch
-(`facility_end/finale_v032`) contains the Arkhangelsk / Facility finale work and the new mines
+(`facility_end/finale_v032_nogescan`) contains the Arkhangelsk / Facility finale work and the new mines
 (Remote, Timed and Proximity Mine with their own models, lights and sounds).
 
 **The game data is NOT included.** You need your own legally dumped GoldenEye 007 **USA** cartridge ROM.
@@ -17,7 +17,7 @@ Nobody can give it to you and you must never upload it anywhere.
 | A GPU with OpenGL 3.x drivers | your normal graphics driver |
 | Your own **GoldenEye 007 (USA)** ROM, e.g. `GoldenEye 007 (USA).z64` (12,582,912 bytes). `.z64`, `.v64` and `.n64` byte orders all work | dumped from your own cartridge |
 | `ProjectMidas.exe` built from this branch, plus `SDL2.dll` | a Windows download from the maintainer (Rudeboy), if one is offered for this branch, or build it yourself (section 8), or let an AI agent do it (`AI_INSTALL_PROMPT.md`) |
-| The mod files from this branch (models, textures, mine sound) | GitHub: open branch `facility_end/finale_v032`, green **Code** button > **Download ZIP**, unzip it |
+| The mod files from this branch (models, textures, mine sound) | GitHub: open branch `facility_end/finale_v032_nogescan`, green **Code** button > **Download ZIP**, unzip it |
 
 ## 2. Folder layout
 
@@ -103,7 +103,7 @@ The Windows exe is cross-compiled with MinGW (i686) on Linux; the Linux build is
 `Dockerfile` (Ubuntu 24.04) installs exactly the needed packages and SDL2 2.30.11 (Linux i686 + MinGW package).
 
 ```bash
-git clone -b facility_end/finale_v032 https://github.com/Only1Rudeboy/project-midas.git
+git clone -b facility_end/finale_v032_nogescan https://github.com/Only1Rudeboy/project-midas.git
 cd project-midas
 docker build -t midas-dev .          # or install the packages listed in the Dockerfile yourself
 docker run --rm -it -v "$PWD":/home/dev/project midas-dev

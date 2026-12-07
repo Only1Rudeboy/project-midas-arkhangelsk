@@ -171,7 +171,7 @@ static void svWalk(const ModelNode *n, f32 ox, f32 oy, f32 oz, s32 depth)
          * tank; without them their extent is the model bbox exactly) */
         if (n->Data && op == MODELNODE_OPCODE_DL) { v = n->Data->DisplayList.Vertices; nv = n->Data->DisplayList.numVertices; }
         else if (n->Data && op == MODELNODE_OPCODE_DLPRIMARY) { v = n->Data->DisplayListPrimary.Vertices; nv = n->Data->DisplayListPrimary.numVertices; }
-        else if (n->Data && op == MODELNODE_OPCODE_DLCOLLISION) { v = n->Data->DisplayListCollisions.Vertices; nv = (u16)n->Data->DisplayListCollisions.numVertices; }   /* the tank: ge_canister_tank_hq.obj (port_models.c sets these) */
+        else if (n->Data && op == MODELNODE_OPCODE_DLCOLLISION) { v = n->Data->DisplayListCollisions.Vertices; nv = (u16)n->Data->DisplayListCollisions.numVertices; }   /* the tank (stock model, or an OBJ replacement port_models.c sets) */
         if (v && nv > 0 && nv < 60000)
             for (i = 0; i < nv && s_svN < FB_SV_MAX; i++) { s_sv[s_svN][0] = v[i].coord.x + ox; s_sv[s_svN][1] = v[i].coord.y + oy; s_sv[s_svN][2] = v[i].coord.z + oz; s_svN++; }
         if (n->Child) svWalk(n->Child, cx, cy, cz, depth + 1);
