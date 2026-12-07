@@ -1,3 +1,5 @@
+> This is the original **Project Midas** README (https://github.com/murkantor/Project-Midas), kept for reference. The Arkhangelsk mod in this repository is described in [README.md](README.md).
+
 ![Project Midas](port/include/presskit/PM%20thin%201%20-%20full.png)
 
 # Project Midas

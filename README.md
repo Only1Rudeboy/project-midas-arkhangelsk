@@ -1,4 +1,8 @@
-# 🔥 PROJECT MIDAS: ARKHANGELSK 🔥
+# 🔥 ARKHANGELSK 🔥
+
+A GoldenEye 007 mod by **Rudeboy**.
+
+*Built on [Project Midas](https://github.com/murkantor/Project-Midas), the GoldenEye 007 PC port.*
 
 **What if Dam, Facility and Runway were never three missions, but ONE?**
 
@@ -162,9 +166,9 @@ Console: `ark_combat_ai 0|1`, `ark_ai_debug 0|1`.
 ## 🧩 Bonus for modders
 
 The mine models and textures (Remote, Timed, Proximity Mine) were made for Project Midas by Rudeboy and are free for
-everyone: use them, change them, drop them into your own mods – no permission or credit required. A standalone
-mines-only mod for the original game is coming soon. Details: [port/assets/custom_props/README.md](port/assets/custom_props/README.md)
+everyone: use them, change them, drop them into your own mods – no permission or credit required. The standalone
+mines-only mod for the original game: [project-midas-mines](https://github.com/Only1Rudeboy/project-midas-mines). Details: [port/assets/custom_props/README.md](port/assets/custom_props/README.md)
 
 ---
 
-Made by **Rudeboy** 🎮 &nbsp; #ProjectMidas #GoldenEye007 #N64 #PCPort
+Made by **Rudeboy** 🎮 &nbsp; #Arkhangelsk #GoldenEye007 #N64 #PCPort
